@@ -1,0 +1,420 @@
+package com.example.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.FavoritesRepository
+import com.example.data.QuranRepository
+import com.example.data.SurahCatalog
+import com.example.data.local.DownloadedSurahEntity
+import com.example.model.AyahItem
+import com.example.model.DownloadState
+import com.example.model.FavoriteRecitation
+import com.example.model.PlaybackUiState
+import com.example.model.Reciter
+import com.example.model.SurahInfo
+import com.example.model.TranslationLanguage
+import com.example.model.UiState
+import com.example.player.QuranPlaybackController
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+enum class HomeTab(val titleSindhi: String) {
+  DISCOVER("تلاوت"),
+  SEARCH("ڳولا"),
+  FAVORITES("پسنديده"),
+  DOWNLOADS("آف لائن"),
+}
+
+class QuranViewModel(
+  private val currentUserId: String,
+  private val quranRepository: QuranRepository,
+  private val favoritesRepository: FavoritesRepository,
+  private val playbackController: QuranPlaybackController,
+) : ViewModel() {
+
+  private val _reciters = MutableStateFlow(SurahCatalog.famousFallbackReciters)
+  val reciters: StateFlow<List<Reciter>> = _reciters.asStateFlow()
+
+  private val _selectedReciter = MutableStateFlow(SurahCatalog.famousFallbackReciters.first())
+  val selectedReciter: StateFlow<Reciter> = _selectedReciter.asStateFlow()
+
+  private val _selectedSurah = MutableStateFlow(SurahCatalog.findSurah(1))
+  val selectedSurah: StateFlow<SurahInfo> = _selectedSurah.asStateFlow()
+
+  private val _selectedLanguage = MutableStateFlow(TranslationLanguage.SINDHI)
+  val selectedLanguage: StateFlow<TranslationLanguage> = _selectedLanguage.asStateFlow()
+
+  private val _useUrduAudioTrack = MutableStateFlow(false)
+  val useUrduAudioTrack: StateFlow<Boolean> = _useUrduAudioTrack.asStateFlow()
+
+  private val _searchQuery = MutableStateFlow("")
+  val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+  private val _activeTab = MutableStateFlow(HomeTab.DISCOVER)
+  val activeTab: StateFlow<HomeTab> = _activeTab.asStateFlow()
+
+  private val _isQuranHubExpanded = MutableStateFlow(false)
+  val isQuranHubExpanded: StateFlow<Boolean> = _isQuranHubExpanded.asStateFlow()
+
+  private val _isTranslationSheetOpen = MutableStateFlow(false)
+  val isTranslationSheetOpen: StateFlow<Boolean> = _isTranslationSheetOpen.asStateFlow()
+
+  private val _readerFontSizeSp = MutableStateFlow(30)
+  val readerFontSizeSp: StateFlow<Int> = _readerFontSizeSp.asStateFlow()
+
+  private val _ayahsState = MutableStateFlow<UiState<List<AyahItem>>>(UiState.Loading)
+  val ayahsState: StateFlow<UiState<List<AyahItem>>> = _ayahsState.asStateFlow()
+
+  private val _downloadStates = MutableStateFlow<Map<String, DownloadState>>(emptyMap())
+  val downloadStates: StateFlow<Map<String, DownloadState>> = _downloadStates.asStateFlow()
+
+  private val _statusMessage = MutableStateFlow<String?>(null)
+  val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+  val playbackState: StateFlow<PlaybackUiState> = playbackController.state
+
+  val downloads: StateFlow<List<DownloadedSurahEntity>> =
+    quranRepository
+      .observeDownloadedSurahs()
+      .stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = emptyList(),
+      )
+
+  val favoritesState: StateFlow<UiState<List<FavoriteRecitation>>> =
+    favoritesRepository
+      .observeFavorites(currentUserId)
+      .map<List<FavoriteRecitation>, UiState<List<FavoriteRecitation>>> { UiState.Success(it) }
+      .catch { error ->
+        val firestoreError =
+          generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        if (firestoreError == null && error is CancellationException) throw error
+        val rootError = firestoreError ?: error
+        emit(
+          UiState.Error(
+            rootError.localizedMessage ?: "پسنديده تلاوتون لوڊ ڪرڻ ۾ مسئلو آيو"
+          )
+        )
+      }
+      .stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = UiState.Loading,
+      )
+
+  init {
+    playbackController.connect()
+    loadReciters()
+    loadSurahAyahs(_selectedSurah.value.number)
+    observeCloudPreferences()
+  }
+
+  private fun observeCloudPreferences() {
+    viewModelScope.launch {
+      favoritesRepository
+        .observePreferences(currentUserId)
+        .catch { error ->
+          val firestoreError =
+            generateSequence(error) { it.cause }
+              .filterIsInstance<FirebaseFirestoreException>()
+              .firstOrNull()
+          if (firestoreError == null && error is CancellationException) throw error
+        }
+        .collect { prefs ->
+          if (prefs != null) {
+            _readerFontSizeSp.value = prefs.readerFontSizeSp.toInt().coerceIn(20, 48)
+            _selectedLanguage.value = TranslationLanguage.fromCode(prefs.preferredLanguage)
+            val savedSurah = prefs.lastSurahNumber?.toInt()
+            if (savedSurah != null && savedSurah in 1..114 && savedSurah != _selectedSurah.value.number) {
+              val surah = SurahCatalog.findSurah(savedSurah)
+              _selectedSurah.value = surah
+              loadSurahAyahs(surah.number)
+            }
+          }
+        }
+    }
+  }
+
+  private fun loadReciters() {
+    viewModelScope.launch {
+      val list = quranRepository.fetchReciters()
+      _reciters.value = list
+    }
+  }
+
+  fun loadSurahAyahs(surahNumber: Int) {
+    viewModelScope.launch {
+      _ayahsState.value = UiState.Loading
+      val result = quranRepository.fetchSurahAyahs(surahNumber)
+      result
+        .onSuccess { ayahs -> _ayahsState.value = UiState.Success(ayahs) }
+        .onFailure { err ->
+          _ayahsState.value =
+            UiState.Error(err.localizedMessage ?: "سورة لوڊ نه ٿي سگهي، نيٽورڪ چيڪ ڪريو")
+        }
+    }
+  }
+
+  fun setActiveTab(tab: HomeTab) {
+    _activeTab.value = tab
+    _isQuranHubExpanded.value = false
+  }
+
+  fun setSearchQuery(query: String) {
+    _searchQuery.value = query
+  }
+
+  fun toggleQuranHub() {
+    _isQuranHubExpanded.update { !it }
+  }
+
+  fun collapseQuranHub() {
+    _isQuranHubExpanded.value = false
+  }
+
+  fun openTranslationSheet(open: Boolean) {
+    _isTranslationSheetOpen.value = open
+    if (open) _isQuranHubExpanded.value = false
+  }
+
+  fun selectReciter(reciter: Reciter) {
+    _selectedReciter.value = reciter
+    persistPreferences()
+  }
+
+  fun selectSurah(surah: SurahInfo) {
+    _selectedSurah.value = surah
+    loadSurahAyahs(surah.number)
+    persistPreferences()
+  }
+
+  fun selectLanguage(language: TranslationLanguage) {
+    _selectedLanguage.value = language
+    if (language != TranslationLanguage.URDU) {
+      _useUrduAudioTrack.value = false
+    }
+    persistPreferences()
+  }
+
+  fun setUseUrduAudioTrack(enabled: Boolean) {
+    _useUrduAudioTrack.value = enabled
+  }
+
+  fun increaseFontSize() {
+    val next = (_readerFontSizeSp.value + 2).coerceAtMost(48)
+    _readerFontSizeSp.value = next
+    persistPreferences()
+  }
+
+  fun decreaseFontSize() {
+    val next = (_readerFontSizeSp.value - 2).coerceAtLeast(20)
+    _readerFontSizeSp.value = next
+    persistPreferences()
+  }
+
+  fun setFontSize(sp: Int) {
+    _readerFontSizeSp.value = sp.coerceIn(20, 48)
+    persistPreferences()
+  }
+
+  private fun persistPreferences() {
+    viewModelScope.launch {
+      favoritesRepository.savePreferences(
+        userId = currentUserId,
+        fontSizeSp = _readerFontSizeSp.value,
+        preferredLanguage = _selectedLanguage.value,
+        lastReciterId = _selectedReciter.value.id,
+        lastSurahNumber = _selectedSurah.value.number,
+      )
+    }
+  }
+
+  fun playCurrentSelection() {
+    playSpecific(_selectedReciter.value, _selectedSurah.value, _selectedLanguage.value)
+  }
+
+  fun playSpecific(
+    reciter: Reciter,
+    surah: SurahInfo,
+    language: TranslationLanguage = _selectedLanguage.value,
+  ) {
+    _selectedReciter.value = reciter
+    if (_selectedSurah.value.number != surah.number) {
+      _selectedSurah.value = surah
+      loadSurahAyahs(surah.number)
+    }
+    _selectedLanguage.value = language
+    _isQuranHubExpanded.value = false
+
+    viewModelScope.launch {
+      val localPath =
+        quranRepository.getLocalAudioPathIfDownloaded(reciter.id, surah.number, language)
+      val urduUrls =
+        if (language == TranslationLanguage.URDU && _useUrduAudioTrack.value) {
+          val ayahs =
+            (_ayahsState.value as? UiState.Success)?.data
+              ?: quranRepository.fetchSurahAyahs(surah.number).getOrNull().orEmpty()
+          ayahs.mapNotNull { it.urduAudioUrl }
+        } else {
+          emptyList()
+        }
+
+      playbackController.playRecitation(
+        reciter = reciter,
+        surah = surah,
+        translationLanguage = language,
+        localAudioPath = localPath,
+        urduAudioUrls = urduUrls,
+        useUrduAudioTrack = _useUrduAudioTrack.value && urduUrls.isNotEmpty(),
+      )
+      persistPreferences()
+    }
+  }
+
+  fun playOfflineEntity(entity: DownloadedSurahEntity) {
+    val reciter =
+      _reciters.value.firstOrNull { it.id == entity.reciterId }
+        ?: Reciter(
+          id = entity.reciterId,
+          name = entity.reciterName,
+          riwayat = "آف لائن محفوظ",
+          serverUrl = "",
+        )
+    val surah = SurahCatalog.findSurah(entity.surahNumber)
+    val lang = TranslationLanguage.fromCode(entity.translationLanguage)
+    _selectedReciter.value = reciter
+    _selectedSurah.value = surah
+    _selectedLanguage.value = lang
+    loadSurahAyahs(surah.number)
+    playbackController.playRecitation(
+      reciter = reciter,
+      surah = surah,
+      translationLanguage = lang,
+      localAudioPath = entity.localAudioPath,
+    )
+  }
+
+  fun playFavorite(fav: FavoriteRecitation) {
+    val surahNum = fav.surahNumber.toInt().coerceIn(1, 114)
+    val reciter =
+      _reciters.value.firstOrNull { it.id == fav.reciterId || it.name == fav.reciterName }
+        ?: Reciter(
+          id = fav.reciterId,
+          name = fav.reciterName,
+          riwayat = "حفص عن عاصم",
+          serverUrl = fav.audioUrl.substringBeforeLast("/") + "/",
+        )
+    val surah = SurahCatalog.findSurah(surahNum)
+    val lang = TranslationLanguage.fromCode(fav.translationLanguage)
+    playSpecific(reciter, surah, lang)
+  }
+
+  fun togglePlayPause() = playbackController.togglePlayPause()
+
+  fun stopPlayback() = playbackController.stopPlayback()
+
+  fun stepSpeedSlower() = playbackController.stepSpeedSlower()
+
+  fun stepSpeedFaster() = playbackController.stepSpeedFaster()
+
+  fun seekTo(ms: Long) = playbackController.seekTo(ms)
+
+  fun setPlayerExpanded(expanded: Boolean) = playbackController.setExpanded(expanded)
+
+  fun closePlayer() = playbackController.closePlayer()
+
+  fun toggleFavorite(
+    reciter: Reciter = _selectedReciter.value,
+    surah: SurahInfo = _selectedSurah.value,
+    language: TranslationLanguage = _selectedLanguage.value,
+  ) {
+    viewModelScope.launch {
+      val result = favoritesRepository.toggleFavorite(currentUserId, reciter, surah, language)
+      result
+        .onSuccess { added ->
+          _statusMessage.value =
+            if (added) {
+              "پسنديده تلاوتن ۾ محفوظ ٿي وئي"
+            } else {
+              "پسنديده مان هٽائي وئي"
+            }
+        }
+        .onFailure { err ->
+          _statusMessage.value = err.localizedMessage ?: "پسنديده محفوظ ڪرڻ ۾ مسئلو آيو"
+        }
+    }
+  }
+
+  fun removeFavorite(favoriteId: String) {
+    viewModelScope.launch {
+      favoritesRepository
+        .removeFavorite(currentUserId, favoriteId)
+        .onSuccess { _statusMessage.value = "پسنديده مان هٽائي وئي" }
+        .onFailure { err ->
+          _statusMessage.value = err.localizedMessage ?: "هٽائڻ ۾ مسئلو آيو"
+        }
+    }
+  }
+
+  fun downloadOffline(
+    reciter: Reciter = _selectedReciter.value,
+    surah: SurahInfo = _selectedSurah.value,
+    language: TranslationLanguage = _selectedLanguage.value,
+  ) {
+    val key = quranRepository.downloadKey(reciter.id, surah.number, language)
+    if (_downloadStates.value[key] is DownloadState.Downloading) return
+
+    viewModelScope.launch {
+      _downloadStates.update { it + (key to DownloadState.Downloading(0.05f)) }
+      val result =
+        quranRepository.downloadSurahOffline(reciter, surah, language) { progress ->
+          _downloadStates.update { it + (key to DownloadState.Downloading(progress)) }
+        }
+      result
+        .onSuccess { entity ->
+          _downloadStates.update {
+            it + (key to DownloadState.Downloaded(entity.localAudioPath, entity.fileSizeBytes))
+          }
+          _statusMessage.value = "${surah.nameArabic} آف لائن ڊائون لوڊ مڪمل"
+        }
+        .onFailure { err ->
+          val msg = err.localizedMessage ?: "ڊائون لوڊ ناڪام ٿيو"
+          _downloadStates.update { it + (key to DownloadState.Failed(msg)) }
+          _statusMessage.value = msg
+        }
+    }
+  }
+
+  fun deleteOfflineDownload(entity: DownloadedSurahEntity) {
+    viewModelScope.launch {
+      quranRepository.deleteOfflineDownload(entity)
+      _downloadStates.update { it - entity.compositeKey }
+      _statusMessage.value = "آف لائن فائل ختم ڪئي وئي"
+    }
+  }
+
+  fun clearStatusMessage() {
+    _statusMessage.value = null
+  }
+
+  override fun onCleared() {
+    super.onCleared()
+    playbackController.release()
+  }
+
+  private companion object {
+    const val STOP_TIMEOUT_MILLIS = 5000L
+  }
+}

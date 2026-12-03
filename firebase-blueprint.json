@@ -1,0 +1,114 @@
+{
+  "entities": {
+    "FavoriteRecitation": {
+      "title": "FavoriteRecitation",
+      "description": "A user's saved favorite Qari and Surah recitation with preferred translation mode.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase user UID owning this favorite."
+        },
+        "reciterId": {
+          "type": "string",
+          "description": "Identifier of the famous Qari."
+        },
+        "reciterName": {
+          "type": "string",
+          "description": "Localized display name of the Qari."
+        },
+        "surahNumber": {
+          "type": "integer",
+          "description": "Surah number between 1 and 114."
+        },
+        "surahName": {
+          "type": "string",
+          "description": "Arabic/Sindhi display name of the Surah."
+        },
+        "translationLanguage": {
+          "type": "string",
+          "enum": ["NONE", "SINDHI", "URDU"],
+          "description": "Preferred recitation translation mode."
+        },
+        "audioUrl": {
+          "type": "string",
+          "description": "HTTPS stream URL for the recitation MP3."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "reciterId",
+        "reciterName",
+        "surahNumber",
+        "surahName",
+        "translationLanguage",
+        "audioUrl",
+        "createdAt"
+      ]
+    },
+    "UserPreferences": {
+      "title": "UserPreferences",
+      "description": "User reading font size, translation language, and last played recitation preferences.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase user UID."
+        },
+        "readerFontSizeSp": {
+          "type": "integer",
+          "description": "Full-screen Surah reader font size in sp (20 to 48)."
+        },
+        "preferredLanguage": {
+          "type": "string",
+          "enum": ["NONE", "SINDHI", "URDU"],
+          "description": "Preferred translation language."
+        },
+        "lastReciterId": {
+          "type": "string",
+          "description": "Optional last selected Qari ID."
+        },
+        "lastSurahNumber": {
+          "type": "integer",
+          "description": "Optional last selected Surah number (1..114)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "readerFontSizeSp",
+        "preferredLanguage",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/favorites/{favoriteId}": {
+      "schema": {
+        "$ref": "#/entities/FavoriteRecitation"
+      },
+      "description": "User-scoped favorite Quran recitations synced across devices."
+    },
+    "/users/{userId}/preferences/{prefId}": {
+      "schema": {
+        "$ref": "#/entities/UserPreferences"
+      },
+      "description": "User-scoped reading and playback preferences."
+    }
+  }
+}
