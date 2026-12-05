@@ -1,3 +1,4 @@
+import androidx.compose.material3.minimumInteractiveComponentSize
 package com.example.ui
 
 import androidx.compose.animation.AnimatedVisibility
