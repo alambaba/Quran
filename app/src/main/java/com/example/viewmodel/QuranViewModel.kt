@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -37,7 +38,7 @@ enum class HomeTab(val titleSindhi: String) {
 class QuranViewModel(
   private val currentUserId: String,
   private val quranRepository: QuranRepository,
-  private val favoritesRepository: FavoritesRepository,
+  private val favoritesRepository: FavoritesRepository?,
   private val playbackController: QuranPlaybackController,
 ) : ViewModel() {
 
@@ -92,10 +93,10 @@ class QuranViewModel(
       )
 
   val favoritesState: StateFlow<UiState<List<FavoriteRecitation>>> =
-    favoritesRepository
-      .observeFavorites(currentUserId)
-      .map<List<FavoriteRecitation>, UiState<List<FavoriteRecitation>>> { UiState.Success(it) }
-      .catch { error ->
+    (favoritesRepository
+      ?.observeFavorites(currentUserId)
+      ?.map<List<FavoriteRecitation>, UiState<List<FavoriteRecitation>>> { UiState.Success(it) }
+      ?.catch { error ->
         val firestoreError =
           generateSequence(error) { it.cause }
             .filterIsInstance<FirebaseFirestoreException>()
@@ -107,7 +108,7 @@ class QuranViewModel(
             rootError.localizedMessage ?: "پسنديده تلاوتون لوڊ ڪرڻ ۾ مسئلو آيو"
           )
         )
-      }
+      } ?: flowOf(UiState.Success(emptyList())))
       .stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
@@ -122,8 +123,9 @@ class QuranViewModel(
   }
 
   private fun observeCloudPreferences() {
+    val repo = favoritesRepository ?: return
     viewModelScope.launch {
-      favoritesRepository
+      repo
         .observePreferences(currentUserId)
         .catch { error ->
           val firestoreError =
@@ -230,8 +232,9 @@ class QuranViewModel(
   }
 
   private fun persistPreferences() {
+    val repo = favoritesRepository ?: return
     viewModelScope.launch {
-      favoritesRepository.savePreferences(
+      repo.savePreferences(
         userId = currentUserId,
         fontSizeSp = _readerFontSizeSp.value,
         preferredLanguage = _selectedLanguage.value,
@@ -340,8 +343,13 @@ class QuranViewModel(
     surah: SurahInfo = _selectedSurah.value,
     language: TranslationLanguage = _selectedLanguage.value,
   ) {
+    val repo = favoritesRepository
+    if (repo == null) {
+      _statusMessage.value = "ڪلائوڊ پسنديده لاءِ Firebase سيٽ اپ موجود ناهي"
+      return
+    }
     viewModelScope.launch {
-      val result = favoritesRepository.toggleFavorite(currentUserId, reciter, surah, language)
+      val result = repo.toggleFavorite(currentUserId, reciter, surah, language)
       result
         .onSuccess { added ->
           _statusMessage.value =
@@ -358,8 +366,9 @@ class QuranViewModel(
   }
 
   fun removeFavorite(favoriteId: String) {
+    val repo = favoritesRepository ?: return
     viewModelScope.launch {
-      favoritesRepository
+      repo
         .removeFavorite(currentUserId, favoriteId)
         .onSuccess { _statusMessage.value = "پسنديده مان هٽائي وئي" }
         .onFailure { err ->

@@ -151,22 +151,24 @@ fun QuranAppNavigation(
                   }
                 }
 
-                IconButton(
-                  onClick = {
-                    viewModel.closePlayer()
-                    signOutUser(
-                      credentialManager = credentialManager,
-                      scope = scope,
-                      onSignOutComplete = onSignedOut,
+                if (userEmail != null) {
+                  IconButton(
+                    onClick = {
+                      viewModel.closePlayer()
+                      signOutUser(
+                        credentialManager = credentialManager,
+                        scope = scope,
+                        onSignOutComplete = onSignedOut,
+                      )
+                    },
+                    modifier = Modifier.testTag("sign_out_button"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.AutoMirrored.Rounded.Logout,
+                      contentDescription = "لاگ آئوٽ",
+                      tint = MaterialTheme.colorScheme.primary,
                     )
-                  },
-                  modifier = Modifier.testTag("sign_out_button"),
-                ) {
-                  Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.Logout,
-                    contentDescription = "لاگ آئوٽ",
-                    tint = MaterialTheme.colorScheme.primary,
-                  )
+                  }
                 }
               }
             }

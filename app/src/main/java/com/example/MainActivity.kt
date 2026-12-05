@@ -28,6 +28,7 @@ import com.example.ui.attemptAutoSignIn
 import com.example.ui.theme.QuranTilawatTheme
 import com.example.viewmodel.QuranViewModel
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -47,6 +48,40 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AppRootContent() {
   val context = LocalContext.current
+  val isFirebaseReady =
+    remember(context) {
+      FirebaseApp.getApps(context).isNotEmpty() ||
+        runCatching { FirebaseApp.initializeApp(context) != null }.getOrDefault(false)
+    }
+
+  if (!isFirebaseReady) {
+    val quranViewModel: QuranViewModel =
+      viewModel(
+        key = "local_mode",
+        factory =
+          viewModelFactory {
+            initializer {
+              val app =
+                checkNotNull(this[APPLICATION_KEY]) {
+                  "APPLICATION_KEY missing from CreationExtras"
+                }
+              QuranViewModel(
+                currentUserId = "local_mode",
+                quranRepository = QuranRepository(app),
+                favoritesRepository = null,
+                playbackController = QuranPlaybackController(app),
+              )
+            }
+          },
+      )
+    QuranAppNavigation(
+      viewModel = quranViewModel,
+      userEmail = null,
+      onSignedOut = {},
+    )
+    return
+  }
+
   val scope = rememberCoroutineScope()
   val credentialManager = remember(context) { CredentialManager.create(context) }
 
