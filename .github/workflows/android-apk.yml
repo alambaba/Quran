@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - master
+      - nizamani-clone-voice
 
 permissions:
   contents: read
