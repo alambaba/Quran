@@ -14,6 +14,7 @@ import com.example.model.AyahWordItem
 import com.example.model.ElevenLabsDefaults
 import com.example.model.ElevenLabsModelOption
 import com.example.model.ElevenLabsVoice
+import com.example.model.ReaderDisplayMode
 import com.example.model.Reciter
 import com.example.model.SurahInfo
 import com.example.model.TranslationLanguage
@@ -49,6 +50,25 @@ class QuranRepository(
     File(context.applicationContext.cacheDir, "elevenlabs_tts").apply { mkdirs() }
   }
 
+  init {
+    if (!prefs.getBoolean("user_clone_voice_removed_v1", false)) {
+      val editor = prefs.edit().putBoolean("user_clone_voice_removed_v1", true)
+      if (prefs.getString("elevenlabs_voice_id", null) == "TjdkQvz34dpWLztGlIDI") {
+        editor.remove("elevenlabs_voice_id")
+      }
+      if (prefs.getBoolean("user_clone_voice_applied_v1", false)) {
+        editor.putBoolean("use_elevenlabs_sindhi", false)
+      }
+      editor.apply()
+    }
+    if (!prefs.getBoolean("elevenlabs_v4_default_migrated_v1", false)) {
+      prefs.edit()
+        .putBoolean("elevenlabs_v4_default_migrated_v1", true)
+        .putString("elevenlabs_model_id", ElevenLabsModelOption.ELEVEN_V4.modelId)
+        .apply()
+    }
+  }
+
   fun hasElevenLabsApiKey(): Boolean {
     val key = BuildConfig.ELEVENLABS_API_KEY.trim()
     return key.isNotEmpty() && key != "MY_ELEVENLABS_API_KEY"
@@ -58,6 +78,25 @@ class QuranRepository(
 
   fun setOffScreenPlayEnabled(enabled: Boolean) {
     prefs.edit().putBoolean("off_screen_play", enabled).apply()
+  }
+
+  fun getReaderDisplayMode(): ReaderDisplayMode =
+    ReaderDisplayMode.fromCode(prefs.getString("reader_display_mode", null))
+
+  fun setReaderDisplayMode(mode: ReaderDisplayMode) {
+    prefs.edit().putString("reader_display_mode", mode.code).apply()
+  }
+
+  fun isWordByWordEnabled(): Boolean = prefs.getBoolean("word_by_word_enabled", true)
+
+  fun setWordByWordEnabled(enabled: Boolean) {
+    prefs.edit().putBoolean("word_by_word_enabled", enabled).apply()
+  }
+
+  fun isAutoFitFontEnabled(): Boolean = prefs.getBoolean("auto_fit_font_enabled", true)
+
+  fun setAutoFitFontEnabled(enabled: Boolean) {
+    prefs.edit().putBoolean("auto_fit_font_enabled", enabled).apply()
   }
 
   fun isUseElevenLabsForSindhi(): Boolean = prefs.getBoolean("use_elevenlabs_sindhi", false)
@@ -78,7 +117,7 @@ class QuranRepository(
   fun getSelectedElevenLabsModelId(): String =
     prefs.getString("elevenlabs_model_id", null)
       ?.takeIf { it.isNotBlank() }
-      ?: ElevenLabsModelOption.MULTILINGUAL_V2.modelId
+      ?: ElevenLabsModelOption.ELEVEN_V4.modelId
 
   fun setSelectedElevenLabsModelId(modelId: String) {
     prefs.edit().putString("elevenlabs_model_id", modelId.trim()).apply()

@@ -56,8 +56,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
@@ -362,6 +364,15 @@ fun AuthScreen(
           )
         }
       }
+
+      Text(
+        text = stringResource(R.string.developer_credits),
+        style = MaterialTheme.typography.labelMedium.copy(textDirection = TextDirection.Ltr),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        fontWeight = FontWeight.SemiBold,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.padding(top = 6.dp).testTag("developer_credits_auth"),
+      )
     }
   }
 }

@@ -3,6 +3,7 @@ package com.example.data
 import android.content.Context
 import com.example.R
 import com.example.model.FavoriteRecitation
+import com.example.model.RecitationBookmark
 import com.example.model.Reciter
 import com.example.model.SurahInfo
 import com.example.model.TranslationLanguage
@@ -214,6 +215,175 @@ class FavoritesRepository(
       throw e
     } catch (e: Exception) {
       handleFirestoreError(e, OperationType.WRITE, docPath)
+      Result.failure(e)
+    }
+  }
+
+  fun observeBookmarks(userId: String): Flow<List<RecitationBookmark>> = flow {
+    val uid = requireUserId()
+    check(uid == userId) { "User ID mismatch while observing bookmarks." }
+    val path = "users/$uid/bookmarks"
+    emitAll(
+      db.collection("users")
+        .document(uid)
+        .collection("bookmarks")
+        .snapshots()
+        .map { snapshot ->
+          snapshot
+            .toObjects(
+              RecitationBookmark::class.java,
+              DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+            )
+            .sortedByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
+        }
+        .catch { error ->
+          val firestoreError =
+            generateSequence(error) { it.cause }
+              .filterIsInstance<FirebaseFirestoreException>()
+              .firstOrNull()
+          if (firestoreError == null && error is CancellationException) throw error
+          val exceptionToLog = firestoreError ?: (error as? Exception)
+          if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+            handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+          }
+          throw error
+        }
+    )
+  }
+
+  suspend fun saveResumeBookmark(
+    userId: String,
+    surah: SurahInfo,
+    ayahNumber: Int,
+    ayahSnippet: String,
+    reciter: Reciter,
+    language: TranslationLanguage,
+  ): Result<Unit> {
+    val docId = RecitationBookmark.RESUME_DOC_ID
+    val docPath = "users/$userId/bookmarks/$docId"
+    return try {
+      val uid = requireUserId()
+      check(uid == userId) { "Signed-in user changed; refusing cross-user write." }
+      require(surah.number in 1..114) { "Surah number must be 1..114" }
+      val boundedAyah = ayahNumber.coerceIn(1, surah.ayahCount.coerceIn(1, 286))
+      val safeSurahName = surah.nameArabic.trim().take(120).ifBlank { "سورة ${surah.number}" }
+      val safeSnippet = ayahSnippet.trim().take(280).ifBlank { "$safeSurahName • آيت $boundedAyah" }
+      val safeReciterId =
+        reciter.id.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(64).ifBlank { "qari" }
+      val safeReciterName = reciter.name.trim().take(120).ifBlank { "قاري" }
+
+      val docRef =
+        db.collection("users").document(uid).collection("bookmarks").document(docId)
+      val existing = docRef.get().await()
+      if (existing.exists()) {
+        val updateMap =
+          mapOf<String, Any>(
+            "surahNumber" to surah.number,
+            "surahName" to safeSurahName,
+            "ayahNumber" to boundedAyah,
+            "ayahSnippet" to safeSnippet,
+            "reciterId" to safeReciterId,
+            "reciterName" to safeReciterName,
+            "translationLanguage" to language.code,
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
+        docRef.update(updateMap).await()
+      } else {
+        val createMap =
+          mapOf<String, Any>(
+            "userId" to uid,
+            "surahNumber" to surah.number,
+            "surahName" to safeSurahName,
+            "ayahNumber" to boundedAyah,
+            "ayahSnippet" to safeSnippet,
+            "reciterId" to safeReciterId,
+            "reciterName" to safeReciterName,
+            "translationLanguage" to language.code,
+            "bookmarkType" to RecitationBookmark.TYPE_RESUME,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
+        docRef.set(createMap).await()
+      }
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.WRITE, docPath)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun toggleAyahBookmark(
+    userId: String,
+    surah: SurahInfo,
+    ayahNumber: Int,
+    ayahSnippet: String,
+    reciter: Reciter,
+    language: TranslationLanguage,
+  ): Result<Boolean> {
+    val boundedAyah = ayahNumber.coerceIn(1, surah.ayahCount.coerceIn(1, 286))
+    val docId = "ayah_${surah.number}_$boundedAyah"
+    val docPath = "users/$userId/bookmarks/$docId"
+    return try {
+      val uid = requireUserId()
+      check(uid == userId) { "Signed-in user changed; refusing cross-user write." }
+      require(surah.number in 1..114) { "Surah number must be 1..114" }
+      val safeSurahName = surah.nameArabic.trim().take(120).ifBlank { "سورة ${surah.number}" }
+      val safeSnippet = ayahSnippet.trim().take(280).ifBlank { "$safeSurahName • آيت $boundedAyah" }
+      val safeReciterId =
+        reciter.id.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(64).ifBlank { "qari" }
+      val safeReciterName = reciter.name.trim().take(120).ifBlank { "قاري" }
+
+      val docRef =
+        db.collection("users").document(uid).collection("bookmarks").document(docId)
+      val existing = docRef.get().await()
+      if (existing.exists()) {
+        docRef.delete().await()
+        Result.success(false)
+      } else {
+        val createMap =
+          mapOf<String, Any>(
+            "userId" to uid,
+            "surahNumber" to surah.number,
+            "surahName" to safeSurahName,
+            "ayahNumber" to boundedAyah,
+            "ayahSnippet" to safeSnippet,
+            "reciterId" to safeReciterId,
+            "reciterName" to safeReciterName,
+            "translationLanguage" to language.code,
+            "bookmarkType" to RecitationBookmark.TYPE_SAVED,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
+        docRef.set(createMap).await()
+        Result.success(true)
+      }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.WRITE, docPath)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun removeBookmark(userId: String, bookmarkId: String): Result<Unit> {
+    val docPath = "users/$userId/bookmarks/$bookmarkId"
+    return try {
+      val uid = requireUserId()
+      check(uid == userId) { "Signed-in user changed; refusing cross-user delete." }
+      require(bookmarkId.isNotBlank()) { "Bookmark ID must not be blank" }
+      db.collection("users")
+        .document(uid)
+        .collection("bookmarks")
+        .document(bookmarkId)
+        .delete()
+        .await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.DELETE, docPath)
       Result.failure(e)
     }
   }

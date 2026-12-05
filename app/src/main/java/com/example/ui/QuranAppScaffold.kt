@@ -11,12 +11,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -49,14 +53,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.example.R
 import com.example.model.UiState
 import com.example.viewmodel.HomeTab
 import com.example.viewmodel.QuranViewModel
@@ -90,6 +98,9 @@ fun QuranAppNavigation(
   val selectedLanguage by viewModel.selectedLanguage.collectAsStateWithLifecycle()
   val audioMode by viewModel.audioMode.collectAsStateWithLifecycle()
   val readerDisplayMode by viewModel.readerDisplayMode.collectAsStateWithLifecycle()
+  val wordByWordEnabled by viewModel.wordByWordEnabled.collectAsStateWithLifecycle()
+  val autoFitFontEnabled by viewModel.autoFitFontEnabled.collectAsStateWithLifecycle()
+  val isImmersiveFullScreen by viewModel.isImmersiveFullScreen.collectAsStateWithLifecycle()
   val autoScrollEnabled by viewModel.autoScrollEnabled.collectAsStateWithLifecycle()
   val offScreenPlayEnabled by viewModel.offScreenPlayEnabled.collectAsStateWithLifecycle()
   val useElevenLabsForSindhi by viewModel.useElevenLabsForSindhi.collectAsStateWithLifecycle()
@@ -99,13 +110,15 @@ fun QuranAppNavigation(
   val isTestingVoice by viewModel.isTestingVoice.collectAsStateWithLifecycle()
   val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
   val activeTab by viewModel.activeTab.collectAsStateWithLifecycle()
-  val isQuranHubExpanded by viewModel.isQuranHubExpanded.collectAsStateWithLifecycle()
   val isTranslationSheetOpen by viewModel.isTranslationSheetOpen.collectAsStateWithLifecycle()
   val readerFontSizeSp by viewModel.readerFontSizeSp.collectAsStateWithLifecycle()
   val ayahsState by viewModel.ayahsState.collectAsStateWithLifecycle()
   val downloads by viewModel.downloads.collectAsStateWithLifecycle()
   val downloadStates by viewModel.downloadStates.collectAsStateWithLifecycle()
   val favoritesState by viewModel.favoritesState.collectAsStateWithLifecycle()
+  val bookmarksState by viewModel.bookmarksState.collectAsStateWithLifecycle()
+  val resumeBookmark by viewModel.resumeBookmark.collectAsStateWithLifecycle()
+  val pendingTargetAyah by viewModel.pendingTargetAyah.collectAsStateWithLifecycle()
   val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
   val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
 
@@ -126,6 +139,7 @@ fun QuranAppNavigation(
   }
 
   var isVoiceSheetOpen by remember { mutableStateOf(false) }
+  var isArabicQariSheetOpen by remember { mutableStateOf(false) }
   val activeVoiceLabel =
     remember(elevenLabsVoices, selectedElevenLabsVoiceId) {
       elevenLabsVoices.firstOrNull { it.voiceId == selectedElevenLabsVoiceId }?.name
@@ -142,6 +156,7 @@ fun QuranAppNavigation(
   }
 
   val favoritesList = (favoritesState as? UiState.Success)?.data.orEmpty()
+  val bookmarksList = (bookmarksState as? UiState.Success)?.data.orEmpty()
 
   NavHost(
     navController = navController,
@@ -160,62 +175,132 @@ fun QuranAppNavigation(
             Surface(
               color = MaterialTheme.colorScheme.surface,
               border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-              shadowElevation = 2.dp,
+              shadowElevation = 3.dp,
               modifier = Modifier.fillMaxWidth().statusBarsPadding(),
             ) {
-              Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-              ) {
+              Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
+                  modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                   verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(10.dp),
-                  modifier = Modifier.weight(1f),
+                  horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                  Icon(
-                    imageVector = Icons.Rounded.MenuBook,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                  )
-                  Column {
-                    Text(
-                      text = "قرآن پاڪ تلاوت",
-                      style = MaterialTheme.typography.titleLarge,
-                      fontWeight = FontWeight.Bold,
-                      color = MaterialTheme.colorScheme.primary,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis,
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.MenuBook,
+                      contentDescription = null,
+                      tint = MaterialTheme.colorScheme.primary,
+                      modifier = Modifier.size(28.dp),
                     )
-                    if (!userEmail.isNullOrBlank()) {
+                    Column {
                       Text(
-                        text = userEmail,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = "قرآن پاڪ تلاوت",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                      )
+                      if (!userEmail.isNullOrBlank()) {
+                        Text(
+                          text = userEmail,
+                          style = MaterialTheme.typography.labelMedium,
+                          color = MaterialTheme.colorScheme.onSurfaceVariant,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                      }
+                      Text(
+                        text = stringResource(R.string.developer_credits),
+                        style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
+                        color = MaterialTheme.colorScheme.secondary,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("developer_credits_header"),
+                      )
+                    }
+                  }
+
+                  if (userEmail != null) {
+                    IconButton(
+                      onClick = {
+                        viewModel.closePlayer()
+                        signOutUser(
+                          credentialManager = credentialManager,
+                          scope = scope,
+                          onSignOutComplete = onSignedOut,
+                        )
+                      },
+                      modifier =
+                        Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                          .testTag("sign_out_button"),
+                    ) {
+                      Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Logout,
+                        contentDescription = "لاگ آئوٽ",
+                        tint = MaterialTheme.colorScheme.primary,
                       )
                     }
                   }
                 }
 
-                if (userEmail != null) {
-                  IconButton(
-                    onClick = {
-                      viewModel.closePlayer()
-                      signOutUser(
-                        credentialManager = credentialManager,
-                        scope = scope,
-                        onSignOutComplete = onSignedOut,
-                      )
-                    },
-                    modifier = Modifier.testTag("sign_out_button"),
+                // Clear, high-contrast Top Navigation Tabs for elderly/weak-eyesight users
+                if (!isExpandedScreen) {
+                  Row(
+                    modifier =
+                      Modifier.fillMaxWidth()
+                        .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                   ) {
-                    Icon(
-                      imageVector = Icons.AutoMirrored.Rounded.Logout,
-                      contentDescription = "لاگ آئوٽ",
-                      tint = MaterialTheme.colorScheme.primary,
-                    )
+                    listOf(
+                      HomeTab.DISCOVER to Icons.Rounded.Home,
+                      HomeTab.SEARCH to Icons.Rounded.Search,
+                      HomeTab.FAVORITES to Icons.Rounded.Favorite,
+                      HomeTab.DOWNLOADS to Icons.Rounded.DownloadForOffline,
+                    ).forEach { (tab, icon) ->
+                      val isSelected = activeTab == tab
+                      Surface(
+                        onClick = { viewModel.setActiveTab(tab) },
+                        shape = RoundedCornerShape(14.dp),
+                        color =
+                          if (isSelected) MaterialTheme.colorScheme.primary
+                          else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                        contentColor =
+                          if (isSelected) MaterialTheme.colorScheme.onPrimary
+                          else MaterialTheme.colorScheme.onSurface,
+                        border =
+                          if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.secondary)
+                          else null,
+                        modifier =
+                          Modifier.weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("top_tab_${tab.name.lowercase()}"),
+                      ) {
+                        Row(
+                          modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+                          verticalAlignment = Alignment.CenterVertically,
+                          horizontalArrangement = Arrangement.Center,
+                        ) {
+                          Icon(
+                            imageVector = icon,
+                            contentDescription = tab.titleSindhi,
+                            modifier = Modifier.size(18.dp),
+                          )
+                          Spacer(Modifier.width(4.dp))
+                          Text(
+                            text = tab.titleSindhi,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                          )
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -233,22 +318,23 @@ fun QuranAppNavigation(
                 onToggleExpand = { viewModel.setPlayerExpanded(!playbackState.isExpanded) },
                 onClose = viewModel::closePlayer,
                 onOpenFullScreenReader = {
+                  viewModel.setImmersiveFullScreen(true)
                   navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
                 },
               )
 
-              if (!isExpandedScreen) {
-                QuranBottomHubBar(
-                  activeTab = activeTab,
-                  isHubExpanded = isQuranHubExpanded,
-                  selectedLanguage = selectedLanguage,
-                  onSelectTab = viewModel::setActiveTab,
-                  onToggleHub = viewModel::toggleQuranHub,
-                  onHubPlay = { viewModel.playCurrentSelection() },
-                  onHubSearch = { viewModel.setActiveTab(HomeTab.SEARCH) },
-                  onHubTranslation = { viewModel.openTranslationSheet(true) },
-                )
-              }
+              SimpleMainFooterBar(
+                isPlaying = playbackState.isPlaying,
+                isFullScreenActive = false,
+                onPlayPause = viewModel::togglePlayPause,
+                onStop = viewModel::stopPlayback,
+                onReverse = viewModel::reversePlayback,
+                onToggleScreenSize = {
+                  viewModel.setImmersiveFullScreen(true)
+                  navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
+                },
+                onOpenOptions = { viewModel.openTranslationSheet(true) },
+              )
             }
           },
         ) { innerPadding ->
@@ -276,12 +362,6 @@ fun QuranAppNavigation(
                     label = { Text(tab.titleSindhi) },
                   )
                 }
-                NavigationRailItem(
-                  selected = isQuranHubExpanded,
-                  onClick = viewModel::toggleQuranHub,
-                  icon = { Icon(Icons.Rounded.MenuBook, contentDescription = "قرآن") },
-                  label = { Text("قرآن") },
-                )
               }
             }
 
@@ -298,23 +378,30 @@ fun QuranAppNavigation(
                       selectedSurah = selectedSurah,
                       selectedLanguage = selectedLanguage,
                       audioMode = audioMode,
-                      offScreenPlayEnabled = offScreenPlayEnabled,
+                      displayMode = readerDisplayMode,
+                      wordByWordEnabled = wordByWordEnabled,
                       useElevenLabsForSindhi = useElevenLabsForSindhi,
                       activeElevenLabsVoiceLabel = activeVoiceLabel,
                       favorites = favoritesList,
                       downloads = downloads,
                       downloadStates = downloadStates,
+                      resumeBookmark = resumeBookmark,
+                      onResumeBookmark = { bookmark, startAudio ->
+                        viewModel.resumeFromBookmark(bookmark, startAudio = startAudio)
+                        viewModel.setImmersiveFullScreen(false)
+                        navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
+                      },
                       onSelectReciter = viewModel::selectReciter,
                       onSelectSurah = viewModel::selectSurah,
-                      onSelectLanguage = viewModel::selectLanguage,
-                      onSelectAudioMode = viewModel::selectAudioMode,
-                      onToggleOffScreenPlay = viewModel::setOffScreenPlayEnabled,
+                      onOpenArabicQariPicker = { isArabicQariSheetOpen = true },
                       onOpenVoiceSettings = { isVoiceSheetOpen = true },
+                      onOpenOptions = { viewModel.openTranslationSheet(true) },
                       onPlaySelection = { reciter, surah, lang ->
                         viewModel.playSpecific(reciter, surah, lang)
                       },
                       onOpenFullScreenReader = { surah ->
                         viewModel.selectSurah(surah)
+                        viewModel.setImmersiveFullScreen(false)
                         navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
                       },
                       onToggleFavorite = { reciter, surah, lang ->
@@ -343,6 +430,7 @@ fun QuranAppNavigation(
                       },
                       onOpenFullScreenReader = { surah ->
                         viewModel.selectSurah(surah)
+                        viewModel.setImmersiveFullScreen(false)
                         navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
                       },
                       onToggleFavorite = { reciter, surah, lang ->
@@ -355,10 +443,18 @@ fun QuranAppNavigation(
 
                   HomeTab.FAVORITES ->
                     FavoritesTabContent(
+                      bookmarksState = bookmarksState,
                       favoritesState = favoritesState,
+                      onResumeBookmark = { bookmark, startAudio ->
+                        viewModel.resumeFromBookmark(bookmark, startAudio = startAudio)
+                        viewModel.setImmersiveFullScreen(false)
+                        navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
+                      },
+                      onRemoveBookmark = viewModel::removeBookmark,
                       onPlayFavorite = viewModel::playFavorite,
                       onOpenFullScreenSurah = { surah ->
                         viewModel.selectSurah(surah)
+                        viewModel.setImmersiveFullScreen(false)
                         navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
                       },
                       onRemoveFavorite = viewModel::removeFavorite,
@@ -370,6 +466,7 @@ fun QuranAppNavigation(
                       onPlayOffline = viewModel::playOfflineEntity,
                       onOpenFullScreenSurah = { surah ->
                         viewModel.selectSurah(surah)
+                        viewModel.setImmersiveFullScreen(false)
                         navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
                       },
                       onDeleteDownload = viewModel::deleteOfflineDownload,
@@ -380,57 +477,111 @@ fun QuranAppNavigation(
           }
         }
       }
-
-      if (isTranslationSheetOpen) {
-        TranslationPickerSheet(
-          selectedLanguage = selectedLanguage,
-          audioMode = audioMode,
-          onSelectLanguage = viewModel::selectLanguage,
-          onSelectAudioMode = viewModel::selectAudioMode,
-          onOpenVoiceSettings = { isVoiceSheetOpen = true },
-          onPlayNow = { viewModel.playCurrentSelection() },
-          onOpenFullScreen = {
-            navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
-          },
-          onDismiss = { viewModel.openTranslationSheet(false) },
-        )
-      }
     }
 
     composable(ROUTE_FULLSCREEN_READER) {
       FullScreenSurahReaderScreen(
         surah = selectedSurah,
+        selectedReciter = selectedReciter,
         ayahsState = ayahsState,
         selectedLanguage = selectedLanguage,
         audioMode = audioMode,
         displayMode = readerDisplayMode,
+        wordByWordEnabled = wordByWordEnabled,
+        autoFitFontEnabled = autoFitFontEnabled,
+        isImmersiveFullScreen = isImmersiveFullScreen,
         autoScrollEnabled = autoScrollEnabled,
         offScreenPlayEnabled = offScreenPlayEnabled,
-        useElevenLabsForSindhi = useElevenLabsForSindhi,
-        activeElevenLabsVoiceLabel = activeVoiceLabel,
         fontSizeSp = readerFontSizeSp,
         playback = playbackState,
+        bookmarks = bookmarksList,
+        pendingTargetAyah = pendingTargetAyah,
+        onConsumePendingTargetAyah = viewModel::consumePendingTargetAyah,
+        onToggleBookmark = { ayah -> viewModel.toggleAyahBookmark(selectedSurah, ayah) },
+        onSaveResumePositionNow = { ayah ->
+          viewModel.saveResumePositionNow(
+            surah = selectedSurah,
+            ayahNumber = ayah.numberInSurah,
+            ayahSnippet = ayah.arabicText.take(200),
+            showConfirmation = false,
+          )
+        },
+        onUpdateReadingPosition = { ayah ->
+          viewModel.updateReadingPosition(
+            surah = selectedSurah,
+            ayahNumber = ayah.numberInSurah,
+            ayahSnippet = ayah.arabicText.take(200),
+          )
+        },
         onBack = { navController.popBackStack() },
-        onSelectLanguage = viewModel::selectLanguage,
-        onSelectAudioMode = viewModel::selectAudioMode,
-        onSelectDisplayMode = viewModel::selectReaderDisplayMode,
-        onToggleAutoScroll = viewModel::setAutoScrollEnabled,
-        onToggleOffScreenPlay = viewModel::setOffScreenPlayEnabled,
+        onSelectSurah = viewModel::selectSurah,
+        onOpenArabicQariPicker = { isArabicQariSheetOpen = true },
         onOpenVoiceSettings = { isVoiceSheetOpen = true },
+        onSetWordByWordEnabled = viewModel::setWordByWordEnabled,
+        onSetAutoFitFontEnabled = viewModel::setAutoFitFontEnabled,
+        onSetImmersiveFullScreen = viewModel::setImmersiveFullScreen,
+        onOpenOptions = { viewModel.openTranslationSheet(true) },
         onIncreaseFont = viewModel::increaseFontSize,
         onDecreaseFont = viewModel::decreaseFontSize,
-        onSetFontSize = viewModel::setFontSize,
-        onPlayCurrent = { viewModel.playCurrentSelection() },
         onPlayFromAyah = viewModel::playFromAyah,
         onPausePlayback = viewModel::pausePlayback,
         onResumePlayback = viewModel::resumePlayback,
         onTogglePlayPause = viewModel::togglePlayPause,
         onStopPlayback = viewModel::stopPlayback,
-        onSpeedSlow = viewModel::stepSpeedSlower,
-        onSpeedFast = viewModel::stepSpeedFaster,
+        onReversePlayback = viewModel::reversePlayback,
         onRetryLoad = { viewModel.loadSurahAyahs(selectedSurah.number) },
       )
     }
+  }
+
+  if (isTranslationSheetOpen) {
+    SimpleOptionsSheet(
+      selectedSurah = selectedSurah,
+      selectedReciter = selectedReciter,
+      selectedLanguage = selectedLanguage,
+      audioMode = audioMode,
+      displayMode = readerDisplayMode,
+      wordByWordEnabled = wordByWordEnabled,
+      autoFitFontEnabled = autoFitFontEnabled,
+      fontSizeSp = readerFontSizeSp,
+      isFullScreenActive = isImmersiveFullScreen,
+      offScreenPlayEnabled = offScreenPlayEnabled,
+      useElevenLabsForSindhi = useElevenLabsForSindhi,
+      activeVoiceLabel = activeVoiceLabel,
+      onSelectSurah = viewModel::selectSurah,
+      onOpenArabicQariPicker = { isArabicQariSheetOpen = true },
+      onSelectScreenTextMode = viewModel::selectScreenTextMode,
+      onSelectAudioMode = viewModel::selectAudioMode,
+      onSetWordByWordEnabled = viewModel::setWordByWordEnabled,
+      onSetAutoFitFontEnabled = viewModel::setAutoFitFontEnabled,
+      onIncreaseFont = viewModel::increaseFontSize,
+      onDecreaseFont = viewModel::decreaseFontSize,
+      onSetFontSize = viewModel::setFontSize,
+      onSetFullScreenActive = { full ->
+        viewModel.setImmersiveFullScreen(full)
+        if (full && navController.currentDestination?.route != ROUTE_FULLSCREEN_READER) {
+          viewModel.openTranslationSheet(false)
+          navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
+        }
+      },
+      onToggleOffScreenPlay = viewModel::setOffScreenPlayEnabled,
+      onOpenVoiceSettings = { isVoiceSheetOpen = true },
+      onPlayNow = { viewModel.playCurrentSelection() },
+      onOpenReader = {
+        navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
+      },
+      onDismiss = { viewModel.openTranslationSheet(false) },
+    )
+  }
+
+  if (isArabicQariSheetOpen) {
+    ArabicQariPickerSheet(
+      reciters = reciters,
+      selectedReciter = selectedReciter,
+      onSelectReciter = viewModel::selectReciter,
+      onPlayReciter = { reciter -> viewModel.playSpecific(reciter, selectedSurah, selectedLanguage) },
+      onDismiss = { isArabicQariSheetOpen = false },
+    )
   }
 
   if (isVoiceSheetOpen) {

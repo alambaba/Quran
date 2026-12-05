@@ -18,44 +18,33 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DownloadForOffline
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
-import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Fullscreen
-import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -72,9 +61,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.model.PlaybackUiState
-import com.example.model.TranslationLanguage
-import com.example.viewmodel.HomeTab
 import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -368,169 +356,81 @@ fun BottomAudioPlayerBar(
 }
 
 @Composable
-fun QuranBottomHubBar(
-  activeTab: HomeTab,
-  isHubExpanded: Boolean,
-  selectedLanguage: TranslationLanguage,
-  onSelectTab: (HomeTab) -> Unit,
-  onToggleHub: () -> Unit,
-  onHubPlay: () -> Unit,
-  onHubSearch: () -> Unit,
-  onHubTranslation: () -> Unit,
+fun SimpleMainFooterBar(
+  isPlaying: Boolean,
+  isFullScreenActive: Boolean,
+  onPlayPause: () -> Unit,
+  onStop: () -> Unit,
+  onReverse: () -> Unit,
+  onToggleScreenSize: () -> Unit,
+  onOpenOptions: () -> Unit,
+  modifier: Modifier = Modifier,
 ) {
-  Column(
-    modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
-    horizontalAlignment = Alignment.CenterHorizontally,
+  Surface(
+    color = MaterialTheme.colorScheme.surface,
+    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
+    shadowElevation = 10.dp,
+    modifier = modifier.fillMaxWidth(),
   ) {
-    // 3 Main Action Buttons revealed when Quran Hub icon is pressed
-    AnimatedVisibility(
-      visible = isHubExpanded,
-      enter =
-        expandVertically(
-          animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy)
-        ) + fadeIn(),
-      exit = shrinkVertically() + fadeOut(),
+    Row(
+      modifier =
+        Modifier.fillMaxWidth()
+          .navigationBarsPadding()
+          .padding(horizontal = 8.dp, vertical = 8.dp),
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      verticalAlignment = Alignment.CenterVertically,
     ) {
-      Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.secondary),
-        shadowElevation = 10.dp,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
-      ) {
-        Column(
-          modifier = Modifier.fillMaxWidth().padding(12.dp),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          Text(
-            text = "قرآن پاڪ جا مکيه آپشن",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.align(Alignment.CenterHorizontally),
-          )
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            HubActionButton(
-              icon = Icons.Rounded.PlayArrow,
-              label = "پلي",
-              containerColor = MaterialTheme.colorScheme.primary,
-              contentColor = MaterialTheme.colorScheme.onPrimary,
-              testTag = "hub_play_button",
-              modifier = Modifier.weight(1f),
-              onClick = onHubPlay,
-            )
-            HubActionButton(
-              icon = Icons.Rounded.Search,
-              label = "ڳولا",
-              containerColor = MaterialTheme.colorScheme.primaryContainer,
-              contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-              testTag = "hub_search_button",
-              modifier = Modifier.weight(1f),
-              onClick = onHubSearch,
-            )
-            HubActionButton(
-              icon = Icons.Rounded.Translate,
-              label =
-                when (selectedLanguage) {
-                  TranslationLanguage.SINDHI -> "ترجمو: سنڌي"
-                  TranslationLanguage.URDU -> "ترجمو: اردو"
-                  TranslationLanguage.NONE -> "ترجمو: سنڌي/اردو"
-                },
-              containerColor = MaterialTheme.colorScheme.secondaryContainer,
-              contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-              testTag = "hub_translation_button",
-              modifier = Modifier.weight(1.35f),
-              onClick = onHubTranslation,
-            )
-          }
-        }
-      }
-    }
-
-    // Bottom Navigation Strip with Centered Quran Dashboard Icon
-    Surface(
-      color = MaterialTheme.colorScheme.surface,
-      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-      shadowElevation = 6.dp,
-      modifier = Modifier.fillMaxWidth(),
-    ) {
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceAround,
-      ) {
-        BottomNavDestination(
-          selected = activeTab == HomeTab.DISCOVER,
-          selectedIcon = Icons.Rounded.Home,
-          unselectedIcon = Icons.Outlined.Home,
-          label = "تلاوت",
-          testTag = "nav_discover",
-          onClick = { onSelectTab(HomeTab.DISCOVER) },
-        )
-        BottomNavDestination(
-          selected = activeTab == HomeTab.SEARCH,
-          selectedIcon = Icons.Rounded.Search,
-          unselectedIcon = Icons.Outlined.Search,
-          label = "ڳولا",
-          testTag = "nav_search",
-          onClick = { onSelectTab(HomeTab.SEARCH) },
-        )
-
-        // Central Quran Dashboard Button
-        Surface(
-          onClick = onToggleHub,
-          shape = RoundedCornerShape(20.dp),
-          color =
-            if (isHubExpanded) MaterialTheme.colorScheme.secondary
-            else MaterialTheme.colorScheme.primary,
-          contentColor = Color.White,
-          shadowElevation = 4.dp,
-          modifier =
-            Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag("quran_hub_button"),
-        ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            Icon(
-              imageVector = Icons.Rounded.MenuBook,
-              contentDescription = "قرآن مينيوز کوليو",
-              modifier = Modifier.size(22.dp),
-            )
-            Text(
-              text = "قرآن",
-              style = MaterialTheme.typography.labelLarge,
-              fontWeight = FontWeight.Bold,
-            )
-          }
-        }
-
-        BottomNavDestination(
-          selected = activeTab == HomeTab.FAVORITES,
-          selectedIcon = Icons.Rounded.Favorite,
-          unselectedIcon = Icons.Outlined.FavoriteBorder,
-          label = "پسنديده",
-          testTag = "nav_favorites",
-          onClick = { onSelectTab(HomeTab.FAVORITES) },
-        )
-        BottomNavDestination(
-          selected = activeTab == HomeTab.DOWNLOADS,
-          selectedIcon = Icons.Rounded.DownloadForOffline,
-          unselectedIcon = Icons.Outlined.DownloadForOffline,
-          label = "آف لائن",
-          testTag = "nav_downloads",
-          onClick = { onSelectTab(HomeTab.DOWNLOADS) },
-        )
-      }
+      FooterBigButton(
+        icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+        label = if (isPlaying) "روڪيو" else "پلي",
+        containerColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        testTag = "footer_play_button",
+        modifier = Modifier.weight(1f),
+        onClick = onPlayPause,
+      )
+      FooterBigButton(
+        icon = Icons.Rounded.Stop,
+        label = "اسٽاپ",
+        containerColor = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        testTag = "footer_stop_button",
+        modifier = Modifier.weight(1f),
+        onClick = onStop,
+      )
+      FooterBigButton(
+        icon = Icons.Rounded.FastRewind,
+        label = "پوئتي",
+        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        testTag = "footer_reverse_button",
+        modifier = Modifier.weight(1f),
+        onClick = onReverse,
+      )
+      FooterBigButton(
+        icon = if (isFullScreenActive) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+        label = if (isFullScreenActive) "نارمل" else "فل",
+        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        testTag = "footer_screen_size_button",
+        modifier = Modifier.weight(1f),
+        onClick = onToggleScreenSize,
+      )
+      FooterBigButton(
+        icon = Icons.Rounded.Tune,
+        label = "آپشن",
+        containerColor = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        testTag = "footer_options_button",
+        modifier = Modifier.weight(1f),
+        onClick = onOpenOptions,
+      )
     }
   }
 }
 
 @Composable
-private fun HubActionButton(
+private fun FooterBigButton(
   icon: ImageVector,
   label: String,
   containerColor: Color,
@@ -539,73 +439,33 @@ private fun HubActionButton(
   modifier: Modifier = Modifier,
   onClick: () -> Unit,
 ) {
-  Button(
+  Surface(
     onClick = onClick,
     shape = RoundedCornerShape(16.dp),
-    colors = ButtonDefaults.buttonColors(containerColor = containerColor, contentColor = contentColor),
-    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
-    modifier = modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag(testTag),
+    color = containerColor,
+    contentColor = contentColor,
+    border = BorderStroke(1.dp, contentColor.copy(alpha = 0.18f)),
+    shadowElevation = 2.dp,
+    modifier = modifier.defaultMinSize(minWidth = 48.dp, minHeight = 58.dp).testTag(testTag),
   ) {
     Column(
+      modifier = Modifier.padding(horizontal = 4.dp, vertical = 7.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(4.dp),
+      verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-      Icon(imageVector = icon, contentDescription = label, modifier = Modifier.size(22.dp))
+      Icon(
+        imageVector = icon,
+        contentDescription = label,
+        modifier = Modifier.size(26.dp),
+      )
       Text(
         text = label,
-        style = MaterialTheme.typography.labelMedium,
+        fontSize = 14.sp,
         fontWeight = FontWeight.Bold,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
     }
-  }
-}
-
-@Composable
-private fun BottomNavDestination(
-  selected: Boolean,
-  selectedIcon: ImageVector,
-  unselectedIcon: ImageVector,
-  label: String,
-  testTag: String,
-  onClick: () -> Unit,
-) {
-  val contentColor =
-    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-  Column(
-    modifier =
-      Modifier.clip(RoundedCornerShape(14.dp))
-        .clickable(onClick = onClick)
-        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-        .padding(horizontal = 8.dp, vertical = 4.dp)
-        .testTag(testTag),
-    horizontalAlignment = Alignment.CenterHorizontally,
-    verticalArrangement = Arrangement.spacedBy(2.dp),
-  ) {
-    Box(
-      modifier =
-        Modifier.clip(CircleShape)
-          .background(
-            if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
-          )
-          .padding(horizontal = 10.dp, vertical = 4.dp),
-      contentAlignment = Alignment.Center,
-    ) {
-      Icon(
-        imageVector = if (selected) selectedIcon else unselectedIcon,
-        contentDescription = label,
-        tint = contentColor,
-        modifier = Modifier.size(20.dp),
-      )
-    }
-    Text(
-      text = label,
-      style = MaterialTheme.typography.labelMedium,
-      fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-      color = contentColor,
-      maxLines = 1,
-    )
   }
 }
 

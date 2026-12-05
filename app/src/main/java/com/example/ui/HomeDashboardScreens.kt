@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,7 +27,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -38,26 +41,23 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -83,6 +83,8 @@ import com.example.data.local.DownloadedSurahEntity
 import com.example.model.AudioTranslationMode
 import com.example.model.DownloadState
 import com.example.model.FavoriteRecitation
+import com.example.model.ReaderDisplayMode
+import com.example.model.RecitationBookmark
 import com.example.model.Reciter
 import com.example.model.SurahInfo
 import com.example.model.TranslationLanguage
@@ -98,18 +100,20 @@ fun DiscoverTabContent(
   selectedSurah: SurahInfo,
   selectedLanguage: TranslationLanguage,
   audioMode: AudioTranslationMode,
-  offScreenPlayEnabled: Boolean,
+  displayMode: ReaderDisplayMode,
+  wordByWordEnabled: Boolean,
   useElevenLabsForSindhi: Boolean,
   activeElevenLabsVoiceLabel: String,
   favorites: List<FavoriteRecitation>,
   downloads: List<DownloadedSurahEntity>,
   downloadStates: Map<String, DownloadState>,
+  resumeBookmark: RecitationBookmark?,
+  onResumeBookmark: (RecitationBookmark, Boolean) -> Unit,
   onSelectReciter: (Reciter) -> Unit,
   onSelectSurah: (SurahInfo) -> Unit,
-  onSelectLanguage: (TranslationLanguage) -> Unit,
-  onSelectAudioMode: (AudioTranslationMode) -> Unit,
-  onToggleOffScreenPlay: (Boolean) -> Unit,
+  onOpenArabicQariPicker: () -> Unit,
   onOpenVoiceSettings: () -> Unit,
+  onOpenOptions: () -> Unit,
   onPlaySelection: (Reciter, SurahInfo, TranslationLanguage) -> Unit,
   onOpenFullScreenReader: (SurahInfo) -> Unit,
   onToggleFavorite: (Reciter, SurahInfo, TranslationLanguage) -> Unit,
@@ -123,6 +127,109 @@ fun DiscoverTabContent(
     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp),
   ) {
+    if (resumeBookmark != null) {
+      item(key = "resume_recitation_card") {
+        Card(
+          shape = RoundedCornerShape(22.dp),
+          colors =
+            CardDefaults.cardColors(
+              containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+            ),
+          border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.secondary),
+          elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+          modifier = Modifier.fillMaxWidth().testTag("resume_bookmark_card"),
+        ) {
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f),
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.Bookmark,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.secondary,
+                )
+                Text(
+                  text = "جتان ڇڏيو هو — تلاوت جاري رکو",
+                  style = MaterialTheme.typography.titleMedium,
+                  fontWeight = FontWeight.Bold,
+                  color = MaterialTheme.colorScheme.primary,
+                )
+              }
+              Surface(
+                color = MaterialTheme.colorScheme.primary,
+                shape = RoundedCornerShape(10.dp),
+              ) {
+                Text(
+                  text = "آيت ${resumeBookmark.ayahNumber}",
+                  style = MaterialTheme.typography.labelLarge,
+                  color = MaterialTheme.colorScheme.onPrimary,
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+              }
+            }
+
+            Text(
+              text = "${resumeBookmark.surahName} • ${resumeBookmark.reciterName}",
+              style = MaterialTheme.typography.titleMedium,
+              fontFamily = AmiriFontFamily,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+
+            if (resumeBookmark.ayahSnippet.isNotBlank()) {
+              Text(
+                text = resumeBookmark.ayahSnippet,
+                fontFamily = AmiriFontFamily,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+
+            FlowRow(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Button(
+                onClick = { onResumeBookmark(resumeBookmark, true) },
+                shape = RoundedCornerShape(14.dp),
+                modifier =
+                  Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .testTag("resume_bookmark_play_button"),
+              ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = "تلاوت جاري رکو")
+                Spacer(Modifier.width(6.dp))
+                Text("تلاوت جاري رکو", fontSize = 15.sp)
+              }
+
+              FilledTonalButton(
+                onClick = { onResumeBookmark(resumeBookmark, false) },
+                shape = RoundedCornerShape(14.dp),
+                modifier =
+                  Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .testTag("resume_bookmark_read_button"),
+              ) {
+                Icon(Icons.Rounded.MenuBook, contentDescription = "آيت تي وڃو")
+                Spacer(Modifier.width(6.dp))
+                Text("آيت تي وڃو", fontSize = 15.sp)
+              }
+            }
+          }
+        }
+      }
+    }
+
     // Active Selection Hero Card
     item(key = "hero_card") {
       val currentFavKey =
@@ -183,6 +290,13 @@ fun DiscoverTabContent(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
           ) {
+            SurahSelectionDropdownButton(
+              selectedSurah = selectedSurah,
+              onSelectSurah = onSelectSurah,
+              modifier = Modifier.fillMaxWidth(),
+              testTag = "main_surah_dropdown_button",
+            )
+
             if (currentDlState is DownloadState.Downloading) {
               LinearProgressIndicator(
                 progress = { currentDlState.progress },
@@ -257,136 +371,114 @@ fun DiscoverTabContent(
       }
     }
 
-    // Translation Mode Selector Card (With or Without Translation: Sindhi / Urdu)
-    item(key = "translation_mode_card") {
+    // Clean High-Contrast Mode Summary Card (All detailed modes live in Footer "آپشن")
+    item(key = "simple_mode_summary_card") {
+      val screenSummary =
+        when (displayMode) {
+          ReaderDisplayMode.ARABIC_ONLY -> "صرف عربي"
+          ReaderDisplayMode.TRANSLATION_ONLY ->
+            if (selectedLanguage == TranslationLanguage.URDU) "صرف اردو" else "صرف سنڌي"
+          ReaderDisplayMode.BOTH ->
+            if (selectedLanguage == TranslationLanguage.URDU) "عربي + اردو" else "عربي + سنڌي"
+        }
+      val styleSummary = if (wordByWordEnabled) "لفظ بہ لفظ ملائڻ" else "سادو ترجمو"
+
       Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
         modifier = Modifier.fillMaxWidth(),
       ) {
         Column(
-          modifier = Modifier.fillMaxWidth().padding(14.dp),
+          modifier = Modifier.fillMaxWidth().padding(16.dp),
           verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
           Row(
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
           ) {
-            Icon(
-              imageVector = Icons.Rounded.Translate,
-              contentDescription = null,
-              tint = MaterialTheme.colorScheme.secondary,
-            )
-            Text(
-              text = "تلاوت ۽ ترجمي جو موڊ (سنڌي / اردو)",
-              style = MaterialTheme.typography.titleMedium,
-              color = MaterialTheme.colorScheme.onSurface,
-            )
-          }
-
-          FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            TranslationLanguage.entries.forEach { lang ->
-              val selected = lang == selectedLanguage
-              FilterChip(
-                selected = selected,
-                onClick = { onSelectLanguage(lang) },
-                label = {
-                  Text(
-                    text = lang.sindhiLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontSize = 14.sp,
-                  )
-                },
-                colors =
-                  FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                  ),
-                modifier = Modifier.testTag("lang_chip_${lang.code}"),
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+              Text(
+                text = "اسڪرين: $screenSummary • $styleSummary",
+                style = MaterialTheme.typography.titleMedium,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+              )
+              Text(
+                text = "آڊيو: ${audioMode.shortLabel}",
+                style = MaterialTheme.typography.bodyLarge,
+                fontSize = 15.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
           }
 
-          Text(
-            text = "آڊيو ترجمو (عربي تلاوت کان پوءِ سنڌي يا اردو آڊيو)",
-            style = MaterialTheme.typography.labelLarge,
-            fontSize = 15.sp,
-            color = MaterialTheme.colorScheme.secondary,
-          )
-
-          FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            AudioTranslationMode.entries.forEach { mode ->
-              FilterChip(
-                selected = mode == audioMode,
-                onClick = { onSelectAudioMode(mode) },
-                label = {
-                  Text(
-                    text = mode.shortLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontSize = 14.sp,
-                  )
-                },
-                colors =
-                  FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.secondary,
-                    selectedLabelColor = MaterialTheme.colorScheme.onSecondary,
-                  ),
-                modifier = Modifier.testTag("audio_mode_chip_${mode.code}"),
-              )
-            }
-          }
-
-          FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
             FilledTonalButton(
-              onClick = { onToggleOffScreenPlay(!offScreenPlayEnabled) },
-              shape = RoundedCornerShape(12.dp),
+              onClick = onOpenArabicQariPicker,
+              shape = RoundedCornerShape(14.dp),
               modifier =
-                Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                  .testTag("dashboard_off_screen_play_button"),
+                Modifier.weight(1f)
+                  .defaultMinSize(minWidth = 48.dp, minHeight = 54.dp)
+                  .testTag("dashboard_arabic_qari_button"),
             ) {
-              Icon(
-                imageVector =
-                  if (offScreenPlayEnabled) Icons.Rounded.Bedtime else Icons.Rounded.WbSunny,
-                contentDescription = null,
-              )
+              Icon(Icons.Rounded.Person, contentDescription = null, modifier = Modifier.size(20.dp))
               Spacer(Modifier.width(6.dp))
               Text(
-                text = if (offScreenPlayEnabled) "اسڪرين آف پلي (چالو)" else "اسڪرين آن پلي",
-                fontSize = 14.sp,
+                text = "عربي قاري آواز",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
               )
             }
 
             FilledTonalButton(
               onClick = onOpenVoiceSettings,
-              shape = RoundedCornerShape(12.dp),
+              shape = RoundedCornerShape(14.dp),
               modifier =
-                Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                Modifier.weight(1f)
+                  .defaultMinSize(minWidth = 48.dp, minHeight = 54.dp)
                   .testTag("dashboard_elevenlabs_voice_button"),
             ) {
-              Icon(imageVector = Icons.Rounded.RecordVoiceOver, contentDescription = null)
+              Icon(
+                Icons.Rounded.RecordVoiceOver,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+              )
               Spacer(Modifier.width(6.dp))
               Text(
                 text =
-                  if (useElevenLabsForSindhi) {
-                    "ElevenLabs: $activeElevenLabsVoiceLabel"
-                  } else {
-                    "سنڌي ElevenLabs آواز ID"
-                  },
-                fontSize = 14.sp,
+                  if (useElevenLabsForSindhi) "ID: $activeElevenLabsVoiceLabel"
+                  else "ElevenLabs ID",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )
             }
+          }
+
+          Button(
+            onClick = onOpenOptions,
+            shape = RoundedCornerShape(14.dp),
+            modifier =
+              Modifier.fillMaxWidth()
+                .defaultMinSize(minWidth = 48.dp, minHeight = 52.dp)
+                .testTag("dashboard_open_options_button"),
+          ) {
+            Icon(Icons.Rounded.Tune, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(
+              text = "سڀ آپشن تبديل ڪريو (زبان، آڊيو، سائيز)",
+              fontSize = 16.sp,
+              fontWeight = FontWeight.Bold,
+            )
           }
         }
       }
@@ -718,91 +810,300 @@ fun SearchTabContent(
 
 @Composable
 fun FavoritesTabContent(
+  bookmarksState: UiState<List<RecitationBookmark>>,
   favoritesState: UiState<List<FavoriteRecitation>>,
+  onResumeBookmark: (RecitationBookmark, Boolean) -> Unit,
+  onRemoveBookmark: (String) -> Unit,
   onPlayFavorite: (FavoriteRecitation) -> Unit,
   onOpenFullScreenSurah: (SurahInfo) -> Unit,
   onRemoveFavorite: (String) -> Unit,
 ) {
-  Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
-    when (favoritesState) {
-      UiState.Loading -> CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-      is UiState.Error -> {
-        EmptyStateCard(
-          icon = Icons.Rounded.Favorite,
-          title = "لوڊ ڪرڻ ۾ مسئلو",
-          subtitle = favoritesState.message,
+  LazyColumn(
+    modifier = Modifier.fillMaxSize(),
+    contentPadding = PaddingValues(16.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    item(key = "bookmarks_section_header") {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.Bookmark,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.secondary,
         )
+        Text(
+          text = "محفوظ آيت جون نشانيون (Bookmarks)",
+          style = MaterialTheme.typography.titleLarge,
+          color = MaterialTheme.colorScheme.primary,
+        )
+      }
+    }
+
+    when (bookmarksState) {
+      UiState.Loading -> {
+        item(key = "bookmarks_loading") {
+          Box(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+            contentAlignment = Alignment.Center,
+          ) {
+            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+          }
+        }
+      }
+      is UiState.Error -> {
+        item(key = "bookmarks_error") {
+          EmptyStateCard(
+            icon = Icons.Rounded.Bookmark,
+            title = "نشانيون لوڊ ڪرڻ ۾ مسئلو",
+            subtitle = bookmarksState.message,
+          )
+        }
+      }
+      is UiState.Success -> {
+        if (bookmarksState.data.isEmpty()) {
+          item(key = "bookmarks_empty") {
+            EmptyStateCard(
+              icon = Icons.Rounded.Bookmark,
+              title = "اڃا ڪا آيت نشاني محفوظ ناهي",
+              subtitle = "پڙهڻ دوران ڪنهن به آيت تي نشاني (🔖) بٽڻ دٻائي جتان ڇڏيو هجي اتان محفوظ ڪريو.",
+            )
+          }
+        } else {
+          items(bookmarksState.data, key = { "bookmark_${it.id}" }) { bookmark ->
+            val isResume =
+              bookmark.bookmarkType == RecitationBookmark.TYPE_RESUME ||
+                bookmark.id == RecitationBookmark.RESUME_DOC_ID
+            val lang = TranslationLanguage.fromCode(bookmark.translationLanguage)
+            Card(
+              shape = RoundedCornerShape(20.dp),
+              colors =
+                CardDefaults.cardColors(
+                  containerColor =
+                    if (isResume) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+                    else MaterialTheme.colorScheme.surface,
+                ),
+              border =
+                BorderStroke(
+                  width = if (isResume) 1.5.dp else 1.dp,
+                  color =
+                    if (isResume) MaterialTheme.colorScheme.secondary
+                    else MaterialTheme.colorScheme.outline,
+                ),
+              modifier = Modifier.fillMaxWidth().testTag("bookmark_item_${bookmark.id}"),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Column(
+                  modifier = Modifier.weight(1f),
+                  verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                  ) {
+                    Surface(
+                      color =
+                        if (isResume) MaterialTheme.colorScheme.secondary
+                        else MaterialTheme.colorScheme.primaryContainer,
+                      shape = RoundedCornerShape(8.dp),
+                    ) {
+                      Text(
+                        text = if (isResume) "آخري جاءِ" else "محفوظ آيت",
+                        style = MaterialTheme.typography.labelMedium,
+                        color =
+                          if (isResume) MaterialTheme.colorScheme.onSecondary
+                          else MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                      )
+                    }
+                    Text(
+                      text = "آيت ${bookmark.ayahNumber}",
+                      style = MaterialTheme.typography.labelLarge,
+                      fontWeight = FontWeight.Bold,
+                      color = MaterialTheme.colorScheme.primary,
+                    )
+                  }
+                  Text(
+                    text = bookmark.surahName,
+                    fontFamily = AmiriFontFamily,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                  )
+                  Text(
+                    text = "${bookmark.reciterName} • ${lang.sindhiLabel}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                  if (bookmark.ayahSnippet.isNotBlank()) {
+                    Text(
+                      text = bookmark.ayahSnippet,
+                      fontFamily = AmiriFontFamily,
+                      style = MaterialTheme.typography.bodyMedium,
+                      color = MaterialTheme.colorScheme.onSurface,
+                      maxLines = 2,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                  IconButton(
+                    onClick = { onResumeBookmark(bookmark, false) },
+                    modifier =
+                      Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("bookmark_open_${bookmark.id}"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.Fullscreen,
+                      contentDescription = "آيت تي وڃو",
+                      tint = MaterialTheme.colorScheme.primary,
+                    )
+                  }
+                  IconButton(
+                    onClick = { onResumeBookmark(bookmark, true) },
+                    modifier =
+                      Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("bookmark_play_${bookmark.id}"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.PlayArrow,
+                      contentDescription = "تلاوت جاري رکو",
+                      tint = MaterialTheme.colorScheme.primary,
+                    )
+                  }
+                  IconButton(
+                    onClick = { onRemoveBookmark(bookmark.id) },
+                    modifier =
+                      Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("bookmark_delete_${bookmark.id}"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.DeleteOutline,
+                      contentDescription = "هٽايو",
+                      tint = MaterialTheme.colorScheme.error,
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    item(key = "favorites_section_header") {
+      Row(
+        modifier = Modifier.padding(top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.Favorite,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+          text = "پسنديده تلاوتون (Favorites)",
+          style = MaterialTheme.typography.titleLarge,
+          color = MaterialTheme.colorScheme.primary,
+        )
+      }
+    }
+
+    when (favoritesState) {
+      UiState.Loading -> {
+        item(key = "favorites_loading") {
+          Box(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+            contentAlignment = Alignment.Center,
+          ) {
+            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+          }
+        }
+      }
+      is UiState.Error -> {
+        item(key = "favorites_error") {
+          EmptyStateCard(
+            icon = Icons.Rounded.Favorite,
+            title = "لوڊ ڪرڻ ۾ مسئلو",
+            subtitle = favoritesState.message,
+          )
+        }
       }
       is UiState.Success -> {
         if (favoritesState.data.isEmpty()) {
-          EmptyStateCard(
-            icon = Icons.Outlined.FavoriteBorder,
-            title = "اڃا ڪا پسنديده تلاوت محفوظ ناهي",
-            subtitle = "ڪنهن به قاري يا سورة تي دل (♥) وارو بٽڻ دٻائي ڪلائوڊ ۾ محفوظ ڪريو.",
-          )
+          item(key = "favorites_empty") {
+            EmptyStateCard(
+              icon = Icons.Outlined.FavoriteBorder,
+              title = "اڃا ڪا پسنديده تلاوت محفوظ ناهي",
+              subtitle = "ڪنهن به قاري يا سورة تي دل (♥) وارو بٽڻ دٻائي ڪلائوڊ ۾ محفوظ ڪريو.",
+            )
+          }
         } else {
-          LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-          ) {
-            items(favoritesState.data, key = { it.id }) { fav ->
-              val lang = TranslationLanguage.fromCode(fav.translationLanguage)
-              val surah = SurahCatalog.findSurah(fav.surahNumber.toInt())
-              Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier.fillMaxWidth(),
+          items(favoritesState.data, key = { "fav_${it.id}" }) { fav ->
+            val lang = TranslationLanguage.fromCode(fav.translationLanguage)
+            val surah = SurahCatalog.findSurah(fav.surahNumber.toInt())
+            Card(
+              shape = RoundedCornerShape(20.dp),
+              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
               ) {
-                Row(
-                  modifier = Modifier.fillMaxWidth().padding(14.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.SpaceBetween,
+                Column(
+                  modifier = Modifier.weight(1f),
+                  verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                  Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                      text = fav.surahName,
-                      fontFamily = AmiriFontFamily,
-                      style = MaterialTheme.typography.titleLarge,
-                      color = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                      text = "${fav.reciterName} • ${lang.sindhiLabel}",
-                      style = MaterialTheme.typography.bodyMedium,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  Text(
+                    text = fav.surahName,
+                    fontFamily = AmiriFontFamily,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                  )
+                  Text(
+                    text = "${fav.reciterName} • ${lang.sindhiLabel}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                  IconButton(
+                    onClick = { onOpenFullScreenSurah(surah) },
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.Fullscreen,
+                      contentDescription = "پوري اسڪرين تي پڙهو",
+                      tint = MaterialTheme.colorScheme.primary,
                     )
                   }
-                  Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                      onClick = { onOpenFullScreenSurah(surah) },
-                      modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                    ) {
-                      Icon(
-                        imageVector = Icons.Rounded.Fullscreen,
-                        contentDescription = "پوري اسڪرين تي پڙهو",
-                        tint = MaterialTheme.colorScheme.primary,
-                      )
-                    }
-                    IconButton(
-                      onClick = { onPlayFavorite(fav) },
-                      modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                    ) {
-                      Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = "پلي",
-                        tint = MaterialTheme.colorScheme.primary,
-                      )
-                    }
-                    IconButton(
-                      onClick = { onRemoveFavorite(fav.id) },
-                      modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                    ) {
-                      Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = "هٽايو",
-                        tint = MaterialTheme.colorScheme.error,
-                      )
-                    }
+                  IconButton(
+                    onClick = { onPlayFavorite(fav) },
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.PlayArrow,
+                      contentDescription = "پلي",
+                      tint = MaterialTheme.colorScheme.primary,
+                    )
+                  }
+                  IconButton(
+                    onClick = { onRemoveFavorite(fav.id) },
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.DeleteOutline,
+                      contentDescription = "هٽايو",
+                      tint = MaterialTheme.colorScheme.error,
+                    )
                   }
                 }
               }
@@ -894,125 +1195,6 @@ fun DownloadsTabContent(
               }
             }
           }
-        }
-      }
-    }
-  }
-}
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
-fun TranslationPickerSheet(
-  selectedLanguage: TranslationLanguage,
-  audioMode: AudioTranslationMode,
-  onSelectLanguage: (TranslationLanguage) -> Unit,
-  onSelectAudioMode: (AudioTranslationMode) -> Unit,
-  onOpenVoiceSettings: () -> Unit,
-  onPlayNow: () -> Unit,
-  onOpenFullScreen: () -> Unit,
-  onDismiss: () -> Unit,
-) {
-  ModalBottomSheet(
-    onDismissRequest = onDismiss,
-    containerColor = MaterialTheme.colorScheme.surface,
-  ) {
-    Column(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-      verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-      Text(
-        text = "ترجمي سان تلاوت (سنڌي / اردو آڊيو)",
-        style = MaterialTheme.typography.titleLarge,
-        color = MaterialTheme.colorScheme.primary,
-      )
-      Text(
-        text = "عربي تلاوت کان پوءِ سنڌي يا اردو آڊيو ترجمو هلايو، يا لکت جي ٻولي چونڊيو.",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-
-      FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        TranslationLanguage.entries.forEach { lang ->
-          FilterChip(
-            selected = lang == selectedLanguage,
-            onClick = { onSelectLanguage(lang) },
-            label = { Text(lang.sindhiLabel) },
-            colors =
-              FilterChipDefaults.filterChipColors(
-                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-              ),
-          )
-        }
-      }
-
-      Text(
-        text = "آڊيو جو طريقو",
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.secondary,
-      )
-
-      FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        AudioTranslationMode.entries.forEach { mode ->
-          FilterChip(
-            selected = mode == audioMode,
-            onClick = { onSelectAudioMode(mode) },
-            label = { Text(mode.sindhiLabel) },
-            colors =
-              FilterChipDefaults.filterChipColors(
-                selectedContainerColor = MaterialTheme.colorScheme.secondary,
-                selectedLabelColor = MaterialTheme.colorScheme.onSecondary,
-              ),
-          )
-        }
-      }
-
-      FilledTonalButton(
-        onClick = {
-          onDismiss()
-          onOpenVoiceSettings()
-        },
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth().defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-      ) {
-        Icon(Icons.Rounded.RecordVoiceOver, contentDescription = null)
-        Spacer(Modifier.width(6.dp))
-        Text("سنڌي ElevenLabs / ڪلون آواز ID سيٽ ڪريو", fontSize = 15.sp)
-      }
-
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        Button(
-          onClick = {
-            onPlayNow()
-            onDismiss()
-          },
-          shape = RoundedCornerShape(14.dp),
-          modifier = Modifier.weight(1f).defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-        ) {
-          Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-          Spacer(Modifier.width(6.dp))
-          Text("تلاوت هلايو")
-        }
-        FilledTonalButton(
-          onClick = {
-            onOpenFullScreen()
-            onDismiss()
-          },
-          shape = RoundedCornerShape(14.dp),
-          modifier = Modifier.weight(1f).defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-        ) {
-          Icon(Icons.Rounded.Fullscreen, contentDescription = null)
-          Spacer(Modifier.width(6.dp))
-          Text("پوري اسڪرين")
         }
       }
     }
@@ -1189,6 +1371,90 @@ private fun EmptyStateCard(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
       )
+    }
+  }
+}
+
+@Composable
+fun SurahSelectionDropdownButton(
+  selectedSurah: SurahInfo,
+  onSelectSurah: (SurahInfo) -> Unit,
+  modifier: Modifier = Modifier,
+  testTag: String = "surah_dropdown_button",
+) {
+  var expanded by remember { mutableStateOf(false) }
+
+  Box(modifier = modifier) {
+    FilledTonalButton(
+      onClick = { expanded = true },
+      shape = RoundedCornerShape(14.dp),
+      colors =
+        ButtonDefaults.filledTonalButtonColors(
+          containerColor = MaterialTheme.colorScheme.primaryContainer,
+          contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        ),
+      modifier = Modifier.fillMaxWidth().defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag(testTag),
+    ) {
+      Icon(
+        imageVector = Icons.Rounded.MenuBook,
+        contentDescription = "سورة چونڊيو",
+        modifier = Modifier.size(20.dp),
+      )
+      Spacer(Modifier.width(8.dp))
+      Text(
+        text = "سورة: ${selectedSurah.number}. ${selectedSurah.nameArabic}",
+        fontFamily = AmiriFontFamily,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f),
+      )
+      Icon(
+        imageVector = Icons.Rounded.ArrowDropDown,
+        contentDescription = "سورتون کوليو",
+        modifier = Modifier.size(24.dp),
+      )
+    }
+
+    DropdownMenu(
+      expanded = expanded,
+      onDismissRequest = { expanded = false },
+      modifier = Modifier.heightIn(max = 360.dp),
+    ) {
+      SurahCatalog.allSurahs.forEach { surah ->
+        val isCurrent = surah.number == selectedSurah.number
+        DropdownMenuItem(
+          text = {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Text(
+                text = "${surah.number}. ${surah.nameArabic}",
+                fontFamily = AmiriFontFamily,
+                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                color =
+                  if (isCurrent) MaterialTheme.colorScheme.primary
+                  else MaterialTheme.colorScheme.onSurface,
+              )
+            }
+          },
+          trailingIcon = {
+            if (isCurrent) {
+              Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = "چونڊيل",
+                tint = MaterialTheme.colorScheme.primary,
+              )
+            }
+          },
+          onClick = {
+            expanded = false
+            onSelectSurah(surah)
+          },
+        )
+      }
     }
   }
 }

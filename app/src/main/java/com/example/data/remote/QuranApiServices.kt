@@ -115,7 +115,7 @@ data class ElevenLabsVoiceSettings(
 @JsonClass(generateAdapter = true)
 data class ElevenLabsTtsRequest(
   val text: String,
-  @Json(name = "model_id") val modelId: String = "eleven_multilingual_v2",
+  @Json(name = "model_id") val modelId: String = "eleven_v4",
   @Json(name = "voice_settings") val voiceSettings: ElevenLabsVoiceSettings = ElevenLabsVoiceSettings(),
 )
 

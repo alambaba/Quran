@@ -74,6 +74,43 @@ service cloud.firestore {
              data.updatedAt <= request.time;
     }
 
+    function isValidBookmarkType(t) {
+      return t in ['SAVED', 'RESUME'];
+    }
+
+    function isValidBookmark(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.surahNumber is int &&
+             data.surahNumber >= 1 &&
+             data.surahNumber <= 114 &&
+             data.surahName is string &&
+             data.surahName.size() >= 1 &&
+             data.surahName.size() <= 120 &&
+             data.ayahNumber is int &&
+             data.ayahNumber >= 1 &&
+             data.ayahNumber <= 286 &&
+             data.ayahSnippet is string &&
+             data.ayahSnippet.size() >= 1 &&
+             data.ayahSnippet.size() <= 300 &&
+             data.reciterId is string &&
+             data.reciterId.size() >= 1 &&
+             data.reciterId.size() <= 64 &&
+             data.reciterName is string &&
+             data.reciterName.size() >= 1 &&
+             data.reciterName.size() <= 120 &&
+             data.translationLanguage is string &&
+             isValidTranslationLanguage(data.translationLanguage) &&
+             data.bookmarkType is string &&
+             isValidBookmarkType(data.bookmarkType) &&
+             (!('note' in data) || (data.note is string && data.note.size() <= 300)) &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
     match /users/{userId}/favorites/{favoriteId} {
       allow get: if isOwner(userId) && isValidId(favoriteId);
       allow list: if isOwner(userId);
@@ -122,6 +159,35 @@ service cloud.firestore {
                          'lastReciterId', 'lastSurahNumber', 'updatedAt'
                        ]);
       allow delete: if isOwner(userId) && prefId == 'settings';
+    }
+
+    match /users/{userId}/bookmarks/{bookmarkId} {
+      allow get: if isOwner(userId) && isValidId(bookmarkId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidId(bookmarkId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'surahNumber', 'surahName', 'ayahNumber',
+                         'ayahSnippet', 'reciterId', 'reciterName',
+                         'translationLanguage', 'bookmarkType', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'surahNumber', 'surahName', 'ayahNumber',
+                         'ayahSnippet', 'reciterId', 'reciterName',
+                         'translationLanguage', 'bookmarkType', 'note', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidBookmark(incoming(), userId);
+      allow update: if isOwner(userId) &&
+                       isValidId(bookmarkId) &&
+                       isValidBookmark(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().bookmarkType == existing().bookmarkType &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'surahNumber', 'surahName', 'ayahNumber', 'ayahSnippet',
+                         'reciterId', 'reciterName', 'translationLanguage', 'note', 'updatedAt'
+                       ]);
+      allow delete: if isOwner(userId) && isValidId(bookmarkId);
     }
   }
 }

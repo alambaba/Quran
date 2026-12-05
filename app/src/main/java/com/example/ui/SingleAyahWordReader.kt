@@ -45,7 +45,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -71,12 +73,14 @@ import androidx.compose.ui.unit.sp
 import com.example.data.WordAlignmentHelper
 import com.example.model.AyahItem
 import com.example.model.AyahWordItem
+import com.example.model.PlaybackPhase
 import com.example.model.ReaderDisplayMode
 import com.example.model.SurahInfo
 import com.example.model.TranslationLanguage
 import com.example.ui.theme.AmiriFontFamily
 import com.example.ui.theme.NotoSindhiFontFamily
 import com.example.ui.theme.NotoUrduFontFamily
+import kotlinx.coroutines.delay
 
 internal fun buildUnderlinedWordsText(text: String, enabled: Boolean): AnnotatedString {
   if (!enabled) return AnnotatedString(text)
@@ -118,10 +122,15 @@ fun SingleAyahWordBody(
   wordNumberingEnabled: Boolean,
   manualFontSizeSp: Int,
   pageScrollState: ScrollState,
+  isCurrentAyahPlaying: Boolean = false,
+  playbackPositionMs: Long = 0L,
+  playbackDurationMs: Long = 0L,
+  playbackPhase: PlaybackPhase = PlaybackPhase.ARABIC,
   modifier: Modifier = Modifier,
 ) {
   val textMeasurer = rememberTextMeasurer()
   var selectedWordPosition by remember(ayah.numberInSurah, surahNumber) { mutableStateOf<Int?>(null) }
+  var ttsTickWordPosition by remember(ayah.numberInSurah, surahNumber) { mutableIntStateOf(0) }
 
   val wordPairs =
     remember(ayah.numberInSurah, ayah.arabicText, ayah.sindhiText, ayah.urduText, ayah.words) {
@@ -134,6 +143,35 @@ fun SingleAyahWordBody(
         )
       }
     }
+
+  LaunchedEffect(ayah.numberInSurah, surahNumber, isCurrentAyahPlaying, playbackPhase, wordNumberingEnabled, wordPairs.size) {
+    if (!wordNumberingEnabled || !isCurrentAyahPlaying || wordPairs.isEmpty()) {
+      ttsTickWordPosition = 0
+      return@LaunchedEffect
+    }
+    if (playbackDurationMs <= 0L) {
+      var step = 1
+      while (step <= wordPairs.size) {
+        ttsTickWordPosition = step
+        delay(650L)
+        step++
+      }
+    }
+  }
+
+  val liveWordPosition: Int? =
+    if (wordNumberingEnabled && isCurrentAyahPlaying && wordPairs.isNotEmpty()) {
+      if (playbackDurationMs > 0L) {
+        val ratio = (playbackPositionMs.toDouble() / playbackDurationMs.toDouble()).coerceIn(0.0, 0.9999)
+        (ratio * wordPairs.size).toInt().coerceIn(0, wordPairs.lastIndex) + 1
+      } else {
+        ttsTickWordPosition.takeIf { it in 1..wordPairs.size }
+      }
+    } else {
+      null
+    }
+
+  val activeWordPosition: Int? = selectedWordPosition ?: liveWordPosition
 
   val translationString =
     if (effectiveTranslationLang == TranslationLanguage.URDU) {
@@ -157,15 +195,18 @@ fun SingleAyahWordBody(
   val showTranslation = displayMode != ReaderDisplayMode.ARABIC_ONLY
 
   val styledArabicParagraph =
-    remember(ayah.arabicText, ayah.numberInSurah, underlineWordsEnabled) {
+    remember(ayah.arabicText, ayah.numberInSurah, underlineWordsEnabled, wordNumberingEnabled) {
       buildUnderlinedWordsText(
         "${ayah.arabicText}  ﴿${ayah.numberInSurah}﴾",
-        underlineWordsEnabled,
+        underlineWordsEnabled && wordNumberingEnabled,
       )
     }
   val styledTranslationParagraph =
-    remember(translationString, underlineWordsEnabled) {
-      buildUnderlinedWordsText(translationString, underlineWordsEnabled)
+    remember(translationString, underlineWordsEnabled, wordNumberingEnabled) {
+      buildUnderlinedWordsText(
+        translationString,
+        underlineWordsEnabled && wordNumberingEnabled,
+      )
     }
 
   BoxWithConstraints(
@@ -186,7 +227,6 @@ fun SingleAyahWordBody(
         effectiveTranslationLang,
         showBismillah,
         wordNumberingEnabled,
-        selectedWordPosition,
         availWidthPx,
         availHeightPx,
         manualFontSizeSp,
@@ -241,7 +281,7 @@ fun SingleAyahWordBody(
             verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             wordPairs.forEach { word ->
-              val isSelected = selectedWordPosition == word.position
+              val isSelected = activeWordPosition == word.position
               NumberedWordToken(
                 position = word.position,
                 wordText = word.arabicWord,
@@ -288,10 +328,10 @@ fun SingleAyahWordBody(
         }
       }
 
-      // Interactive Selected Word Pair Spotlight
+      // Interactive & Live Tilawat Matched Word Pair Spotlight
       val highlightedWord =
         if (wordNumberingEnabled) {
-          wordPairs.firstOrNull { it.position == selectedWordPosition }
+          wordPairs.firstOrNull { it.position == activeWordPosition }
         } else {
           null
         }
@@ -370,7 +410,7 @@ fun SingleAyahWordBody(
             verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             wordPairs.forEach { word ->
-              val isSelected = selectedWordPosition == word.position
+              val isSelected = activeWordPosition == word.position
               val meaning = wordMeaningForLanguage(word, effectiveTranslationLang)
               NumberedWordToken(
                 position = word.position,

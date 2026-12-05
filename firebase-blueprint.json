@@ -95,6 +95,78 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "RecitationBookmark": {
+      "title": "RecitationBookmark",
+      "description": "A user's saved Surah and Ayah bookmark or auto-tracked resume position.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase user UID owning this bookmark."
+        },
+        "surahNumber": {
+          "type": "integer",
+          "description": "Bookmarked Surah number between 1 and 114."
+        },
+        "surahName": {
+          "type": "string",
+          "description": "Display name of the bookmarked Surah."
+        },
+        "ayahNumber": {
+          "type": "integer",
+          "description": "Bookmarked Ayah number within the Surah (1 to 286)."
+        },
+        "ayahSnippet": {
+          "type": "string",
+          "description": "Short Arabic snippet of the bookmarked Ayah."
+        },
+        "reciterId": {
+          "type": "string",
+          "description": "Selected Qari identifier."
+        },
+        "reciterName": {
+          "type": "string",
+          "description": "Selected Qari display name."
+        },
+        "translationLanguage": {
+          "type": "string",
+          "enum": ["NONE", "SINDHI", "URDU"],
+          "description": "Selected translation language."
+        },
+        "bookmarkType": {
+          "type": "string",
+          "enum": ["SAVED", "RESUME"],
+          "description": "Distinguishes explicit Ayah bookmarks from the automatic resume position."
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional short user note."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "surahNumber",
+        "surahName",
+        "ayahNumber",
+        "ayahSnippet",
+        "reciterId",
+        "reciterName",
+        "translationLanguage",
+        "bookmarkType",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -109,6 +181,12 @@
         "$ref": "#/entities/UserPreferences"
       },
       "description": "User-scoped reading and playback preferences."
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": {
+        "$ref": "#/entities/RecitationBookmark"
+      },
+      "description": "User-scoped Surah and Ayah bookmarks plus latest recitation resume position."
     }
   }
 }

@@ -70,6 +70,7 @@ class QuranPlaybackController(
   private var textToSpeech: TextToSpeech? = null
   private var isTtsReady: Boolean = false
   private var isSindhiInterleavedActive: Boolean = false
+  private var isSindhiOnlyActive: Boolean = false
   private var isInTtsPhase: Boolean = false
   private var isPlayingElevenLabsMp3: Boolean = false
   private var isPausedDuringTts: Boolean = false
@@ -84,7 +85,7 @@ class QuranPlaybackController(
   private var activeUseElevenLabs: Boolean = false
   private var activeElevenLabsVoiceId: String = ""
   private var activeElevenLabsVoiceName: String = ""
-  private var activeElevenLabsModelId: String = ElevenLabsModelOption.MULTILINGUAL_V2.modelId
+  private var activeElevenLabsModelId: String = ElevenLabsModelOption.ELEVEN_V4.modelId
 
   private fun acquireTranslationWakeLock() {
     runCatching {
@@ -276,7 +277,7 @@ class QuranPlaybackController(
     useElevenLabsForSindhi: Boolean = false,
     elevenLabsVoiceId: String = "",
     elevenLabsVoiceName: String = "",
-    elevenLabsModelId: String = ElevenLabsModelOption.MULTILINGUAL_V2.modelId,
+    elevenLabsModelId: String = ElevenLabsModelOption.ELEVEN_V4.modelId,
   ) {
     stopTtsOnly()
     elevenLabsSynthesisJob?.cancel()
@@ -295,7 +296,11 @@ class QuranPlaybackController(
       ayahs.isNotEmpty() &&
         (audioMode != AudioTranslationMode.ARABIC_ONLY || !hasLocalFile)
 
-    isSindhiInterleavedActive = useSyncedAyahs && audioMode == AudioTranslationMode.ARABIC_THEN_SINDHI
+    isSindhiOnlyActive = useSyncedAyahs && audioMode == AudioTranslationMode.SINDHI_ONLY
+    isSindhiInterleavedActive =
+      useSyncedAyahs &&
+        (audioMode == AudioTranslationMode.ARABIC_THEN_SINDHI ||
+          audioMode == AudioTranslationMode.SINDHI_ONLY)
     val isOffline = hasLocalFile && !useSyncedAyahs
 
     _state.update {
@@ -316,7 +321,9 @@ class QuranPlaybackController(
         currentAyahNumber =
           if (useSyncedAyahs) startAyahNumber.coerceIn(1, surah.ayahCount) else 1,
         currentPhase =
-          if (audioMode == AudioTranslationMode.URDU_ONLY) {
+          if (audioMode == AudioTranslationMode.URDU_ONLY ||
+            audioMode == AudioTranslationMode.SINDHI_ONLY
+          ) {
             PlaybackPhase.TRANSLATION
           } else {
             PlaybackPhase.ARABIC
@@ -464,6 +471,11 @@ class QuranPlaybackController(
     isInTtsPhase = false
     isPlayingElevenLabsMp3 = false
     isPausedDuringTts = false
+
+    if (isSindhiOnlyActive) {
+      onArabicAyahFinishedInSindhiMode()
+      return
+    }
 
     val arabicUrl =
       sindhiArabicAudioUrls[ayah.numberInSurah]
@@ -664,6 +676,27 @@ class QuranPlaybackController(
     }
   }
 
+  fun reverseOrPrevious() {
+    if (isSindhiInterleavedActive && sindhiQueue.isNotEmpty()) {
+      val prevIdx = (sindhiQueueIndex - 1).coerceAtLeast(0)
+      playSindhiQueueIndex(prevIdx)
+      return
+    }
+    val currentAyah = _state.value.currentAyahNumber
+    if (currentAyah != null && currentAyah > 1 && !_state.value.isOfflineSource) {
+      jumpToAyah(currentAyah - 1)
+      return
+    }
+    withController { player ->
+      val newPos = (player.currentPosition - 10_000L).coerceAtLeast(0L)
+      player.seekTo(newPos)
+      _state.update { it.copy(positionMs = newPos) }
+      if (!player.isPlaying) {
+        player.play()
+      }
+    }
+  }
+
   fun pausePlayback() {
     elevenLabsSynthesisJob?.cancel()
     releaseTranslationWakeLock()
@@ -706,6 +739,7 @@ class QuranPlaybackController(
 
   fun stopPlayback() {
     isSindhiInterleavedActive = false
+    isSindhiOnlyActive = false
     isInTtsPhase = false
     isPlayingElevenLabsMp3 = false
     isPausedDuringTts = false

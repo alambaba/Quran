@@ -283,3 +283,138 @@ test("Cross-user isolation prevents Bob from reading or writing Alice's favorite
       })
   );
 });
+
+test("Owner can create, update resume position, list, and delete bookmarks; rejects invalid payloads", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const past = new Date(Date.now() - 5000);
+  const resumeRef = aliceDb
+    .collection("users")
+    .doc(ALICE_UID)
+    .collection("bookmarks")
+    .doc("current_position");
+  const savedRef = aliceDb
+    .collection("users")
+    .doc(ALICE_UID)
+    .collection("bookmarks")
+    .doc("ayah_2_255");
+
+  // Unauthenticated cannot read or write bookmarks
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  await assertFails(
+    unauthDb.collection("users").doc(ALICE_UID).collection("bookmarks").get()
+  );
+
+  // Create RESUME bookmark mirroring Kotlin saveResumeBookmark
+  await assertSucceeds(
+    resumeRef.set({
+      userId: ALICE_UID,
+      surahNumber: 2,
+      surahName: "سورة البقرة",
+      ayahNumber: 255,
+      ayahSnippet: "اللَّهُ لَا إِلَٰهَ إِلَّا هُوَ الْحَيُّ الْقَيُّومُ",
+      reciterId: "afs",
+      reciterName: "مشاري راشد العفاسي",
+      translationLanguage: "SINDHI",
+      bookmarkType: "RESUME",
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Partial update of RESUME bookmark position
+  await assertSucceeds(
+    resumeRef.update({
+      surahNumber: 36,
+      surahName: "سورة يس",
+      ayahNumber: 12,
+      ayahSnippet: "إِنَّا نَحْنُ نُحْيِي الْمَوْتَىٰ",
+      reciterId: "afs",
+      reciterName: "مشاري راشد العفاسي",
+      translationLanguage: "URDU",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Create SAVED Ayah bookmark mirroring Kotlin toggleAyahBookmark
+  await assertSucceeds(
+    savedRef.set({
+      userId: ALICE_UID,
+      surahNumber: 2,
+      surahName: "سورة البقرة",
+      ayahNumber: 255,
+      ayahSnippet: "اللَّهُ لَا إِلَٰهَ إِلَّا هُوَ الْحَيُّ الْقَيُّومُ",
+      reciterId: "afs",
+      reciterName: "مشاري راشد العفاسي",
+      translationLanguage: "SINDHI",
+      bookmarkType: "SAVED",
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // List & Get
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("bookmarks").get()
+  );
+  await assertSucceeds(savedRef.get());
+
+  // Reject tampering immutable bookmarkType or createdAt
+  await assertFails(
+    resumeRef.update({
+      bookmarkType: "SAVED",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    resumeRef.update({
+      createdAt: new Date(Date.now() - 500),
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Reject out-of-bounds ayahNumber (> 286) and @DocumentId id injection
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("bookmarks").doc("ayah_2_999").set({
+      userId: ALICE_UID,
+      surahNumber: 2,
+      surahName: "سورة البقرة",
+      ayahNumber: 999,
+      ayahSnippet: "Invalid",
+      reciterId: "afs",
+      reciterName: "مشاري راشد العفاسي",
+      translationLanguage: "SINDHI",
+      bookmarkType: "SAVED",
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("bookmarks").doc("ayah_1_1").set({
+      id: "ayah_1_1",
+      userId: ALICE_UID,
+      surahNumber: 1,
+      surahName: "سورة الفاتحة",
+      ayahNumber: 1,
+      ayahSnippet: "بِسْمِ اللَّهِ",
+      reciterId: "afs",
+      reciterName: "مشاري راشد العفاسي",
+      translationLanguage: "SINDHI",
+      bookmarkType: "SAVED",
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Cross-user isolation
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("bookmarks").get()
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("bookmarks").doc("ayah_2_255").delete()
+  );
+
+  // Owner delete
+  await assertSucceeds(savedRef.delete());
+});
+

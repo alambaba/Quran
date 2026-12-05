@@ -18,9 +18,10 @@ enum class TranslationLanguage(val sindhiLabel: String, val code: String) {
 }
 
 enum class AudioTranslationMode(val sindhiLabel: String, val shortLabel: String, val code: String) {
-  ARABIC_ONLY("صرف عربي تلاوت", "صرف عربي", "ARABIC_ONLY"),
+  ARABIC_ONLY("صرف عربي تلاوت", "صرف عربي آڊيو", "ARABIC_ONLY"),
   ARABIC_THEN_SINDHI("عربي تلاوت کان پوءِ سنڌي آڊيو", "عربي + سنڌي آڊيو", "ARABIC_THEN_SINDHI"),
   ARABIC_THEN_URDU("عربي تلاوت کان پوءِ اردو آڊيو", "عربي + اردو آڊيو", "ARABIC_THEN_URDU"),
+  SINDHI_ONLY("صرف سنڌي آڊيو ترجمو", "صرف سنڌي آڊيو", "SINDHI_ONLY"),
   URDU_ONLY("صرف اردو آڊيو ترجمو", "صرف اردو آڊيو", "URDU_ONLY");
 
   companion object {
@@ -33,6 +34,11 @@ enum class ReaderDisplayMode(val sindhiLabel: String, val code: String) {
   BOTH("ٻئي", "BOTH"),
   ARABIC_ONLY("خالي عربي", "ARABIC_ONLY"),
   TRANSLATION_ONLY("خالي ترجمو", "TRANSLATION_ONLY");
+
+  companion object {
+    fun fromCode(raw: String?): ReaderDisplayMode =
+      entries.firstOrNull { it.code == raw || it.name == raw } ?: BOTH
+  }
 }
 
 enum class PlaybackPhase(val sindhiLabel: String) {
@@ -47,13 +53,15 @@ data class ElevenLabsVoice(
 )
 
 enum class ElevenLabsModelOption(val modelId: String, val sindhiLabel: String) {
-  MULTILINGUAL_V2("eleven_multilingual_v2", "Multilingual v2 (سنڌي/عربي بهتر)"),
-  ELEVEN_V3("eleven_v3", "Eleven v3 (جديد)"),
+  ELEVEN_V4("eleven_v4", "Eleven v4 (جديد ترين • بهترين)"),
+  ELEVEN_V4_TURBO("eleven_v4_turbo", "Eleven v4 Turbo (تيز)"),
+  ELEVEN_V3("eleven_v3", "Eleven v3"),
+  MULTILINGUAL_V2("eleven_multilingual_v2", "Multilingual v2"),
   ;
 
   companion object {
     fun fromId(id: String?): ElevenLabsModelOption =
-      entries.firstOrNull { it.modelId == id } ?: MULTILINGUAL_V2
+      entries.firstOrNull { it.modelId == id } ?: ELEVEN_V4
   }
 }
 
@@ -127,6 +135,30 @@ data class FavoriteRecitation(
   val audioUrl: String = "",
   @ServerTimestamp val createdAt: Timestamp? = null,
 )
+
+@Keep
+@IgnoreExtraProperties
+data class RecitationBookmark(
+  @DocumentId val id: String = "",
+  val userId: String = "",
+  val surahNumber: Long = 1L,
+  val surahName: String = "",
+  val ayahNumber: Long = 1L,
+  val ayahSnippet: String = "",
+  val reciterId: String = "",
+  val reciterName: String = "",
+  val translationLanguage: String = TranslationLanguage.SINDHI.code,
+  val bookmarkType: String = TYPE_SAVED,
+  val note: String? = null,
+  @ServerTimestamp val createdAt: Timestamp? = null,
+  @ServerTimestamp val updatedAt: Timestamp? = null,
+) {
+  companion object {
+    const val TYPE_SAVED = "SAVED"
+    const val TYPE_RESUME = "RESUME"
+    const val RESUME_DOC_ID = "current_position"
+  }
+}
 
 @Keep
 @IgnoreExtraProperties
