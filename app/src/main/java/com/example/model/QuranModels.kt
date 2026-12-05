@@ -17,12 +17,7 @@ enum class TranslationLanguage(val sindhiLabel: String, val code: String) {
             entries.firstOrNull { it.code == raw || it.name == raw } ?: SINDHI
     }
 }
-  companion object {
-    fun fromCode(raw: String?): TranslationLanguage =
-      entries.firstOrNull { it.code == raw || it.name == raw } ?: SINDHI
-  }
-}
-
+  
 
 enum class ReaderDisplayMode(val sindhiLabel: String, val code: String) {
   BOTH("ٻئي", "BOTH"),
@@ -34,7 +29,19 @@ enum class ReaderDisplayMode(val sindhiLabel: String, val code: String) {
       entries.firstOrNull { it.code == raw || it.name == raw } ?: BOTH
   }
 }
-enum class AudioTranslationMode(
+
+    ARABIC_THEN_URDU(
+        "عربي تلاوت کان پوءِ اردو آڊيو",
+        "عربي + اردو آڊيو",
+        "ARABIC_THEN_URDU"
+    ),
+
+    SINDHI_ONLY("صرف سنڌي آڊيو ترجمو", "صرف سنڌي آڊيو", "SINDHI_ONLY"),
+
+    URDU_ONLY("صرف اردو آڊيو ترجمو", "صرف اردو آڊيو", "URDU_ONLY"),
+
+    ARABIC_THEN_ENGLISH(
+        "enum class AudioTranslationMode(
     val sindhiLabel: String,
     val shortLabel: String,
     val code: String
@@ -59,6 +66,22 @@ enum class AudioTranslationMode(
 
     ARABIC_THEN_ENGLISH(
         "عربي تلاوت کان پوءِ انگريزي آڊيو",
+        "عربي + English آڊيو",
+        "ARABIC_THEN_ENGLISH"
+    ),
+
+    ENGLISH_ONLY(
+        "صرف انگريزي آڊيو ترجمو",
+        "صرف English آڊيو",
+        "ENGLISH_ONLY"
+    );
+
+    companion object {
+        fun fromCode(raw: String?): AudioTranslationMode =
+            entries.firstOrNull { it.code == raw || it.name == raw }
+                ?: ARABIC_ONLY
+    }
+}عربي تلاوت کان پوءِ انگريزي آڊيو",
         "عربي + English آڊيو",
         "ARABIC_THEN_ENGLISH"
     ),
