@@ -3,12 +3,16 @@ package com.example.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.FavoritesRepository
+import com.example.data.MissingElevenLabsKeyException
 import com.example.data.QuranRepository
 import com.example.data.SurahCatalog
 import com.example.data.local.DownloadedSurahEntity
 import com.example.model.AudioTranslationMode
 import com.example.model.AyahItem
 import com.example.model.DownloadState
+import com.example.model.ElevenLabsDefaults
+import com.example.model.ElevenLabsModelOption
+import com.example.model.ElevenLabsVoice
 import com.example.model.FavoriteRecitation
 import com.example.model.PlaybackUiState
 import com.example.model.ReaderDisplayMode
@@ -65,6 +69,33 @@ class QuranViewModel(
 
   private val _autoScrollEnabled = MutableStateFlow(true)
   val autoScrollEnabled: StateFlow<Boolean> = _autoScrollEnabled.asStateFlow()
+
+  private val _offScreenPlayEnabled = MutableStateFlow(quranRepository.isOffScreenPlayEnabled())
+  val offScreenPlayEnabled: StateFlow<Boolean> = _offScreenPlayEnabled.asStateFlow()
+
+  private val _useElevenLabsForSindhi = MutableStateFlow(quranRepository.isUseElevenLabsForSindhi())
+  val useElevenLabsForSindhi: StateFlow<Boolean> = _useElevenLabsForSindhi.asStateFlow()
+
+  private val _selectedElevenLabsVoiceId =
+    MutableStateFlow(quranRepository.getSelectedElevenLabsVoiceId())
+  val selectedElevenLabsVoiceId: StateFlow<String> = _selectedElevenLabsVoiceId.asStateFlow()
+
+  private val _selectedElevenLabsModel =
+    MutableStateFlow(ElevenLabsModelOption.fromId(quranRepository.getSelectedElevenLabsModelId()))
+  val selectedElevenLabsModel: StateFlow<ElevenLabsModelOption> =
+    _selectedElevenLabsModel.asStateFlow()
+
+  private val _elevenLabsVoices =
+    MutableStateFlow(
+      quranRepository.getCustomElevenLabsVoices() + ElevenLabsDefaults.builtInVoices
+    )
+  val elevenLabsVoices: StateFlow<List<ElevenLabsVoice>> = _elevenLabsVoices.asStateFlow()
+
+  private val _isTestingVoice = MutableStateFlow(false)
+  val isTestingVoice: StateFlow<Boolean> = _isTestingVoice.asStateFlow()
+
+  val hasElevenLabsApiKey: Boolean
+    get() = quranRepository.hasElevenLabsApiKey()
 
   private val _useUrduAudioTrack = MutableStateFlow(false)
   val useUrduAudioTrack: StateFlow<Boolean> = _useUrduAudioTrack.asStateFlow()
@@ -281,6 +312,136 @@ class QuranViewModel(
     _autoScrollEnabled.value = enabled
   }
 
+  fun setOffScreenPlayEnabled(enabled: Boolean) {
+    _offScreenPlayEnabled.value = enabled
+    quranRepository.setOffScreenPlayEnabled(enabled)
+    _statusMessage.value =
+      if (enabled) {
+        "اسڪرين آف پلي فعال: اسڪرين پاڻمرادو بند ٿي ويندي پر تلاوت جاري رهندي"
+      } else {
+        "اسڪرين آن پلي فعال: تلاوت دوران اسڪرين روشن رهندي"
+      }
+  }
+
+  fun setUseElevenLabsForSindhi(enabled: Boolean) {
+    _useElevenLabsForSindhi.value = enabled
+    quranRepository.setUseElevenLabsForSindhi(enabled)
+    if (enabled) {
+      _audioMode.value = AudioTranslationMode.ARABIC_THEN_SINDHI
+      _selectedLanguage.value = TranslationLanguage.SINDHI
+      _useUrduAudioTrack.value = false
+    }
+    restartPlaybackIfActive()
+  }
+
+  fun selectElevenLabsVoice(voiceId: String) {
+    val cleanId = voiceId.trim()
+    if (cleanId.isEmpty()) return
+    _selectedElevenLabsVoiceId.value = cleanId
+    quranRepository.setSelectedElevenLabsVoiceId(cleanId)
+    if (!_useElevenLabsForSindhi.value) {
+      _useElevenLabsForSindhi.value = true
+      quranRepository.setUseElevenLabsForSindhi(true)
+    }
+    _audioMode.value = AudioTranslationMode.ARABIC_THEN_SINDHI
+    _selectedLanguage.value = TranslationLanguage.SINDHI
+    restartPlaybackIfActive()
+  }
+
+  fun selectElevenLabsModel(model: ElevenLabsModelOption) {
+    _selectedElevenLabsModel.value = model
+    quranRepository.setSelectedElevenLabsModelId(model.modelId)
+    restartPlaybackIfActive()
+  }
+
+  fun addCustomElevenLabsVoice(name: String, voiceId: String) {
+    val cleanId = voiceId.trim()
+    if (cleanId.isEmpty()) {
+      _statusMessage.value = "مهرباني ڪري صحيح ElevenLabs Voice ID لکو"
+      return
+    }
+    val cleanName = name.trim().ifEmpty { "ڪلون آواز (${cleanId.take(6)})" }
+    val newVoice = ElevenLabsVoice(voiceId = cleanId, name = cleanName, isCustom = true)
+    val updatedCustom =
+      listOf(newVoice) +
+        quranRepository.getCustomElevenLabsVoices().filterNot { it.voiceId == cleanId }
+    quranRepository.saveCustomElevenLabsVoices(updatedCustom)
+    _elevenLabsVoices.value = updatedCustom + ElevenLabsDefaults.builtInVoices
+    _selectedElevenLabsVoiceId.value = cleanId
+    quranRepository.setSelectedElevenLabsVoiceId(cleanId)
+    _useElevenLabsForSindhi.value = true
+    quranRepository.setUseElevenLabsForSindhi(true)
+    _audioMode.value = AudioTranslationMode.ARABIC_THEN_SINDHI
+    _selectedLanguage.value = TranslationLanguage.SINDHI
+    _statusMessage.value = "نئون ElevenLabs آواز \"$cleanName\" محفوظ ۽ چونڊجي ويو"
+  }
+
+  fun deleteCustomElevenLabsVoice(voiceId: String) {
+    val updatedCustom = quranRepository.getCustomElevenLabsVoices().filterNot { it.voiceId == voiceId }
+    quranRepository.saveCustomElevenLabsVoices(updatedCustom)
+    _elevenLabsVoices.value = updatedCustom + ElevenLabsDefaults.builtInVoices
+    if (_selectedElevenLabsVoiceId.value == voiceId) {
+      val fallback = _elevenLabsVoices.value.firstOrNull()?.voiceId ?: ""
+      _selectedElevenLabsVoiceId.value = fallback
+      quranRepository.setSelectedElevenLabsVoiceId(fallback)
+    }
+    _statusMessage.value = "ڪسٽم آواز هٽايو ويو"
+  }
+
+  fun testElevenLabsVoice(voiceId: String = _selectedElevenLabsVoiceId.value) {
+    val cleanId = voiceId.trim()
+    if (cleanId.isEmpty()) {
+      _statusMessage.value = "پهرين Voice ID لکو يا چونڊيو"
+      return
+    }
+    if (_isTestingVoice.value) return
+    viewModelScope.launch {
+      _isTestingVoice.value = true
+      val voiceLabel =
+        _elevenLabsVoices.value.firstOrNull { it.voiceId == cleanId }?.name ?: cleanId
+      val sampleSindhi = "شروع الله جي نالي سان جيڪو نهايت مهربان وڏو رحم ڪرڻ وارو آهي."
+      val result =
+        quranRepository.synthesizeSindhiElevenLabsAudio(
+          cacheKey = "preview",
+          text = sampleSindhi,
+          voiceId = cleanId,
+          modelId = _selectedElevenLabsModel.value.modelId,
+          forceRefresh = true,
+        )
+      _isTestingVoice.value = false
+      result
+        .onSuccess { file ->
+          playbackController.playSampleAudioFile(
+            file = file,
+            title = "سنڌي آواز ٽيسٽ",
+            subtitle = "ElevenLabs: $voiceLabel",
+          )
+          _statusMessage.value = "ElevenLabs آواز تيار آهي"
+        }
+        .onFailure { err ->
+          _statusMessage.value =
+            if (err is MissingElevenLabsKeyException) {
+              "ElevenLabs API Key موجود ناهي — AI Studio Secrets ۾ ELEVENLABS_API_KEY شامل ڪريو"
+            } else {
+              err.localizedMessage ?: "ElevenLabs آواز ٽيسٽ ناڪام ٿيو"
+            }
+        }
+    }
+  }
+
+  private fun restartPlaybackIfActive() {
+    val currentPlayback = playbackState.value
+    if (currentPlayback.isVisible && currentPlayback.isPlaying) {
+      val resumeAyah = currentPlayback.currentAyahNumber ?: 1
+      playSpecific(
+        reciter = _selectedReciter.value,
+        surah = _selectedSurah.value,
+        language = _selectedLanguage.value,
+        startAyahNumber = resumeAyah,
+      )
+    }
+  }
+
   fun setUseUrduAudioTrack(enabled: Boolean) {
     _useUrduAudioTrack.value = enabled
     if (enabled) {
@@ -381,6 +542,11 @@ class QuranViewModel(
         }
       val localPath = localPathDeferred.await()
 
+      val selectedVoiceId = _selectedElevenLabsVoiceId.value
+      val selectedVoiceName =
+        _elevenLabsVoices.value.firstOrNull { it.voiceId == selectedVoiceId }?.name
+          ?: selectedVoiceId
+
       playbackController.playRecitation(
         reciter = reciter,
         surah = surah,
@@ -390,6 +556,10 @@ class QuranViewModel(
         arabicAyahAudioMap = arabicAyahAudioMap,
         localAudioPath = localPath,
         startAyahNumber = startAyahNumber,
+        useElevenLabsForSindhi = _useElevenLabsForSindhi.value,
+        elevenLabsVoiceId = selectedVoiceId,
+        elevenLabsVoiceName = selectedVoiceName,
+        elevenLabsModelId = _selectedElevenLabsModel.value.modelId,
       )
       persistPreferences()
     }

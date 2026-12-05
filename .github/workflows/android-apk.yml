@@ -39,7 +39,11 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
         run: |
+          if [ -n "$ELEVENLABS_API_KEY" ]; then
+            printf 'ELEVENLABS_API_KEY=%s\n' "$ELEVENLABS_API_KEY" > .env
+          fi
           if [ -n "$GOOGLE_SERVICES_JSON" ] && [ ! -f app/google-services.json ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
           fi

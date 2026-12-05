@@ -42,6 +42,7 @@ data class CachedAyahEntity(
   val ruku: Int = 0,
   val manzil: Int = 0,
   val hizbQuarter: Int = 0,
+  val wordsJson: String? = null,
 )
 
 @Dao
@@ -67,7 +68,7 @@ interface QuranDao {
 
 @Database(
   entities = [DownloadedSurahEntity::class, CachedAyahEntity::class],
-  version = 2,
+  version = 3,
   exportSchema = false,
 )
 abstract class QuranDatabase : RoomDatabase() {
@@ -87,6 +88,13 @@ abstract class QuranDatabase : RoomDatabase() {
         }
       }
 
+    private val MIGRATION_2_3 =
+      object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL("ALTER TABLE cached_ayahs ADD COLUMN wordsJson TEXT")
+        }
+      }
+
     fun getInstance(context: Context): QuranDatabase {
       return INSTANCE
         ?: synchronized(this) {
@@ -96,7 +104,7 @@ abstract class QuranDatabase : RoomDatabase() {
                 QuranDatabase::class.java,
                 "quran_offline_cache.db",
               )
-              .addMigrations(MIGRATION_1_2)
+              .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
               .build()
               .also { INSTANCE = it }
         }

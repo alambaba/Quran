@@ -40,6 +40,34 @@ enum class PlaybackPhase(val sindhiLabel: String) {
   TRANSLATION("ترجمو"),
 }
 
+data class ElevenLabsVoice(
+  val voiceId: String,
+  val name: String,
+  val isCustom: Boolean = false,
+)
+
+enum class ElevenLabsModelOption(val modelId: String, val sindhiLabel: String) {
+  MULTILINGUAL_V2("eleven_multilingual_v2", "Multilingual v2 (سنڌي/عربي بهتر)"),
+  ELEVEN_V3("eleven_v3", "Eleven v3 (جديد)"),
+  ;
+
+  companion object {
+    fun fromId(id: String?): ElevenLabsModelOption =
+      entries.firstOrNull { it.modelId == id } ?: MULTILINGUAL_V2
+  }
+}
+
+object ElevenLabsDefaults {
+  val builtInVoices =
+    listOf(
+      ElevenLabsVoice(voiceId = "JBFqnCBsd6RMkjVDRZzb", name = "George — باوقار مردانو آواز"),
+      ElevenLabsVoice(voiceId = "pNInz6obpgDQGcFmaJgB", name = "Adam — گهرو آواز"),
+      ElevenLabsVoice(voiceId = "TX3LPaxmHKxFdv7VOQHJ", name = "Liam — صاف تلاوت انداز"),
+      ElevenLabsVoice(voiceId = "EXAVITQu4vr4xnSDxMaL", name = "Sarah — نرم آواز"),
+      ElevenLabsVoice(voiceId = "21m00Tcm4TlvDq8ikWAM", name = "Rachel — واضح آواز"),
+    )
+}
+
 data class Reciter(
   val id: String,
   val name: String,
@@ -64,6 +92,13 @@ data class SurahInfo(
   val revelationPlaceSindhi: String,
 )
 
+data class AyahWordItem(
+  val position: Int,
+  val arabicWord: String,
+  val urduTranslation: String? = null,
+  val sindhiTranslation: String? = null,
+)
+
 data class AyahItem(
   val numberInSurah: Int,
   val globalNumber: Int,
@@ -76,6 +111,7 @@ data class AyahItem(
   val ruku: Int = 0,
   val manzil: Int = 0,
   val hizbQuarter: Int = 0,
+  val words: List<AyahWordItem> = emptyList(),
 )
 
 @Keep
@@ -127,6 +163,8 @@ data class PlaybackUiState(
   val translationLanguage: TranslationLanguage = TranslationLanguage.SINDHI,
   val audioMode: AudioTranslationMode = AudioTranslationMode.ARABIC_ONLY,
   val useUrduAudioTrack: Boolean = false,
+  val useElevenLabsForSindhi: Boolean = false,
+  val activeVoiceName: String? = null,
   val currentAyahNumber: Int? = null,
   val currentPhase: PlaybackPhase = PlaybackPhase.ARABIC,
   val positionMs: Long = 0L,

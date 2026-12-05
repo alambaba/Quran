@@ -1,5 +1,9 @@
 package com.example.ui
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.view.WindowManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -33,13 +37,17 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,6 +64,13 @@ import com.example.viewmodel.QuranViewModel
 const val ROUTE_DASHBOARD = "dashboard"
 const val ROUTE_FULLSCREEN_READER = "fullscreen_reader"
 
+private tailrec fun Context.unwrapActivity(): Activity? =
+  when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.unwrapActivity()
+    else -> null
+  }
+
 @Composable
 fun QuranAppNavigation(
   viewModel: QuranViewModel,
@@ -64,6 +79,8 @@ fun QuranAppNavigation(
 ) {
   val navController = rememberNavController()
   val context = LocalContext.current
+  val view = LocalView.current
+  val activity = remember(context) { context.unwrapActivity() }
   val scope = rememberCoroutineScope()
   val credentialManager = remember(context) { CredentialManager.create(context) }
 
@@ -74,6 +91,12 @@ fun QuranAppNavigation(
   val audioMode by viewModel.audioMode.collectAsStateWithLifecycle()
   val readerDisplayMode by viewModel.readerDisplayMode.collectAsStateWithLifecycle()
   val autoScrollEnabled by viewModel.autoScrollEnabled.collectAsStateWithLifecycle()
+  val offScreenPlayEnabled by viewModel.offScreenPlayEnabled.collectAsStateWithLifecycle()
+  val useElevenLabsForSindhi by viewModel.useElevenLabsForSindhi.collectAsStateWithLifecycle()
+  val selectedElevenLabsVoiceId by viewModel.selectedElevenLabsVoiceId.collectAsStateWithLifecycle()
+  val selectedElevenLabsModel by viewModel.selectedElevenLabsModel.collectAsStateWithLifecycle()
+  val elevenLabsVoices by viewModel.elevenLabsVoices.collectAsStateWithLifecycle()
+  val isTestingVoice by viewModel.isTestingVoice.collectAsStateWithLifecycle()
   val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
   val activeTab by viewModel.activeTab.collectAsStateWithLifecycle()
   val isQuranHubExpanded by viewModel.isQuranHubExpanded.collectAsStateWithLifecycle()
@@ -85,6 +108,29 @@ fun QuranAppNavigation(
   val favoritesState by viewModel.favoritesState.collectAsStateWithLifecycle()
   val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
   val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
+
+  // On-Screen Play keeps screen awake while playing; Off-Screen Play lets screen turn off automatically
+  DisposableEffect(offScreenPlayEnabled, playbackState.isPlaying, view, activity) {
+    val shouldKeepAwake = !offScreenPlayEnabled && playbackState.isPlaying
+    view.keepScreenOn = shouldKeepAwake
+    val window = activity?.window
+    if (shouldKeepAwake) {
+      window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    } else {
+      window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+    onDispose {
+      view.keepScreenOn = false
+      window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+  }
+
+  var isVoiceSheetOpen by remember { mutableStateOf(false) }
+  val activeVoiceLabel =
+    remember(elevenLabsVoices, selectedElevenLabsVoiceId) {
+      elevenLabsVoices.firstOrNull { it.voiceId == selectedElevenLabsVoiceId }?.name
+        ?: selectedElevenLabsVoiceId.take(8)
+    }
 
   val snackbarHostState = remember { SnackbarHostState() }
   LaunchedEffect(statusMessage) {
@@ -252,6 +298,9 @@ fun QuranAppNavigation(
                       selectedSurah = selectedSurah,
                       selectedLanguage = selectedLanguage,
                       audioMode = audioMode,
+                      offScreenPlayEnabled = offScreenPlayEnabled,
+                      useElevenLabsForSindhi = useElevenLabsForSindhi,
+                      activeElevenLabsVoiceLabel = activeVoiceLabel,
                       favorites = favoritesList,
                       downloads = downloads,
                       downloadStates = downloadStates,
@@ -259,6 +308,8 @@ fun QuranAppNavigation(
                       onSelectSurah = viewModel::selectSurah,
                       onSelectLanguage = viewModel::selectLanguage,
                       onSelectAudioMode = viewModel::selectAudioMode,
+                      onToggleOffScreenPlay = viewModel::setOffScreenPlayEnabled,
+                      onOpenVoiceSettings = { isVoiceSheetOpen = true },
                       onPlaySelection = { reciter, surah, lang ->
                         viewModel.playSpecific(reciter, surah, lang)
                       },
@@ -336,6 +387,7 @@ fun QuranAppNavigation(
           audioMode = audioMode,
           onSelectLanguage = viewModel::selectLanguage,
           onSelectAudioMode = viewModel::selectAudioMode,
+          onOpenVoiceSettings = { isVoiceSheetOpen = true },
           onPlayNow = { viewModel.playCurrentSelection() },
           onOpenFullScreen = {
             navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
@@ -353,6 +405,9 @@ fun QuranAppNavigation(
         audioMode = audioMode,
         displayMode = readerDisplayMode,
         autoScrollEnabled = autoScrollEnabled,
+        offScreenPlayEnabled = offScreenPlayEnabled,
+        useElevenLabsForSindhi = useElevenLabsForSindhi,
+        activeElevenLabsVoiceLabel = activeVoiceLabel,
         fontSizeSp = readerFontSizeSp,
         playback = playbackState,
         onBack = { navController.popBackStack() },
@@ -360,6 +415,8 @@ fun QuranAppNavigation(
         onSelectAudioMode = viewModel::selectAudioMode,
         onSelectDisplayMode = viewModel::selectReaderDisplayMode,
         onToggleAutoScroll = viewModel::setAutoScrollEnabled,
+        onToggleOffScreenPlay = viewModel::setOffScreenPlayEnabled,
+        onOpenVoiceSettings = { isVoiceSheetOpen = true },
         onIncreaseFont = viewModel::increaseFontSize,
         onDecreaseFont = viewModel::decreaseFontSize,
         onSetFontSize = viewModel::setFontSize,
@@ -374,5 +431,23 @@ fun QuranAppNavigation(
         onRetryLoad = { viewModel.loadSurahAyahs(selectedSurah.number) },
       )
     }
+  }
+
+  if (isVoiceSheetOpen) {
+    ElevenLabsVoiceSheet(
+      useElevenLabsForSindhi = useElevenLabsForSindhi,
+      hasApiKeyConfigured = viewModel.hasElevenLabsApiKey,
+      selectedVoiceId = selectedElevenLabsVoiceId,
+      selectedModel = selectedElevenLabsModel,
+      voices = elevenLabsVoices,
+      isTestingVoice = isTestingVoice,
+      onToggleUseElevenLabs = viewModel::setUseElevenLabsForSindhi,
+      onSelectVoice = viewModel::selectElevenLabsVoice,
+      onSelectModel = viewModel::selectElevenLabsModel,
+      onAddCustomVoice = viewModel::addCustomElevenLabsVoice,
+      onDeleteCustomVoice = viewModel::deleteCustomElevenLabsVoice,
+      onTestVoice = viewModel::testElevenLabsVoice,
+      onDismiss = { isVoiceSheetOpen = false },
+    )
   }
 }

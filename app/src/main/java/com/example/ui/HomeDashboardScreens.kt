@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -35,8 +36,10 @@ import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -95,6 +98,9 @@ fun DiscoverTabContent(
   selectedSurah: SurahInfo,
   selectedLanguage: TranslationLanguage,
   audioMode: AudioTranslationMode,
+  offScreenPlayEnabled: Boolean,
+  useElevenLabsForSindhi: Boolean,
+  activeElevenLabsVoiceLabel: String,
   favorites: List<FavoriteRecitation>,
   downloads: List<DownloadedSurahEntity>,
   downloadStates: Map<String, DownloadState>,
@@ -102,6 +108,8 @@ fun DiscoverTabContent(
   onSelectSurah: (SurahInfo) -> Unit,
   onSelectLanguage: (TranslationLanguage) -> Unit,
   onSelectAudioMode: (AudioTranslationMode) -> Unit,
+  onToggleOffScreenPlay: (Boolean) -> Unit,
+  onOpenVoiceSettings: () -> Unit,
   onPlaySelection: (Reciter, SurahInfo, TranslationLanguage) -> Unit,
   onOpenFullScreenReader: (SurahInfo) -> Unit,
   onToggleFavorite: (Reciter, SurahInfo, TranslationLanguage) -> Unit,
@@ -331,6 +339,52 @@ fun DiscoverTabContent(
                     selectedLabelColor = MaterialTheme.colorScheme.onSecondary,
                   ),
                 modifier = Modifier.testTag("audio_mode_chip_${mode.code}"),
+              )
+            }
+          }
+
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            FilledTonalButton(
+              onClick = { onToggleOffScreenPlay(!offScreenPlayEnabled) },
+              shape = RoundedCornerShape(12.dp),
+              modifier =
+                Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                  .testTag("dashboard_off_screen_play_button"),
+            ) {
+              Icon(
+                imageVector =
+                  if (offScreenPlayEnabled) Icons.Rounded.Bedtime else Icons.Rounded.WbSunny,
+                contentDescription = null,
+              )
+              Spacer(Modifier.width(6.dp))
+              Text(
+                text = if (offScreenPlayEnabled) "اسڪرين آف پلي (چالو)" else "اسڪرين آن پلي",
+                fontSize = 14.sp,
+              )
+            }
+
+            FilledTonalButton(
+              onClick = onOpenVoiceSettings,
+              shape = RoundedCornerShape(12.dp),
+              modifier =
+                Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                  .testTag("dashboard_elevenlabs_voice_button"),
+            ) {
+              Icon(imageVector = Icons.Rounded.RecordVoiceOver, contentDescription = null)
+              Spacer(Modifier.width(6.dp))
+              Text(
+                text =
+                  if (useElevenLabsForSindhi) {
+                    "ElevenLabs: $activeElevenLabsVoiceLabel"
+                  } else {
+                    "سنڌي ElevenLabs آواز ID"
+                  },
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
               )
             }
           }
@@ -853,6 +907,7 @@ fun TranslationPickerSheet(
   audioMode: AudioTranslationMode,
   onSelectLanguage: (TranslationLanguage) -> Unit,
   onSelectAudioMode: (AudioTranslationMode) -> Unit,
+  onOpenVoiceSettings: () -> Unit,
   onPlayNow: () -> Unit,
   onOpenFullScreen: () -> Unit,
   onDismiss: () -> Unit,
@@ -916,6 +971,19 @@ fun TranslationPickerSheet(
               ),
           )
         }
+      }
+
+      FilledTonalButton(
+        onClick = {
+          onDismiss()
+          onOpenVoiceSettings()
+        },
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth().defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+      ) {
+        Icon(Icons.Rounded.RecordVoiceOver, contentDescription = null)
+        Spacer(Modifier.width(6.dp))
+        Text("سنڌي ElevenLabs / ڪلون آواز ID سيٽ ڪريو", fontSize = 15.sp)
       }
 
       Row(

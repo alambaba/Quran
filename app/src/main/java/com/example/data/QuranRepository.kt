@@ -1,32 +1,172 @@
 package com.example.data
 
 import android.content.Context
+import com.example.BuildConfig
 import com.example.data.local.CachedAyahEntity
 import com.example.data.local.DownloadedSurahEntity
 import com.example.data.local.QuranDao
 import com.example.data.local.QuranDatabase
+import com.example.data.remote.ElevenLabsTtsRequest
+import com.example.data.remote.QuranComWordDto
 import com.example.data.remote.QuranNetworkClients
 import com.example.model.AyahItem
+import com.example.model.AyahWordItem
+import com.example.model.ElevenLabsDefaults
+import com.example.model.ElevenLabsModelOption
+import com.example.model.ElevenLabsVoice
 import com.example.model.Reciter
 import com.example.model.SurahInfo
 import com.example.model.TranslationLanguage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+
+class MissingElevenLabsKeyException :
+  IllegalStateException("ElevenLabs API Key سيٽ ناهي")
 
 class QuranRepository(
   private val context: Context,
   private val dao: QuranDao = QuranDatabase.getInstance(context).quranDao(),
 ) {
+  private val prefs by lazy {
+    context.applicationContext.getSharedPreferences("quran_reader_prefs", Context.MODE_PRIVATE)
+  }
+
   private val downloadsDir: File by lazy {
     File(context.applicationContext.filesDir, "quran_audio").apply { mkdirs() }
   }
+
+  private val elevenLabsCacheDir: File by lazy {
+    File(context.applicationContext.cacheDir, "elevenlabs_tts").apply { mkdirs() }
+  }
+
+  fun hasElevenLabsApiKey(): Boolean {
+    val key = BuildConfig.ELEVENLABS_API_KEY.trim()
+    return key.isNotEmpty() && key != "MY_ELEVENLABS_API_KEY"
+  }
+
+  fun isOffScreenPlayEnabled(): Boolean = prefs.getBoolean("off_screen_play", false)
+
+  fun setOffScreenPlayEnabled(enabled: Boolean) {
+    prefs.edit().putBoolean("off_screen_play", enabled).apply()
+  }
+
+  fun isUseElevenLabsForSindhi(): Boolean = prefs.getBoolean("use_elevenlabs_sindhi", false)
+
+  fun setUseElevenLabsForSindhi(enabled: Boolean) {
+    prefs.edit().putBoolean("use_elevenlabs_sindhi", enabled).apply()
+  }
+
+  fun getSelectedElevenLabsVoiceId(): String =
+    prefs.getString("elevenlabs_voice_id", null)
+      ?.takeIf { it.isNotBlank() }
+      ?: ElevenLabsDefaults.builtInVoices.first().voiceId
+
+  fun setSelectedElevenLabsVoiceId(voiceId: String) {
+    prefs.edit().putString("elevenlabs_voice_id", voiceId.trim()).apply()
+  }
+
+  fun getSelectedElevenLabsModelId(): String =
+    prefs.getString("elevenlabs_model_id", null)
+      ?.takeIf { it.isNotBlank() }
+      ?: ElevenLabsModelOption.MULTILINGUAL_V2.modelId
+
+  fun setSelectedElevenLabsModelId(modelId: String) {
+    prefs.edit().putString("elevenlabs_model_id", modelId.trim()).apply()
+  }
+
+  fun getCustomElevenLabsVoices(): List<ElevenLabsVoice> {
+    val raw = prefs.getString("custom_elevenlabs_voices", null) ?: return emptyList()
+    return runCatching {
+      val arr = JSONArray(raw)
+      buildList {
+        for (i in 0 until arr.length()) {
+          val obj = arr.optJSONObject(i) ?: continue
+          val id = obj.optString("voiceId").trim()
+          val name = obj.optString("name").trim()
+          if (id.isNotEmpty()) {
+            add(ElevenLabsVoice(voiceId = id, name = name.ifEmpty { id }, isCustom = true))
+          }
+        }
+      }
+    }.getOrDefault(emptyList())
+  }
+
+  fun saveCustomElevenLabsVoices(voices: List<ElevenLabsVoice>) {
+    val arr = JSONArray()
+    voices.filter { it.isCustom && it.voiceId.isNotBlank() }.forEach { voice ->
+      arr.put(
+        JSONObject()
+          .put("voiceId", voice.voiceId.trim())
+          .put("name", voice.name.trim())
+      )
+    }
+    prefs.edit().putString("custom_elevenlabs_voices", arr.toString()).apply()
+  }
+
+  suspend fun synthesizeSindhiElevenLabsAudio(
+    cacheKey: String,
+    text: String,
+    voiceId: String,
+    modelId: String,
+    forceRefresh: Boolean = false,
+  ): Result<File> =
+    withContext(Dispatchers.IO) {
+      try {
+        if (!hasElevenLabsApiKey()) {
+          return@withContext Result.failure(MissingElevenLabsKeyException())
+        }
+        val cleanVoiceId = voiceId.trim()
+        val cleanText = text.trim()
+        if (cleanVoiceId.isEmpty() || cleanText.isEmpty()) {
+          return@withContext Result.failure(IllegalArgumentException("آواز ID يا متن خالي آهي"))
+        }
+
+        val safeVoice = cleanVoiceId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+        val safeModel = modelId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+        val safeKey = cacheKey.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+        val destFile = File(elevenLabsCacheDir, "${safeVoice}_${safeModel}_${safeKey}.mp3")
+        if (!forceRefresh && destFile.exists() && destFile.length() > 0L) {
+          return@withContext Result.success(destFile)
+        }
+
+        val responseBody =
+          QuranNetworkClients.elevenLabsApi.synthesizeSpeech(
+            voiceId = cleanVoiceId,
+            apiKey = BuildConfig.ELEVENLABS_API_KEY.trim(),
+            body = ElevenLabsTtsRequest(text = cleanText, modelId = modelId),
+          )
+        val tempFile = File(elevenLabsCacheDir, "${safeVoice}_${safeModel}_${safeKey}.part")
+        responseBody.byteStream().use { input ->
+          FileOutputStream(tempFile).use { output ->
+            input.copyTo(output)
+            output.flush()
+          }
+        }
+        if (!tempFile.exists() || tempFile.length() == 0L) {
+          error("ElevenLabs آڊيو فائل خالي آهي")
+        }
+        if (destFile.exists()) destFile.delete()
+        if (!tempFile.renameTo(destFile)) {
+          tempFile.copyTo(destFile, overwrite = true)
+          tempFile.delete()
+        }
+        Result.success(destFile)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Result.failure(e)
+      }
+    }
 
   fun observeDownloadedSurahs(): Flow<List<DownloadedSurahEntity>> = dao.observeDownloadedSurahs()
 
@@ -95,7 +235,11 @@ class QuranRepository(
     withContext(Dispatchers.IO) {
       try {
         val cached = dao.getCachedAyahs(surahNumber)
-        if (cached.isNotEmpty() && cached.any { !it.sindhiText.isNullOrBlank() } && cached.first().juz > 0) {
+        if (cached.isNotEmpty() &&
+          cached.any { !it.sindhiText.isNullOrBlank() } &&
+          cached.first().juz > 0 &&
+          cached.any { !it.wordsJson.isNullOrBlank() }
+        ) {
           return@withContext Result.success(cached.map { it.toModel() })
         }
 
@@ -116,28 +260,40 @@ class QuranRepository(
               emptyMap()
             }
           }
+          val wordsDeferred = async { fetchChapterWordByWordUrdu(surahNumber) }
 
           val multiResp = multiDeferred.await()
           val sindhiMap = sindhiDeferred.await()
           val urduAudioMap = urduAudioDeferred.await()
+          val wordsByAyah = wordsDeferred.await()
 
           val arabicAyahs = multiResp.data.getOrNull(0)?.ayahs.orEmpty()
           val urduAyahs = multiResp.data.getOrNull(1)?.ayahs.orEmpty()
           val urduTextMap = urduAyahs.associate { it.numberInSurah to it.text }
 
           arabicAyahs.map { ayah ->
+            val sindhi = sindhiMap[ayah.numberInSurah]
+            val urdu = urduTextMap[ayah.numberInSurah]
+            val wordItems =
+              WordAlignmentHelper.buildAyahWords(
+                arabicText = ayah.text,
+                urduText = urdu,
+                sindhiText = sindhi,
+                remoteWords = wordsByAyah[ayah.numberInSurah].orEmpty(),
+              )
             AyahItem(
               numberInSurah = ayah.numberInSurah,
               globalNumber = ayah.number,
               arabicText = ayah.text,
-              sindhiText = sindhiMap[ayah.numberInSurah],
-              urduText = urduTextMap[ayah.numberInSurah],
+              sindhiText = sindhi,
+              urduText = urdu,
               urduAudioUrl = urduAudioMap[ayah.numberInSurah],
               juz = ayah.juz,
               page = ayah.page,
               ruku = ayah.ruku,
               manzil = ayah.manzil,
               hizbQuarter = ayah.hizbQuarter,
+              words = wordItems,
             )
           }
         }
@@ -159,6 +315,7 @@ class QuranRepository(
                 ruku = item.ruku,
                 manzil = item.manzil,
                 hizbQuarter = item.hizbQuarter,
+                wordsJson = WordAlignmentHelper.encodeWordsJson(item.words),
               )
             }
           )
@@ -211,8 +368,17 @@ class QuranRepository(
       }
     }
 
-  private fun CachedAyahEntity.toModel(): AyahItem =
-    AyahItem(
+  private fun CachedAyahEntity.toModel(): AyahItem {
+    val decodedWords: List<AyahWordItem> =
+      WordAlignmentHelper.decodeWordsJson(wordsJson).ifEmpty {
+        WordAlignmentHelper.buildAyahWords(
+          arabicText = arabicText,
+          urduText = urduText,
+          sindhiText = sindhiText,
+          remoteWords = emptyList(),
+        )
+      }
+    return AyahItem(
       numberInSurah = numberInSurah,
       globalNumber = globalNumber,
       arabicText = arabicText,
@@ -224,7 +390,48 @@ class QuranRepository(
       ruku = ruku,
       manzil = manzil,
       hizbQuarter = hizbQuarter,
+      words = decodedWords,
     )
+  }
+
+  private suspend fun fetchChapterWordByWordUrdu(surahNumber: Int): Map<Int, List<QuranComWordDto>> {
+    return try {
+      val firstPage = QuranNetworkClients.quranComV4Api.getChapterWords(chapterNumber = surahNumber, page = 1)
+      val allVerses = firstPage.verses.toMutableList()
+      val totalPages = firstPage.pagination?.totalPages ?: 1
+      if (totalPages > 1) {
+        coroutineScope {
+          val extraPages =
+            (2..totalPages).map { pageNum ->
+              async {
+                QuranNetworkClients.quranComV4Api.getChapterWords(
+                  chapterNumber = surahNumber,
+                  page = pageNum,
+                )
+              }
+            }.awaitAll()
+          extraPages.forEach { resp -> allVerses.addAll(resp.verses) }
+        }
+      }
+      buildMap {
+        allVerses.forEach { verse ->
+          val ayahNum =
+            if (verse.verseNumber > 0) {
+              verse.verseNumber
+            } else {
+              verse.verseKey.substringAfter(':', "").toIntOrNull() ?: 0
+            }
+          if (ayahNum > 0 && verse.words.isNotEmpty()) {
+            put(ayahNum, verse.words)
+          }
+        }
+      }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      emptyMap()
+    }
+  }
 
   private suspend fun fetchSindhiVerses(surahNumber: Int): Map<Int, String> {
     try {

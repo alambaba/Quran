@@ -65,11 +65,12 @@ private fun AppRootContent() {
                 checkNotNull(this[APPLICATION_KEY]) {
                   "APPLICATION_KEY missing from CreationExtras"
                 }
+              val repo = QuranRepository(app)
               QuranViewModel(
                 currentUserId = "local_mode",
-                quranRepository = QuranRepository(app),
+                quranRepository = repo,
                 favoritesRepository = null,
-                playbackController = QuranPlaybackController(app),
+                playbackController = QuranPlaybackController(app, repo),
               )
             }
           },
@@ -123,11 +124,12 @@ private fun AppRootContent() {
                   }
                 val databaseId = app.getString(R.string.firestore_database_id)
                 val db = FirebaseFirestore.getInstance(databaseId)
+                val repo = QuranRepository(app)
                 QuranViewModel(
                   currentUserId = uid,
-                  quranRepository = QuranRepository(app),
+                  quranRepository = repo,
                   favoritesRepository = FavoritesRepository(db),
-                  playbackController = QuranPlaybackController(app),
+                  playbackController = QuranPlaybackController(app, repo),
                 )
               }
             },

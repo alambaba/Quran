@@ -3,9 +3,14 @@ package com.example.data.remote
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 import okhttp3.OkHttpClient
+import okhttp3.ResponseBody
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
+import retrofit2.http.Body
 import retrofit2.http.GET
+import retrofit2.http.Header
+import retrofit2.http.Headers
+import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
 import java.util.concurrent.TimeUnit
@@ -101,6 +106,19 @@ interface AlQuranCloudApi {
   ): AlQuranSingleEditionResponse
 }
 
+@JsonClass(generateAdapter = true)
+data class ElevenLabsVoiceSettings(
+  val stability: Double = 0.5,
+  @Json(name = "similarity_boost") val similarityBoost: Double = 0.75,
+)
+
+@JsonClass(generateAdapter = true)
+data class ElevenLabsTtsRequest(
+  val text: String,
+  @Json(name = "model_id") val modelId: String = "eleven_multilingual_v2",
+  @Json(name = "voice_settings") val voiceSettings: ElevenLabsVoiceSettings = ElevenLabsVoiceSettings(),
+)
+
 interface FawazQuranApi {
   @GET("editions/snd-tajmehmoodamrot/{surahNumber}.json")
   suspend fun getSindhiSurahFallback(
@@ -108,11 +126,71 @@ interface FawazQuranApi {
   ): FawazChapterResponse
 }
 
+@JsonClass(generateAdapter = true)
+data class QuranComVersesResponse(
+  val verses: List<QuranComVerseDto> = emptyList(),
+  val pagination: QuranComPaginationDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class QuranComPaginationDto(
+  @Json(name = "current_page") val currentPage: Int = 1,
+  @Json(name = "next_page") val nextPage: Int? = null,
+  @Json(name = "total_pages") val totalPages: Int = 1,
+)
+
+@JsonClass(generateAdapter = true)
+data class QuranComVerseDto(
+  val id: Int = 0,
+  @Json(name = "verse_number") val verseNumber: Int = 0,
+  @Json(name = "verse_key") val verseKey: String = "",
+  val words: List<QuranComWordDto> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class QuranComWordDto(
+  val id: Int = 0,
+  val position: Int = 0,
+  @Json(name = "char_type_name") val charTypeName: String = "",
+  @Json(name = "text_uthmani") val textUthmani: String? = null,
+  val text: String? = null,
+  val translation: QuranComWordTranslationDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class QuranComWordTranslationDto(
+  val text: String? = null,
+  @Json(name = "language_name") val languageName: String? = null,
+)
+
+interface QuranComV4Api {
+  @GET("verses/by_chapter/{chapterNumber}")
+  suspend fun getChapterWords(
+    @Path("chapterNumber") chapterNumber: Int,
+    @Query("language") language: String = "ur",
+    @Query("words") words: Boolean = true,
+    @Query("word_fields") wordFields: String = "text_uthmani",
+    @Query("per_page") perPage: Int = 50,
+    @Query("page") page: Int = 1,
+  ): QuranComVersesResponse
+}
+
+interface ElevenLabsApi {
+  @Headers("Accept: audio/mpeg", "Content-Type: application/json")
+  @POST("v1/text-to-speech/{voiceId}")
+  suspend fun synthesizeSpeech(
+    @Path("voiceId") voiceId: String,
+    @Header("xi-api-key") apiKey: String,
+    @Query("output_format") outputFormat: String = "mp3_44100_128",
+    @Body body: ElevenLabsTtsRequest,
+  ): ResponseBody
+}
+
 object QuranNetworkClients {
   val okHttpClient: OkHttpClient by lazy {
     OkHttpClient.Builder()
       .connectTimeout(20, TimeUnit.SECONDS)
-      .readTimeout(30, TimeUnit.SECONDS)
+      .readTimeout(45, TimeUnit.SECONDS)
       .build()
   }
 
@@ -141,5 +219,23 @@ object QuranNetworkClients {
       .addConverterFactory(MoshiConverterFactory.create())
       .build()
       .create(FawazQuranApi::class.java)
+  }
+
+  val quranComV4Api: QuranComV4Api by lazy {
+    Retrofit.Builder()
+      .baseUrl("https://api.quran.com/api/v4/")
+      .client(okHttpClient)
+      .addConverterFactory(MoshiConverterFactory.create())
+      .build()
+      .create(QuranComV4Api::class.java)
+  }
+
+  val elevenLabsApi: ElevenLabsApi by lazy {
+    Retrofit.Builder()
+      .baseUrl("https://api.elevenlabs.io/")
+      .client(okHttpClient)
+      .addConverterFactory(MoshiConverterFactory.create())
+      .build()
+      .create(ElevenLabsApi::class.java)
   }
 }

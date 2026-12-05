@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -28,31 +26,34 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.NavigateBefore
+import androidx.compose.material.icons.automirrored.rounded.NavigateNext
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.FormatUnderlined
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.SwapVert
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material.icons.rounded.Tag
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -63,19 +64,16 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -92,6 +90,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.AudioTranslationMode
@@ -102,8 +101,6 @@ import com.example.model.SurahInfo
 import com.example.model.TranslationLanguage
 import com.example.model.UiState
 import com.example.ui.theme.AmiriFontFamily
-import com.example.ui.theme.NotoSindhiFontFamily
-import com.example.ui.theme.NotoUrduFontFamily
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -116,6 +113,9 @@ fun FullScreenSurahReaderScreen(
   audioMode: AudioTranslationMode,
   displayMode: ReaderDisplayMode,
   autoScrollEnabled: Boolean,
+  offScreenPlayEnabled: Boolean,
+  useElevenLabsForSindhi: Boolean,
+  activeElevenLabsVoiceLabel: String,
   fontSizeSp: Int,
   playback: PlaybackUiState,
   onBack: () -> Unit,
@@ -123,6 +123,8 @@ fun FullScreenSurahReaderScreen(
   onSelectAudioMode: (AudioTranslationMode) -> Unit,
   onSelectDisplayMode: (ReaderDisplayMode) -> Unit,
   onToggleAutoScroll: (Boolean) -> Unit,
+  onToggleOffScreenPlay: (Boolean) -> Unit,
+  onOpenVoiceSettings: () -> Unit,
   onIncreaseFont: () -> Unit,
   onDecreaseFont: () -> Unit,
   onSetFontSize: (Int) -> Unit,
@@ -137,6 +139,9 @@ fun FullScreenSurahReaderScreen(
   onRetryLoad: () -> Unit,
 ) {
   var isImmersiveFullScreen by remember { mutableStateOf(false) }
+  var autoFitFontEnabled by remember { mutableStateOf(true) }
+  var underlineWordsEnabled by remember { mutableStateOf(true) }
+  var wordNumberingEnabled by remember { mutableStateOf(true) }
 
   BackHandler {
     if (isImmersiveFullScreen) {
@@ -146,7 +151,6 @@ fun FullScreenSurahReaderScreen(
     }
   }
 
-  val listState = rememberLazyListState()
   val haptic = LocalHapticFeedback.current
   val clipboardManager = LocalClipboardManager.current
   val snackbarHostState = remember { SnackbarHostState() }
@@ -155,6 +159,30 @@ fun FullScreenSurahReaderScreen(
 
   val isThisSurahPlaying = playback.isVisible && playback.surah?.number == surah.number
   val activeAyahNum = if (isThisSurahPlaying) playback.currentAyahNumber else null
+  val ayahsList = (ayahsState as? UiState.Success)?.data.orEmpty()
+
+  val pagerState =
+    rememberPagerState(
+      initialPage =
+        activeAyahNum?.let { target ->
+          ayahsList.indexOfFirst { it.numberInSurah == target }.coerceAtLeast(0)
+        } ?: 0,
+      pageCount = { ayahsList.size.coerceAtLeast(1) },
+    )
+
+  LaunchedEffect(surah.number, ayahsList.size) {
+    if (ayahsList.isNotEmpty() && activeAyahNum == null && pagerState.currentPage != 0) {
+      pagerState.scrollToPage(0)
+    }
+  }
+
+  LaunchedEffect(activeAyahNum, surah.number, ayahsList.size, autoScrollEnabled) {
+    if (!autoScrollEnabled || activeAyahNum == null || ayahsList.isEmpty()) return@LaunchedEffect
+    val ayahIdx = ayahsList.indexOfFirst { it.numberInSurah == activeAyahNum }
+    if (ayahIdx >= 0 && ayahIdx != pagerState.currentPage) {
+      pagerState.animateScrollToPage(ayahIdx)
+    }
+  }
 
   fun copyAyahWithTranslation(ayah: AyahItem) {
     val effectiveLang =
@@ -180,17 +208,6 @@ fun FullScreenSurahReaderScreen(
     scope.launch {
       snackbarHostState.currentSnackbarData?.dismiss()
       snackbarHostState.showSnackbar("آيت ${ayah.numberInSurah} عربي ۽ ترجمي سميت ڪاپي ٿي وئي")
-    }
-  }
-
-  LaunchedEffect(activeAyahNum, surah.number, ayahsState, autoScrollEnabled) {
-    val ayahs = (ayahsState as? UiState.Success)?.data ?: return@LaunchedEffect
-    if (!autoScrollEnabled || activeAyahNum == null) return@LaunchedEffect
-    val ayahIdx = ayahs.indexOfFirst { it.numberInSurah == activeAyahNum }
-    if (ayahIdx >= 0) {
-      val headerCount =
-        if (surah.number != 9 && displayMode != ReaderDisplayMode.TRANSLATION_ONLY) 2 else 1
-      listState.animateScrollToItem((ayahIdx + headerCount).coerceAtLeast(0))
     }
   }
 
@@ -251,7 +268,7 @@ fun FullScreenSurahReaderScreen(
                     color = MaterialTheme.colorScheme.primary,
                   )
                   Text(
-                    text = "${surah.revelationPlaceSindhi} • ${surah.ayahCount} آيتون",
+                    text = "${surah.revelationPlaceSindhi} • آيت ${(pagerState.currentPage + 1).coerceAtMost(surah.ayahCount)} / ${surah.ayahCount}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
@@ -264,7 +281,10 @@ fun FullScreenSurahReaderScreen(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
               ) {
                 FilledTonalIconButton(
-                  onClick = onDecreaseFont,
+                  onClick = {
+                    autoFitFontEnabled = false
+                    onDecreaseFont()
+                  },
                   enabled = fontSizeSp > 20,
                   modifier = Modifier.size(44.dp).testTag("font_decrease_button"),
                 ) {
@@ -274,19 +294,28 @@ fun FullScreenSurahReaderScreen(
                   )
                 }
                 Surface(
-                  color = MaterialTheme.colorScheme.secondaryContainer,
+                  onClick = { autoFitFontEnabled = !autoFitFontEnabled },
+                  color =
+                    if (autoFitFontEnabled) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.secondaryContainer,
                   shape = RoundedCornerShape(10.dp),
+                  modifier = Modifier.defaultMinSize(minHeight = 40.dp).testTag("auto_fit_font_badge"),
                 ) {
                   Text(
-                    text = "${fontSizeSp}sp",
+                    text = if (autoFitFontEnabled) "آٽو" else "${fontSizeSp}sp",
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                    color =
+                      if (autoFitFontEnabled) MaterialTheme.colorScheme.onPrimary
+                      else MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                   )
                 }
                 FilledTonalIconButton(
-                  onClick = onIncreaseFont,
+                  onClick = {
+                    autoFitFontEnabled = false
+                    onIncreaseFont()
+                  },
                   enabled = fontSizeSp < 48,
                   modifier = Modifier.size(44.dp).testTag("font_increase_button"),
                 ) {
@@ -312,20 +341,36 @@ fun FullScreenSurahReaderScreen(
               }
             }
 
-            // Font Size Slider + Auto-Scroll Toggle
+            // Font Size Slider + Auto-Fit Font + Auto-Scroll Toggle
             Row(
               modifier = Modifier.fillMaxWidth(),
               verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-              Text(
-                text = "فونٽ",
-                style = topButtonTextStyle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              FilterChip(
+                selected = autoFitFontEnabled,
+                onClick = { autoFitFontEnabled = !autoFitFontEnabled },
+                leadingIcon = {
+                  Icon(
+                    imageVector = Icons.Rounded.ZoomOutMap,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                  )
+                },
+                label = { Text("آٽو فٽ", style = topButtonTextStyle) },
+                colors =
+                  FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                  ),
+                modifier = Modifier.testTag("auto_fit_font_chip"),
               )
               Slider(
                 value = fontSizeSp.toFloat(),
-                onValueChange = { onSetFontSize(it.toInt()) },
+                onValueChange = {
+                  autoFitFontEnabled = false
+                  onSetFontSize(it.toInt())
+                },
                 valueRange = 20f..48f,
                 modifier = Modifier.weight(1f).testTag("font_size_slider"),
                 colors =
@@ -344,7 +389,7 @@ fun FullScreenSurahReaderScreen(
                     modifier = Modifier.size(18.dp),
                   )
                 },
-                label = { Text("آٽو اسڪرول", style = topButtonTextStyle) },
+                label = { Text("آٽو صفحو", style = topButtonTextStyle) },
                 colors =
                   FilterChipDefaults.filterChipColors(
                     selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -354,17 +399,71 @@ fun FullScreenSurahReaderScreen(
               )
             }
 
-            // Screen Display Mode Selector: Arabic Only / Translation Only / Both
+            // Screen Display Mode + Off-Screen/On-Screen Play + ElevenLabs Sindhi Voice ID row
             Row(
               modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
               horizontalArrangement = Arrangement.spacedBy(8.dp),
               verticalAlignment = Alignment.CenterVertically,
             ) {
-              Text(
-                text = "اسڪرين:",
-                style = topButtonTextStyle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              // Off-Screen Play vs On-Screen Play Toggle Button
+              FilterChip(
+                selected = offScreenPlayEnabled,
+                onClick = { onToggleOffScreenPlay(!offScreenPlayEnabled) },
+                leadingIcon = {
+                  Icon(
+                    imageVector =
+                      if (offScreenPlayEnabled) Icons.Rounded.Bedtime else Icons.Rounded.WbSunny,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                  )
+                },
+                label = {
+                  Text(
+                    text =
+                      if (offScreenPlayEnabled) "اسڪرين آف پلي" else "اسڪرين آن پلي",
+                    style = topButtonTextStyle,
+                  )
+                },
+                colors =
+                  FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.secondary,
+                    selectedLabelColor = MaterialTheme.colorScheme.onSecondary,
+                  ),
+                modifier = Modifier.testTag("off_screen_play_toggle_button"),
               )
+
+              // ElevenLabs Sindhi Voice ID Settings Button
+              FilterChip(
+                selected = useElevenLabsForSindhi,
+                onClick = onOpenVoiceSettings,
+                leadingIcon = {
+                  Icon(
+                    imageVector = Icons.Rounded.RecordVoiceOver,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                  )
+                },
+                label = {
+                  Text(
+                    text =
+                      if (useElevenLabsForSindhi) {
+                        "ElevenLabs: $activeElevenLabsVoiceLabel"
+                      } else {
+                        "ElevenLabs آواز ID"
+                      },
+                    style = topButtonTextStyle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                },
+                colors =
+                  FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                    selectedLabelColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                  ),
+                modifier = Modifier.testTag("reader_elevenlabs_voice_button"),
+              )
+
               ReaderDisplayMode.entries.forEach { mode ->
                 FilterChip(
                   selected = displayMode == mode,
@@ -378,6 +477,44 @@ fun FullScreenSurahReaderScreen(
                   modifier = Modifier.testTag("display_mode_${mode.code}"),
                 )
               }
+
+              FilterChip(
+                selected = wordNumberingEnabled,
+                onClick = { wordNumberingEnabled = !wordNumberingEnabled },
+                leadingIcon = {
+                  Icon(
+                    imageVector = Icons.Rounded.Tag,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                  )
+                },
+                label = { Text("لفظ نمبر", style = topButtonTextStyle) },
+                colors =
+                  FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                  ),
+                modifier = Modifier.testTag("word_numbering_chip"),
+              )
+
+              FilterChip(
+                selected = underlineWordsEnabled,
+                onClick = { underlineWordsEnabled = !underlineWordsEnabled },
+                leadingIcon = {
+                  Icon(
+                    imageVector = Icons.Rounded.FormatUnderlined,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                  )
+                },
+                label = { Text("لفظ لڪير", style = topButtonTextStyle) },
+                colors =
+                  FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.secondary,
+                    selectedLabelColor = MaterialTheme.colorScheme.onSecondary,
+                  ),
+                modifier = Modifier.testTag("underline_words_chip"),
+              )
             }
 
             // Text Language & Audio Recitation + Translation Mode Chips
@@ -431,7 +568,7 @@ fun FullScreenSurahReaderScreen(
         }
       }
 
-      // Large Readable Mushaf Content Area
+      // Single-Ayah Full-Page Content Area (ONLY ONE Ayah visible per full page)
       Box(
         modifier =
           Modifier.weight(1f)
@@ -483,91 +620,47 @@ fun FullScreenSurahReaderScreen(
               if (selectedLanguage == TranslationLanguage.NONE) TranslationLanguage.SINDHI
               else selectedLanguage
 
-            LazyColumn(
-              state = listState,
-              modifier = Modifier.widthIn(max = 760.dp).fillMaxSize(),
-              contentPadding =
-                PaddingValues(
-                  start = 16.dp,
-                  end = 16.dp,
-                  top = if (isImmersiveFullScreen) 58.dp else 14.dp,
-                  bottom = 20.dp,
-                ),
-              verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-              item(key = "touch_hold_hint") {
-                Surface(
-                  color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
-                  shape = RoundedCornerShape(14.dp),
-                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                  modifier = Modifier.fillMaxWidth(),
-                ) {
-                  Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                  ) {
-                    Icon(
-                      imageVector = Icons.Rounded.Info,
-                      contentDescription = null,
-                      tint = MaterialTheme.colorScheme.primary,
-                      modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                      text = "ڪنهن به آيت تي آڱر دٻائي رکڻ سان تلاوت بيهي ويندي ۽ ان جي پوري تفصيل کلندي",
-                      style = MaterialTheme.typography.bodyMedium,
-                      color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
-                  }
-                }
-              }
+            HorizontalPager(
+              state = pagerState,
+              modifier = Modifier.fillMaxSize().testTag("single_ayah_full_pager"),
+            ) { pageIndex ->
+              val ayah = ayahsState.data.getOrNull(pageIndex) ?: return@HorizontalPager
+              val isCurrentAyah = activeAyahNum == ayah.numberInSurah
+              val pageScrollState = rememberScrollState()
 
-              if (surah.number != 9 && displayMode != ReaderDisplayMode.TRANSLATION_ONLY) {
-                item(key = "bismillah") {
-                  Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors =
-                      CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
-                      ),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier.fillMaxWidth(),
-                  ) {
-                    Text(
-                      text = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ",
-                      fontFamily = AmiriFontFamily,
-                      fontSize = (fontSizeSp.coerceAtLeast(24)).sp,
-                      lineHeight = (fontSizeSp.coerceAtLeast(24) * 1.55f).sp,
-                      color = MaterialTheme.colorScheme.primary,
-                      textAlign = TextAlign.Center,
-                      modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp, horizontal = 12.dp),
-                    )
-                  }
-                }
-              }
-
-              items(ayahsState.data, key = { it.numberInSurah }) { ayah ->
-                val isCurrentAyah = activeAyahNum == ayah.numberInSurah
+              Box(
+                modifier =
+                  Modifier.fillMaxSize()
+                    .padding(
+                      start = 8.dp,
+                      end = 8.dp,
+                      top = if (isImmersiveFullScreen) 58.dp else 6.dp,
+                      bottom = 6.dp,
+                    ),
+                contentAlignment = Alignment.Center,
+              ) {
                 Card(
-                  shape = RoundedCornerShape(20.dp),
+                  shape = RoundedCornerShape(22.dp),
                   colors =
                     CardDefaults.cardColors(
                       containerColor =
                         if (isCurrentAyah) {
-                          MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                          MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.40f)
                         } else {
                           MaterialTheme.colorScheme.surface
                         }
                     ),
                   border =
                     BorderStroke(
-                      width = if (isCurrentAyah) 2.dp else 1.dp,
+                      width = if (isCurrentAyah) 2.5.dp else 1.dp,
                       color =
                         if (isCurrentAyah) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.outline,
                     ),
+                  elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
                   modifier =
-                    Modifier.fillMaxWidth()
+                    Modifier.widthIn(max = 760.dp)
+                      .fillMaxSize()
                       .combinedClickable(
                         onClick = { onPlayFromAyah(ayah.numberInSurah) },
                         onLongClick = {
@@ -579,35 +672,56 @@ fun FullScreenSurahReaderScreen(
                       .testTag("ayah_card_${ayah.numberInSurah}"),
                 ) {
                   Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
                   ) {
-                    // Top Ayah Corner Strip: Ayah/Phase Badge + Copy Button at corner
+                    // Top Corner Strip: Ayah / Phase Badge + Off-Screen status + Corner Copy Button
                     Row(
                       modifier = Modifier.fillMaxWidth(),
                       horizontalArrangement = Arrangement.SpaceBetween,
                       verticalAlignment = Alignment.CenterVertically,
                     ) {
-                      Surface(
-                        color =
-                          if (isCurrentAyah) MaterialTheme.colorScheme.primary
-                          else MaterialTheme.colorScheme.secondaryContainer,
-                        shape = RoundedCornerShape(10.dp),
+                      Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f),
                       ) {
-                        Text(
-                          text =
-                            if (isCurrentAyah) {
-                              "آيت ${ayah.numberInSurah} • ${playback.currentPhase.sindhiLabel}"
-                            } else {
-                              "آيت ${ayah.numberInSurah}"
-                            },
-                          style = MaterialTheme.typography.labelLarge,
-                          fontWeight = FontWeight.Bold,
+                        Surface(
                           color =
-                            if (isCurrentAyah) MaterialTheme.colorScheme.onPrimary
-                            else MaterialTheme.colorScheme.onSecondaryContainer,
-                          modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
+                            if (isCurrentAyah) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.secondaryContainer,
+                          shape = RoundedCornerShape(12.dp),
+                        ) {
+                          Text(
+                            text =
+                              if (isCurrentAyah) {
+                                "آيت ${ayah.numberInSurah} / ${ayahsState.data.size} • ${playback.currentPhase.sindhiLabel}"
+                              } else {
+                                "آيت ${ayah.numberInSurah} / ${ayahsState.data.size}"
+                              },
+                            style = MaterialTheme.typography.labelLarge,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color =
+                              if (isCurrentAyah) MaterialTheme.colorScheme.onPrimary
+                              else MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                          )
+                        }
+
+                        if (offScreenPlayEnabled) {
+                          Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            shape = RoundedCornerShape(10.dp),
+                          ) {
+                            Icon(
+                              imageVector = Icons.Rounded.Bedtime,
+                              contentDescription = "اسڪرين آف پلي",
+                              tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                              modifier = Modifier.padding(6.dp).size(18.dp),
+                            )
+                          }
+                        }
                       }
 
                       IconButton(
@@ -620,60 +734,79 @@ fun FullScreenSurahReaderScreen(
                           imageVector = Icons.Rounded.ContentCopy,
                           contentDescription = "عربي ۽ ترجمو ڪاپي ڪريو",
                           tint = MaterialTheme.colorScheme.primary,
-                          modifier = Modifier.size(20.dp),
+                          modifier = Modifier.size(22.dp),
                         )
                       }
                     }
 
-                    if (displayMode != ReaderDisplayMode.TRANSLATION_ONLY) {
-                      Text(
-                        text = "${ayah.arabicText}  ﴿${ayah.numberInSurah}﴾",
-                        fontFamily = AmiriFontFamily,
-                        fontSize = fontSizeSp.sp,
-                        lineHeight = (fontSizeSp * 1.65f).sp,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Start,
-                        modifier = Modifier.fillMaxWidth(),
-                      )
-                    }
+                    // Main Full-Page Single Ayah Body: numbered & underlined Arabic + Sindhi/Urdu matched words with Auto-Fit
+                    SingleAyahWordBody(
+                      ayah = ayah,
+                      surahNumber = surah.number,
+                      isFirstPage = pageIndex == 0,
+                      displayMode = displayMode,
+                      effectiveTranslationLang = effectiveTranslationLang,
+                      autoFitFontEnabled = autoFitFontEnabled,
+                      underlineWordsEnabled = underlineWordsEnabled,
+                      wordNumberingEnabled = wordNumberingEnabled,
+                      manualFontSizeSp = fontSizeSp,
+                      pageScrollState = pageScrollState,
+                      modifier = Modifier.weight(1f),
+                    )
 
-                    if (displayMode != ReaderDisplayMode.ARABIC_ONLY) {
-                      if (displayMode == ReaderDisplayMode.BOTH) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                      }
-                      if (effectiveTranslationLang == TranslationLanguage.URDU) {
-                        val urduSize =
-                          if (displayMode == ReaderDisplayMode.TRANSLATION_ONLY) {
-                            (fontSizeSp * 0.78f).coerceIn(18f, 34f)
-                          } else {
-                            (fontSizeSp * 0.58f).coerceIn(15f, 26f)
+                    // Bottom hint strip on each page: hold for details + quick prev/next page buttons
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                      FilledTonalIconButton(
+                        onClick = {
+                          if (pageIndex > 0) {
+                            scope.launch { pagerState.animateScrollToPage(pageIndex - 1) }
                           }
-                        Text(
-                          text = ayah.urduText?.takeIf { it.isNotBlank() }
-                            ?: "اردو ترجمہ دستیاب نہیں",
-                          fontFamily = NotoUrduFontFamily,
-                          fontSize = urduSize.sp,
-                          lineHeight = (urduSize * 1.85f).sp,
-                          color = MaterialTheme.colorScheme.primary,
-                          textAlign = TextAlign.Start,
-                          modifier = Modifier.fillMaxWidth(),
+                        },
+                        enabled = pageIndex > 0,
+                        modifier = Modifier.size(48.dp).testTag("prev_ayah_page_button"),
+                      ) {
+                        Icon(
+                          imageVector = Icons.AutoMirrored.Rounded.NavigateBefore,
+                          contentDescription = "پويون آيت",
                         )
-                      } else {
-                        val sindhiSize =
-                          if (displayMode == ReaderDisplayMode.TRANSLATION_ONLY) {
-                            (fontSizeSp * 0.80f).coerceIn(18f, 34f)
-                          } else {
-                            (fontSizeSp * 0.60f).coerceIn(15f, 28f)
-                          }
+                      }
+
+                      Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
+                      ) {
+                        Icon(
+                          imageVector = Icons.Rounded.Info,
+                          contentDescription = null,
+                          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                          modifier = Modifier.size(15.dp),
+                        )
                         Text(
-                          text = ayah.sindhiText?.takeIf { it.isNotBlank() }
-                            ?: "سنڌي ترجمو دستياب نه ٿي سگهيو",
-                          fontFamily = NotoSindhiFontFamily,
-                          fontSize = sindhiSize.sp,
-                          lineHeight = (sindhiSize * 1.55f).sp,
-                          color = MaterialTheme.colorScheme.primary,
-                          textAlign = TextAlign.Start,
-                          modifier = Modifier.fillMaxWidth(),
+                          text = "ٽيپ: هتان هلايو • دٻائي رکو: تفصيل",
+                          style = MaterialTheme.typography.labelMedium,
+                          color = MaterialTheme.colorScheme.onSurfaceVariant,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                      }
+
+                      FilledTonalIconButton(
+                        onClick = {
+                          if (pageIndex < ayahsState.data.lastIndex) {
+                            scope.launch { pagerState.animateScrollToPage(pageIndex + 1) }
+                          }
+                        },
+                        enabled = pageIndex < ayahsState.data.lastIndex,
+                        modifier = Modifier.size(48.dp).testTag("next_ayah_page_button"),
+                      ) {
+                        Icon(
+                          imageVector = Icons.AutoMirrored.Rounded.NavigateNext,
+                          contentDescription = "اڳيون آيت",
                         )
                       }
                     }
@@ -710,7 +843,8 @@ fun FullScreenSurahReaderScreen(
                 if (isThisSurahPlaying) {
                   onTogglePlayPause()
                 } else {
-                  onPlayCurrent()
+                  val currentAyah = ayahsList.getOrNull(pagerState.currentPage)?.numberInSurah ?: 1
+                  onPlayFromAyah(currentAyah)
                 }
               },
               shape = RoundedCornerShape(14.dp),
@@ -817,183 +951,15 @@ fun FullScreenSurahReaderScreen(
   // Full Ayah Details Bottom Sheet opened when holding finger on an Ayah
   val currentInspected = inspectedAyah
   if (currentInspected != null) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-      onDismissRequest = { inspectedAyah = null },
-      sheetState = sheetState,
-      containerColor = MaterialTheme.colorScheme.surface,
-    ) {
-      Column(
-        modifier =
-          Modifier.fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-      ) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-          Column(modifier = Modifier.weight(1f)) {
-            Text(
-              text = "${surah.nameArabic} — آيت نمبر ${currentInspected.numberInSurah}",
-              fontFamily = AmiriFontFamily,
-              style = MaterialTheme.typography.titleLarge,
-              fontWeight = FontWeight.Bold,
-              color = MaterialTheme.colorScheme.primary,
-            )
-            Text(
-              text = "${surah.revelationPlaceSindhi} • تلاوت روڪيل آهي",
-              style = MaterialTheme.typography.bodyMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(
-              onClick = { copyAyahWithTranslation(currentInspected) },
-              modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-            ) {
-              Icon(
-                imageVector = Icons.Rounded.ContentCopy,
-                contentDescription = "ڪاپي ڪريو",
-                tint = MaterialTheme.colorScheme.primary,
-              )
-            }
-            IconButton(onClick = { inspectedAyah = null }) {
-              Icon(Icons.Rounded.Close, contentDescription = "بند ڪريو")
-            }
-          }
-        }
-
-        FlowRow(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          if (currentInspected.juz > 0) {
-            DetailMetaChip("پارو: ${currentInspected.juz}")
-          }
-          if (currentInspected.page > 0) {
-            DetailMetaChip("صفحو: ${currentInspected.page}")
-          }
-          if (currentInspected.ruku > 0) {
-            DetailMetaChip("رڪوع: ${currentInspected.ruku}")
-          }
-          if (currentInspected.manzil > 0) {
-            DetailMetaChip("منزل: ${currentInspected.manzil}")
-          }
-          DetailMetaChip("مجموعي آيت: ${currentInspected.globalNumber}")
-        }
-
-        Card(
-          shape = RoundedCornerShape(18.dp),
-          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.background),
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          Column(
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-          ) {
-            Text(
-              text = "عربي متن",
-              style = MaterialTheme.typography.labelLarge,
-              fontSize = 15.sp,
-              color = MaterialTheme.colorScheme.secondary,
-            )
-            Text(
-              text = "${currentInspected.arabicText} ﴿${currentInspected.numberInSurah}﴾",
-              fontFamily = AmiriFontFamily,
-              fontSize = 26.sp,
-              lineHeight = 42.sp,
-              color = MaterialTheme.colorScheme.onSurface,
-            )
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-            Text(
-              text = "سنڌي ترجمو",
-              style = MaterialTheme.typography.labelLarge,
-              fontSize = 15.sp,
-              color = MaterialTheme.colorScheme.secondary,
-            )
-            Text(
-              text = currentInspected.sindhiText?.takeIf { it.isNotBlank() }
-                ?: "سنڌي ترجمو دستياب ناهي",
-              fontFamily = NotoSindhiFontFamily,
-              fontSize = 18.sp,
-              lineHeight = 28.sp,
-              color = MaterialTheme.colorScheme.primary,
-            )
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-            Text(
-              text = "اردو ترجمہ",
-              style = MaterialTheme.typography.labelLarge,
-              fontSize = 15.sp,
-              color = MaterialTheme.colorScheme.secondary,
-            )
-            Text(
-              text = currentInspected.urduText?.takeIf { it.isNotBlank() }
-                ?: "اردو ترجمہ دستیاب نہیں",
-              fontFamily = NotoUrduFontFamily,
-              fontSize = 18.sp,
-              lineHeight = 32.sp,
-              color = MaterialTheme.colorScheme.onSurface,
-            )
-          }
-        }
-
-        Row(
-          modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp),
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-          Button(
-            onClick = {
-              val ayahNum = currentInspected.numberInSurah
-              inspectedAyah = null
-              onPlayFromAyah(ayahNum)
-            },
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.weight(1f).defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-          ) {
-            Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-            Spacer(Modifier.width(4.dp))
-            Text("هتان تلاوت هلايو", fontSize = 15.sp)
-          }
-          FilledTonalButton(
-            onClick = {
-              inspectedAyah = null
-              onResumePlayback()
-            },
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.weight(1f).defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-          ) {
-            Text("جاري رکو", fontSize = 15.sp)
-          }
-        }
-      }
-    }
+    AyahDetailsBottomSheet(
+      surah = surah,
+      ayah = currentInspected,
+      underlineWordsEnabled = underlineWordsEnabled,
+      onCopyAyah = ::copyAyahWithTranslation,
+      onPlayFromAyah = onPlayFromAyah,
+      onResumePlayback = onResumePlayback,
+      onDismiss = { inspectedAyah = null },
+    )
   }
 }
 
-@Composable
-private fun DetailMetaChip(label: String) {
-  AssistChip(
-    onClick = {},
-    enabled = false,
-    label = {
-      Text(
-        text = label,
-        style = MaterialTheme.typography.labelMedium,
-        fontSize = 14.sp,
-        color = MaterialTheme.colorScheme.onSecondaryContainer,
-      )
-    },
-    colors =
-      AssistChipDefaults.assistChipColors(
-        disabledContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-        disabledLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-      ),
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-  )
-}
