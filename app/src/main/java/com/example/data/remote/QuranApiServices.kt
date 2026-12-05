@@ -54,6 +54,11 @@ data class AlQuranAyahDto(
   val text: String = "",
   val numberInSurah: Int = 0,
   val audio: String? = null,
+  val juz: Int = 0,
+  val manzil: Int = 0,
+  val page: Int = 0,
+  val ruku: Int = 0,
+  val hizbQuarter: Int = 0,
 )
 
 @JsonClass(generateAdapter = true)
@@ -87,6 +92,12 @@ interface AlQuranCloudApi {
   @GET("surah/{surahNumber}/ur.khan")
   suspend fun getUrduAudioSurah(
     @Path("surahNumber") surahNumber: Int
+  ): AlQuranSingleEditionResponse
+
+  @GET("surah/{surahNumber}/{edition}")
+  suspend fun getSurahByEdition(
+    @Path("surahNumber") surahNumber: Int,
+    @Path("edition") edition: String,
   ): AlQuranSingleEditionResponse
 }
 

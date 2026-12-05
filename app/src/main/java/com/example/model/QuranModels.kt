@@ -17,6 +17,29 @@ enum class TranslationLanguage(val sindhiLabel: String, val code: String) {
   }
 }
 
+enum class AudioTranslationMode(val sindhiLabel: String, val shortLabel: String, val code: String) {
+  ARABIC_ONLY("صرف عربي تلاوت", "صرف عربي", "ARABIC_ONLY"),
+  ARABIC_THEN_SINDHI("عربي تلاوت کان پوءِ سنڌي آڊيو", "عربي + سنڌي آڊيو", "ARABIC_THEN_SINDHI"),
+  ARABIC_THEN_URDU("عربي تلاوت کان پوءِ اردو آڊيو", "عربي + اردو آڊيو", "ARABIC_THEN_URDU"),
+  URDU_ONLY("صرف اردو آڊيو ترجمو", "صرف اردو آڊيو", "URDU_ONLY");
+
+  companion object {
+    fun fromCode(raw: String?): AudioTranslationMode =
+      entries.firstOrNull { it.code == raw || it.name == raw } ?: ARABIC_ONLY
+  }
+}
+
+enum class ReaderDisplayMode(val sindhiLabel: String, val code: String) {
+  BOTH("ٻئي", "BOTH"),
+  ARABIC_ONLY("خالي عربي", "ARABIC_ONLY"),
+  TRANSLATION_ONLY("خالي ترجمو", "TRANSLATION_ONLY");
+}
+
+enum class PlaybackPhase(val sindhiLabel: String) {
+  ARABIC("عربي تلاوت"),
+  TRANSLATION("ترجمو"),
+}
+
 data class Reciter(
   val id: String,
   val name: String,
@@ -24,6 +47,7 @@ data class Reciter(
   val serverUrl: String,
   val availableSurahs: Set<Int> = (1..114).toSet(),
   val isUrduAudioEdition: Boolean = false,
+  val ayahEditionId: String? = null,
 ) {
   fun surahAudioUrl(surahNumber: Int): String {
     val padded = surahNumber.toString().padStart(3, '0')
@@ -47,6 +71,11 @@ data class AyahItem(
   val sindhiText: String?,
   val urduText: String?,
   val urduAudioUrl: String? = null,
+  val juz: Int = 0,
+  val page: Int = 0,
+  val ruku: Int = 0,
+  val manzil: Int = 0,
+  val hizbQuarter: Int = 0,
 )
 
 @Keep
@@ -96,7 +125,10 @@ data class PlaybackUiState(
   val reciter: Reciter? = null,
   val surah: SurahInfo? = null,
   val translationLanguage: TranslationLanguage = TranslationLanguage.SINDHI,
+  val audioMode: AudioTranslationMode = AudioTranslationMode.ARABIC_ONLY,
   val useUrduAudioTrack: Boolean = false,
+  val currentAyahNumber: Int? = null,
+  val currentPhase: PlaybackPhase = PlaybackPhase.ARABIC,
   val positionMs: Long = 0L,
   val durationMs: Long = 0L,
   val playbackSpeed: Float = 1.0f,

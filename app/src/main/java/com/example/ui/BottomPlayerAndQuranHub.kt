@@ -139,12 +139,16 @@ fun BottomAudioPlayerBar(
               ) {
                 Text(
                   text =
-                    if (playback.isOfflineSource) {
-                      "آف لائن"
-                    } else if (playback.useUrduAudioTrack) {
-                      "اردو آڊيو"
-                    } else {
-                      playback.translationLanguage.sindhiLabel
+                    buildString {
+                      if (playback.currentAyahNumber != null) {
+                        append("آيت ${playback.currentAyahNumber} • ")
+                      }
+                      append(
+                        when {
+                          playback.isOfflineSource -> "آف لائن"
+                          else -> playback.currentPhase.sindhiLabel
+                        }
+                      )
                     },
                   style = MaterialTheme.typography.labelMedium,
                   color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -154,8 +158,8 @@ fun BottomAudioPlayerBar(
             }
             Text(
               text =
-                if (playback.useUrduAudioTrack) {
-                  "اردو ترجمو — شمشاد علي خان"
+                if (playback.audioMode.code != "ARABIC_ONLY") {
+                  "${playback.reciter?.name ?: ""} • ${playback.audioMode.shortLabel}"
                 } else {
                   playback.reciter?.name ?: ""
                 },

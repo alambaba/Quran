@@ -6,10 +6,12 @@ import com.example.data.FavoritesRepository
 import com.example.data.QuranRepository
 import com.example.data.SurahCatalog
 import com.example.data.local.DownloadedSurahEntity
+import com.example.model.AudioTranslationMode
 import com.example.model.AyahItem
 import com.example.model.DownloadState
 import com.example.model.FavoriteRecitation
 import com.example.model.PlaybackUiState
+import com.example.model.ReaderDisplayMode
 import com.example.model.Reciter
 import com.example.model.SurahInfo
 import com.example.model.TranslationLanguage
@@ -17,6 +19,7 @@ import com.example.model.UiState
 import com.example.player.QuranPlaybackController
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -53,6 +56,15 @@ class QuranViewModel(
 
   private val _selectedLanguage = MutableStateFlow(TranslationLanguage.SINDHI)
   val selectedLanguage: StateFlow<TranslationLanguage> = _selectedLanguage.asStateFlow()
+
+  private val _audioMode = MutableStateFlow(AudioTranslationMode.ARABIC_ONLY)
+  val audioMode: StateFlow<AudioTranslationMode> = _audioMode.asStateFlow()
+
+  private val _readerDisplayMode = MutableStateFlow(ReaderDisplayMode.BOTH)
+  val readerDisplayMode: StateFlow<ReaderDisplayMode> = _readerDisplayMode.asStateFlow()
+
+  private val _autoScrollEnabled = MutableStateFlow(true)
+  val autoScrollEnabled: StateFlow<Boolean> = _autoScrollEnabled.asStateFlow()
 
   private val _useUrduAudioTrack = MutableStateFlow(false)
   val useUrduAudioTrack: StateFlow<Boolean> = _useUrduAudioTrack.asStateFlow()
@@ -204,14 +216,81 @@ class QuranViewModel(
 
   fun selectLanguage(language: TranslationLanguage) {
     _selectedLanguage.value = language
-    if (language != TranslationLanguage.URDU) {
-      _useUrduAudioTrack.value = false
+    when (language) {
+      TranslationLanguage.NONE -> {
+        _useUrduAudioTrack.value = false
+        if (_audioMode.value != AudioTranslationMode.ARABIC_ONLY) {
+          _audioMode.value = AudioTranslationMode.ARABIC_ONLY
+        }
+      }
+      TranslationLanguage.SINDHI -> {
+        _useUrduAudioTrack.value = false
+        if (_audioMode.value == AudioTranslationMode.ARABIC_THEN_URDU ||
+          _audioMode.value == AudioTranslationMode.URDU_ONLY
+        ) {
+          _audioMode.value = AudioTranslationMode.ARABIC_THEN_SINDHI
+        }
+      }
+      TranslationLanguage.URDU -> {
+        if (_audioMode.value == AudioTranslationMode.ARABIC_THEN_SINDHI) {
+          _audioMode.value = AudioTranslationMode.ARABIC_THEN_URDU
+          _useUrduAudioTrack.value = true
+        }
+      }
     }
     persistPreferences()
   }
 
+  fun selectAudioMode(mode: AudioTranslationMode) {
+    _audioMode.value = mode
+    when (mode) {
+      AudioTranslationMode.ARABIC_ONLY -> {
+        _useUrduAudioTrack.value = false
+      }
+      AudioTranslationMode.ARABIC_THEN_SINDHI -> {
+        _useUrduAudioTrack.value = false
+        _selectedLanguage.value = TranslationLanguage.SINDHI
+      }
+      AudioTranslationMode.ARABIC_THEN_URDU, AudioTranslationMode.URDU_ONLY -> {
+        _useUrduAudioTrack.value = true
+        _selectedLanguage.value = TranslationLanguage.URDU
+      }
+    }
+    persistPreferences()
+
+    val currentPlayback = playbackState.value
+    if (currentPlayback.isVisible && currentPlayback.isPlaying) {
+      val resumeAyah = currentPlayback.currentAyahNumber ?: 1
+      playSpecific(
+        reciter = _selectedReciter.value,
+        surah = _selectedSurah.value,
+        language = _selectedLanguage.value,
+        startAyahNumber = resumeAyah,
+      )
+    }
+  }
+
+  fun selectReaderDisplayMode(mode: ReaderDisplayMode) {
+    _readerDisplayMode.value = mode
+    if (mode == ReaderDisplayMode.TRANSLATION_ONLY && _selectedLanguage.value == TranslationLanguage.NONE) {
+      _selectedLanguage.value = TranslationLanguage.SINDHI
+    }
+  }
+
+  fun setAutoScrollEnabled(enabled: Boolean) {
+    _autoScrollEnabled.value = enabled
+  }
+
   fun setUseUrduAudioTrack(enabled: Boolean) {
     _useUrduAudioTrack.value = enabled
+    if (enabled) {
+      _audioMode.value = AudioTranslationMode.ARABIC_THEN_URDU
+      _selectedLanguage.value = TranslationLanguage.URDU
+    } else if (_audioMode.value == AudioTranslationMode.ARABIC_THEN_URDU ||
+      _audioMode.value == AudioTranslationMode.URDU_ONLY
+    ) {
+      _audioMode.value = AudioTranslationMode.ARABIC_ONLY
+    }
   }
 
   fun increaseFontSize() {
@@ -244,14 +323,38 @@ class QuranViewModel(
     }
   }
 
-  fun playCurrentSelection() {
-    playSpecific(_selectedReciter.value, _selectedSurah.value, _selectedLanguage.value)
+  fun playCurrentSelection(startAyahNumber: Int = 1) {
+    playSpecific(
+      reciter = _selectedReciter.value,
+      surah = _selectedSurah.value,
+      language = _selectedLanguage.value,
+      startAyahNumber = startAyahNumber,
+    )
   }
+
+  fun playFromAyah(ayahNumber: Int) {
+    val current = playbackState.value
+    if (current.isVisible &&
+      current.surah?.number == _selectedSurah.value.number &&
+      current.reciter?.id == _selectedReciter.value.id &&
+      current.audioMode == _audioMode.value &&
+      !current.isOfflineSource
+    ) {
+      playbackController.jumpToAyah(ayahNumber)
+    } else {
+      playCurrentSelection(startAyahNumber = ayahNumber)
+    }
+  }
+
+  fun pausePlayback() = playbackController.pausePlayback()
+
+  fun resumePlayback() = playbackController.resumePlayback()
 
   fun playSpecific(
     reciter: Reciter,
     surah: SurahInfo,
     language: TranslationLanguage = _selectedLanguage.value,
+    startAyahNumber: Int = 1,
   ) {
     _selectedReciter.value = reciter
     if (_selectedSurah.value.number != surah.number) {
@@ -261,26 +364,32 @@ class QuranViewModel(
     _selectedLanguage.value = language
     _isQuranHubExpanded.value = false
 
+    val activeAudioMode = _audioMode.value
+
     viewModelScope.launch {
-      val localPath =
+      val localPathDeferred = async {
         quranRepository.getLocalAudioPathIfDownloaded(reciter.id, surah.number, language)
-      val urduUrls =
-        if (language == TranslationLanguage.URDU && _useUrduAudioTrack.value) {
-          val ayahs =
-            (_ayahsState.value as? UiState.Success)?.data
-              ?: quranRepository.fetchSurahAyahs(surah.number).getOrNull().orEmpty()
-          ayahs.mapNotNull { it.urduAudioUrl }
+      }
+      val ayahs =
+        (_ayahsState.value as? UiState.Success)?.data
+          ?: quranRepository.fetchSurahAyahs(surah.number).getOrNull().orEmpty()
+      val arabicAyahAudioMap =
+        if (ayahs.isNotEmpty() && activeAudioMode != AudioTranslationMode.URDU_ONLY) {
+          quranRepository.fetchReciterAyahAudioMap(surah.number, reciter, ayahs)
         } else {
-          emptyList()
+          emptyMap()
         }
+      val localPath = localPathDeferred.await()
 
       playbackController.playRecitation(
         reciter = reciter,
         surah = surah,
         translationLanguage = language,
+        audioMode = activeAudioMode,
+        ayahs = ayahs,
+        arabicAyahAudioMap = arabicAyahAudioMap,
         localAudioPath = localPath,
-        urduAudioUrls = urduUrls,
-        useUrduAudioTrack = _useUrduAudioTrack.value && urduUrls.isNotEmpty(),
+        startAyahNumber = startAyahNumber,
       )
       persistPreferences()
     }
@@ -300,11 +409,13 @@ class QuranViewModel(
     _selectedReciter.value = reciter
     _selectedSurah.value = surah
     _selectedLanguage.value = lang
+    _audioMode.value = AudioTranslationMode.ARABIC_ONLY
     loadSurahAyahs(surah.number)
     playbackController.playRecitation(
       reciter = reciter,
       surah = surah,
       translationLanguage = lang,
+      audioMode = AudioTranslationMode.ARABIC_ONLY,
       localAudioPath = entity.localAudioPath,
     )
   }

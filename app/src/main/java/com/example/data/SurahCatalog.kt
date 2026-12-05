@@ -10,48 +10,56 @@ object SurahCatalog {
       name = "مشاري راشد العفاسي",
       riwayat = "حفص عن عاصم — مرتل",
       serverUrl = "https://server8.mp3quran.net/afs/",
+      ayahEditionId = "ar.alafasy",
     ),
     Reciter(
       id = "basit",
       name = "عبدالباسط عبدالصمد",
       riwayat = "حفص عن عاصم — مرتل",
       serverUrl = "https://server7.mp3quran.net/basit/",
+      ayahEditionId = "ar.abdulbasitmurattal",
     ),
     Reciter(
       id = "sds",
       name = "عبدالرحمان السديس",
       riwayat = "حفص عن عاصم — مرتل",
       serverUrl = "https://server11.mp3quran.net/sds/",
+      ayahEditionId = "ar.abdurrahmaansudais",
     ),
     Reciter(
       id = "husr",
       name = "محمود خليل الحصري",
       riwayat = "حفص عن عاصم — مرتل",
       serverUrl = "https://server13.mp3quran.net/husr/",
+      ayahEditionId = "ar.husary",
     ),
     Reciter(
       id = "minsh",
       name = "محمد صديق المنشاوي",
       riwayat = "حفص عن عاصم — مرتل",
       serverUrl = "https://server10.mp3quran.net/minsh/",
+      ayahEditionId = "ar.minshawi",
     ),
     Reciter(
       id = "maher",
       name = "ماهر المعيقلي",
       riwayat = "حفص عن عاصم — مرتل",
       serverUrl = "https://server12.mp3quran.net/maher/",
+      ayahEditionId = "ar.mahermuaiqly",
     ),
     Reciter(
       id = "yasser",
       name = "ياسر الدوسري",
       riwayat = "حفص عن عاصم — مرتل",
       serverUrl = "https://server11.mp3quran.net/yasser/",
+      ayahEditionId = "ar.alafasy",
     ),
     Reciter(
       id = "shur",
       name = "سعود الشريم",
       riwayat = "حفص عن عاصم — مرتل",
       serverUrl = "https://server7.mp3quran.net/shur/",
+      ayahEditionId = "ar.saoodshuraym",
     ),
   )
 
@@ -174,4 +182,22 @@ object SurahCatalog {
 
   fun findSurah(number: Int): SurahInfo =
     allSurahs.firstOrNull { it.number == number } ?: allSurahs.first()
+
+  fun resolveAyahEdition(reciter: Reciter): String {
+    reciter.ayahEditionId?.let { return it }
+    val name = reciter.name
+    return when {
+      name.contains("العفاسي") -> "ar.alafasy"
+      name.contains("عبد الباسط") || name.contains("عبدالباسط") -> "ar.abdulbasitmurattal"
+      name.contains("السديس") -> "ar.abdurrahmaansudais"
+      name.contains("الحصري") -> "ar.husary"
+      name.contains("المنشاوي") -> "ar.minshawi"
+      name.contains("المعيقلي") -> "ar.mahermuaiqly"
+      name.contains("الشريم") -> "ar.saoodshuraym"
+      name.contains("الحذيفي") -> "ar.hudhaify"
+      name.contains("الشاطري") -> "ar.shaatree"
+      name.contains("بصفر") -> "ar.abdullahbasfar"
+      else -> "ar.alafasy"
+    }
+  }
 }

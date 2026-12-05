@@ -10,6 +10,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "downloaded_surahs")
@@ -35,6 +37,11 @@ data class CachedAyahEntity(
   val sindhiText: String?,
   val urduText: String?,
   val urduAudioUrl: String?,
+  val juz: Int = 0,
+  val page: Int = 0,
+  val ruku: Int = 0,
+  val manzil: Int = 0,
+  val hizbQuarter: Int = 0,
 )
 
 @Dao
@@ -60,7 +67,7 @@ interface QuranDao {
 
 @Database(
   entities = [DownloadedSurahEntity::class, CachedAyahEntity::class],
-  version = 1,
+  version = 2,
   exportSchema = false,
 )
 abstract class QuranDatabase : RoomDatabase() {
@@ -68,6 +75,17 @@ abstract class QuranDatabase : RoomDatabase() {
 
   companion object {
     @Volatile private var INSTANCE: QuranDatabase? = null
+
+    private val MIGRATION_1_2 =
+      object : Migration(1, 2) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL("ALTER TABLE cached_ayahs ADD COLUMN juz INTEGER NOT NULL DEFAULT 0")
+          db.execSQL("ALTER TABLE cached_ayahs ADD COLUMN page INTEGER NOT NULL DEFAULT 0")
+          db.execSQL("ALTER TABLE cached_ayahs ADD COLUMN ruku INTEGER NOT NULL DEFAULT 0")
+          db.execSQL("ALTER TABLE cached_ayahs ADD COLUMN manzil INTEGER NOT NULL DEFAULT 0")
+          db.execSQL("ALTER TABLE cached_ayahs ADD COLUMN hizbQuarter INTEGER NOT NULL DEFAULT 0")
+        }
+      }
 
     fun getInstance(context: Context): QuranDatabase {
       return INSTANCE
@@ -78,6 +96,7 @@ abstract class QuranDatabase : RoomDatabase() {
                 QuranDatabase::class.java,
                 "quran_offline_cache.db",
               )
+              .addMigrations(MIGRATION_1_2)
               .build()
               .also { INSTANCE = it }
         }

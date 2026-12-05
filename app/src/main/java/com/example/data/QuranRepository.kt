@@ -95,19 +95,8 @@ class QuranRepository(
     withContext(Dispatchers.IO) {
       try {
         val cached = dao.getCachedAyahs(surahNumber)
-        if (cached.isNotEmpty() && cached.any { !it.sindhiText.isNullOrBlank() }) {
-          return@withContext Result.success(
-            cached.map {
-              AyahItem(
-                numberInSurah = it.numberInSurah,
-                globalNumber = it.globalNumber,
-                arabicText = it.arabicText,
-                sindhiText = it.sindhiText,
-                urduText = it.urduText,
-                urduAudioUrl = it.urduAudioUrl,
-              )
-            }
-          )
+        if (cached.isNotEmpty() && cached.any { !it.sindhiText.isNullOrBlank() } && cached.first().juz > 0) {
+          return@withContext Result.success(cached.map { it.toModel() })
         }
 
         val items = coroutineScope {
@@ -144,6 +133,11 @@ class QuranRepository(
               sindhiText = sindhiMap[ayah.numberInSurah],
               urduText = urduTextMap[ayah.numberInSurah],
               urduAudioUrl = urduAudioMap[ayah.numberInSurah],
+              juz = ayah.juz,
+              page = ayah.page,
+              ruku = ayah.ruku,
+              manzil = ayah.manzil,
+              hizbQuarter = ayah.hizbQuarter,
             )
           }
         }
@@ -160,6 +154,11 @@ class QuranRepository(
                 sindhiText = item.sindhiText,
                 urduText = item.urduText,
                 urduAudioUrl = item.urduAudioUrl,
+                juz = item.juz,
+                page = item.page,
+                ruku = item.ruku,
+                manzil = item.manzil,
+                hizbQuarter = item.hizbQuarter,
               )
             }
           )
@@ -170,23 +169,62 @@ class QuranRepository(
       } catch (e: Exception) {
         val cachedFallback = dao.getCachedAyahs(surahNumber)
         if (cachedFallback.isNotEmpty()) {
-          Result.success(
-            cachedFallback.map {
-              AyahItem(
-                numberInSurah = it.numberInSurah,
-                globalNumber = it.globalNumber,
-                arabicText = it.arabicText,
-                sindhiText = it.sindhiText,
-                urduText = it.urduText,
-                urduAudioUrl = it.urduAudioUrl,
-              )
-            }
-          )
+          Result.success(cachedFallback.map { it.toModel() })
         } else {
           Result.failure(e)
         }
       }
     }
+
+  suspend fun fetchReciterAyahAudioMap(
+    surahNumber: Int,
+    reciter: Reciter,
+    ayahs: List<AyahItem>,
+  ): Map<Int, String> =
+    withContext(Dispatchers.IO) {
+      val edition = SurahCatalog.resolveAyahEdition(reciter)
+      val remoteMap =
+        try {
+          QuranNetworkClients.alQuranCloudApi
+            .getSurahByEdition(surahNumber, edition)
+            .data
+            ?.ayahs
+            ?.mapNotNull { dto ->
+              val url = dto.audio?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+              dto.numberInSurah to url
+            }
+            ?.toMap()
+            ?: emptyMap()
+        } catch (e: CancellationException) {
+          throw e
+        } catch (_: Exception) {
+          emptyMap()
+        }
+
+      if (remoteMap.isNotEmpty()) {
+        remoteMap
+      } else {
+        ayahs.associate { ayah ->
+          ayah.numberInSurah to
+            "https://cdn.islamic.network/quran/audio/128/ar.alafasy/${ayah.globalNumber}.mp3"
+        }
+      }
+    }
+
+  private fun CachedAyahEntity.toModel(): AyahItem =
+    AyahItem(
+      numberInSurah = numberInSurah,
+      globalNumber = globalNumber,
+      arabicText = arabicText,
+      sindhiText = sindhiText,
+      urduText = urduText,
+      urduAudioUrl = urduAudioUrl,
+      juz = juz,
+      page = page,
+      ruku = ruku,
+      manzil = manzil,
+      hizbQuarter = hizbQuarter,
+    )
 
   private suspend fun fetchSindhiVerses(surahNumber: Int): Map<Int, String> {
     try {

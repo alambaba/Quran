@@ -3,6 +3,8 @@ package com.example.player
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -10,6 +12,9 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.example.model.AudioTranslationMode
+import com.example.model.AyahItem
+import com.example.model.PlaybackPhase
 import com.example.model.PlaybackUiState
 import com.example.model.Reciter
 import com.example.model.SurahInfo
@@ -28,6 +33,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.Locale
 
 class QuranPlaybackController(context: Context) {
   private val appContext = context.applicationContext
@@ -43,14 +49,95 @@ class QuranPlaybackController(context: Context) {
 
   private val speedSteps = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
 
+  // Interleaved Arabic -> Sindhi TTS state
+  private var textToSpeech: TextToSpeech? = null
+  private var isTtsReady: Boolean = false
+  private var isSindhiInterleavedActive: Boolean = false
+  private var isInTtsPhase: Boolean = false
+  private var isPausedDuringTts: Boolean = false
+  private var activeUtteranceId: String = ""
+  private var utteranceCounter: Long = 0L
+  private var sindhiQueue: List<AyahItem> = emptyList()
+  private var sindhiArabicAudioUrls: Map<Int, String> = emptyMap()
+  private var sindhiQueueIndex: Int = 0
+  private var activeReciter: Reciter? = null
+  private var activeSurah: SurahInfo? = null
+  private var activeOfflineSurahAyahCount: Int = 0
+
+  private fun ensureTtsInitialized() {
+    if (textToSpeech != null) return
+    textToSpeech =
+      TextToSpeech(appContext) { status ->
+        if (status == TextToSpeech.SUCCESS) {
+          val tts = textToSpeech ?: return@TextToSpeech
+          val preferredLocales =
+            listOf(
+              Locale("sd", "PK"),
+              Locale("sd"),
+              Locale("ur", "PK"),
+              Locale("ur"),
+            )
+          for (loc in preferredLocales) {
+            val res = tts.isLanguageAvailable(loc)
+            if (res >= TextToSpeech.LANG_AVAILABLE) {
+              tts.language = loc
+              break
+            }
+          }
+          tts.setOnUtteranceProgressListener(
+            object : UtteranceProgressListener() {
+              override fun onStart(utteranceId: String?) {}
+
+              override fun onDone(utteranceId: String?) {
+                scope.launch {
+                  if (utteranceId != null && utteranceId == activeUtteranceId) {
+                    advanceAfterSindhiTts()
+                  }
+                }
+              }
+
+              @Deprecated("Deprecated in Java")
+              override fun onError(utteranceId: String?) {
+                scope.launch {
+                  if (utteranceId != null && utteranceId == activeUtteranceId) {
+                    advanceAfterSindhiTts()
+                  }
+                }
+              }
+
+              override fun onError(utteranceId: String?, errorCode: Int) {
+                scope.launch {
+                  if (utteranceId != null && utteranceId == activeUtteranceId) {
+                    advanceAfterSindhiTts()
+                  }
+                }
+              }
+            }
+          )
+          isTtsReady = true
+        } else {
+          isTtsReady = false
+        }
+      }
+  }
+
   private val playerListener =
     object : Player.Listener {
       override fun onIsPlayingChanged(isPlaying: Boolean) {
+        if (isSindhiInterleavedActive && (isInTtsPhase || isPausedDuringTts)) return
         _state.update { it.copy(isPlaying = isPlaying) }
         if (isPlaying) startPositionPolling() else stopPositionPolling()
       }
 
+      override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        syncAyahFromMediaItem(mediaItem)
+      }
+
       override fun onPlaybackStateChanged(playbackState: Int) {
+        if (isSindhiInterleavedActive && playbackState == Player.STATE_ENDED && !isInTtsPhase) {
+          onArabicAyahFinishedInSindhiMode()
+          return
+        }
         val buffering = playbackState == Player.STATE_BUFFERING
         val ended = playbackState == Player.STATE_ENDED
         _state.update {
@@ -63,6 +150,10 @@ class QuranPlaybackController(context: Context) {
       }
 
       override fun onPlayerError(error: PlaybackException) {
+        if (isSindhiInterleavedActive && !isInTtsPhase) {
+          onArabicAyahFinishedInSindhiMode()
+          return
+        }
         _state.update {
           it.copy(
             isPlaying = false,
@@ -72,6 +163,23 @@ class QuranPlaybackController(context: Context) {
         }
       }
     }
+
+  private fun syncAyahFromMediaItem(mediaItem: MediaItem?) {
+    val mediaId = mediaItem?.mediaId ?: return
+    if (mediaId.startsWith("ayah:")) {
+      val parts = mediaId.split(":")
+      val ayahNum = parts.getOrNull(1)?.toIntOrNull()
+      val phase =
+        if (parts.getOrNull(2) == PlaybackPhase.TRANSLATION.name) {
+          PlaybackPhase.TRANSLATION
+        } else {
+          PlaybackPhase.ARABIC
+        }
+      if (ayahNum != null) {
+        _state.update { it.copy(currentAyahNumber = ayahNum, currentPhase = phase) }
+      }
+    }
+  }
 
   fun connect() {
     if (controllerFuture != null) return
@@ -106,12 +214,25 @@ class QuranPlaybackController(context: Context) {
     reciter: Reciter,
     surah: SurahInfo,
     translationLanguage: TranslationLanguage,
+    audioMode: AudioTranslationMode = AudioTranslationMode.ARABIC_ONLY,
+    ayahs: List<AyahItem> = emptyList(),
+    arabicAyahAudioMap: Map<Int, String> = emptyMap(),
     localAudioPath: String? = null,
-    urduAudioUrls: List<String> = emptyList(),
-    useUrduAudioTrack: Boolean = false,
+    startAyahNumber: Int = 1,
   ) {
+    stopTtsOnly()
+    activeReciter = reciter
+    activeSurah = surah
+    activeOfflineSurahAyahCount = surah.ayahCount
+
     val speed = _state.value.playbackSpeed
-    val isOffline = localAudioPath != null && File(localAudioPath).exists()
+    val hasLocalFile = localAudioPath != null && File(localAudioPath).exists()
+    val useSyncedAyahs =
+      ayahs.isNotEmpty() &&
+        (audioMode != AudioTranslationMode.ARABIC_ONLY || !hasLocalFile)
+
+    isSindhiInterleavedActive = useSyncedAyahs && audioMode == AudioTranslationMode.ARABIC_THEN_SINDHI
+    val isOffline = hasLocalFile && !useSyncedAyahs
 
     _state.update {
       it.copy(
@@ -121,37 +242,49 @@ class QuranPlaybackController(context: Context) {
         reciter = reciter,
         surah = surah,
         translationLanguage = translationLanguage,
-        useUrduAudioTrack = useUrduAudioTrack && urduAudioUrls.isNotEmpty() && !isOffline,
+        audioMode = audioMode,
+        useUrduAudioTrack =
+          audioMode == AudioTranslationMode.ARABIC_THEN_URDU ||
+            audioMode == AudioTranslationMode.URDU_ONLY,
+        currentAyahNumber =
+          if (useSyncedAyahs) startAyahNumber.coerceIn(1, surah.ayahCount) else 1,
+        currentPhase =
+          if (audioMode == AudioTranslationMode.URDU_ONLY) {
+            PlaybackPhase.TRANSLATION
+          } else {
+            PlaybackPhase.ARABIC
+          },
         isOfflineSource = isOffline,
         errorMessage = null,
         positionMs = 0L,
       )
     }
 
-    withController { player ->
-      val metadata =
-        MediaMetadata.Builder()
-          .setTitle(surah.nameArabic)
-          .setArtist(
-            if (useUrduAudioTrack && urduAudioUrls.isNotEmpty() && !isOffline) {
-              "اردو آڊيو ترجمو — شمشاد علي خان"
-            } else {
-              reciter.name
-            }
-          )
-          .build()
+    if (isSindhiInterleavedActive) {
+      ensureTtsInitialized()
+      sindhiQueue = ayahs
+      sindhiArabicAudioUrls = arabicAyahAudioMap
+      val startIdx =
+        ayahs.indexOfFirst { it.numberInSurah >= startAyahNumber }.let { if (it < 0) 0 else it }
+      sindhiQueueIndex = startIdx
+      playSindhiQueueIndex(startIdx)
+      return
+    }
 
-      if (useUrduAudioTrack && urduAudioUrls.isNotEmpty() && !isOffline) {
-        val items =
-          urduAudioUrls.mapIndexed { index, url ->
-            MediaItem.Builder()
-              .setUri(url)
-              .setMediaId("${surah.number}_ur_${index + 1}")
-              .setMediaMetadata(metadata)
-              .build()
-          }
-        player.setMediaItems(items)
+    withController { player ->
+      if (useSyncedAyahs) {
+        val items = buildSyncedPlaylist(reciter, surah, audioMode, ayahs, arabicAyahAudioMap)
+        val targetPrefix = "ayah:${startAyahNumber.coerceIn(1, surah.ayahCount)}:"
+        val startIndex =
+          items.indexOfFirst { it.mediaId.startsWith(targetPrefix) }.let { if (it < 0) 0 else it }
+        player.setMediaItems(items, startIndex, 0L)
+        syncAyahFromMediaItem(items.getOrNull(startIndex))
       } else {
+        val metadata =
+          MediaMetadata.Builder()
+            .setTitle(surah.nameArabic)
+            .setArtist(reciter.name)
+            .build()
         val uri =
           if (isOffline) {
             Uri.fromFile(File(localAudioPath!!))
@@ -173,21 +306,223 @@ class QuranPlaybackController(context: Context) {
     }
   }
 
-  fun togglePlayPause() {
+  private fun buildSyncedPlaylist(
+    reciter: Reciter,
+    surah: SurahInfo,
+    audioMode: AudioTranslationMode,
+    ayahs: List<AyahItem>,
+    arabicAyahAudioMap: Map<Int, String>,
+  ): List<MediaItem> {
+    val items = mutableListOf<MediaItem>()
+    ayahs.forEach { ayah ->
+      val arabicUrl =
+        arabicAyahAudioMap[ayah.numberInSurah]
+          ?: "https://cdn.islamic.network/quran/audio/128/ar.alafasy/${ayah.globalNumber}.mp3"
+      val urduUrl =
+        ayah.urduAudioUrl
+          ?: "https://cdn.islamic.network/quran/audio/64/ur.khan/${ayah.globalNumber}.mp3"
+
+      if (audioMode != AudioTranslationMode.URDU_ONLY) {
+        val arMeta =
+          MediaMetadata.Builder()
+            .setTitle("${surah.nameArabic} — آيت ${ayah.numberInSurah}")
+            .setArtist(reciter.name)
+            .build()
+        items +=
+          MediaItem.Builder()
+            .setUri(arabicUrl)
+            .setMediaId("ayah:${ayah.numberInSurah}:${PlaybackPhase.ARABIC.name}")
+            .setMediaMetadata(arMeta)
+            .build()
+      }
+
+      if (audioMode == AudioTranslationMode.ARABIC_THEN_URDU ||
+        audioMode == AudioTranslationMode.URDU_ONLY
+      ) {
+        val urMeta =
+          MediaMetadata.Builder()
+            .setTitle("${surah.nameArabic} — آيت ${ayah.numberInSurah} (اردو ترجمو)")
+            .setArtist("اردو آڊيو — شمشاد علي خان")
+            .build()
+        items +=
+          MediaItem.Builder()
+            .setUri(urduUrl)
+            .setMediaId("ayah:${ayah.numberInSurah}:${PlaybackPhase.TRANSLATION.name}")
+            .setMediaMetadata(urMeta)
+            .build()
+      }
+    }
+    return items
+  }
+
+  private fun playSindhiQueueIndex(index: Int) {
+    val ayah = sindhiQueue.getOrNull(index)
+    val surah = activeSurah
+    val reciter = activeReciter
+    if (ayah == null || surah == null || reciter == null) {
+      isSindhiInterleavedActive = false
+      isInTtsPhase = false
+      isPausedDuringTts = false
+      _state.update { it.copy(isPlaying = false, isBuffering = false) }
+      return
+    }
+
+    stopTtsOnly()
+    sindhiQueueIndex = index
+    isInTtsPhase = false
+    isPausedDuringTts = false
+
+    val arabicUrl =
+      sindhiArabicAudioUrls[ayah.numberInSurah]
+        ?: "https://cdn.islamic.network/quran/audio/128/ar.alafasy/${ayah.globalNumber}.mp3"
+
+    _state.update {
+      it.copy(
+        currentAyahNumber = ayah.numberInSurah,
+        currentPhase = PlaybackPhase.ARABIC,
+        isBuffering = true,
+        isPlaying = true,
+        positionMs = 0L,
+      )
+    }
+
     withController { player ->
-      if (player.isPlaying) {
-        player.pause()
-      } else {
-        if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
-          player.seekTo(0L)
-          player.prepare()
+      val meta =
+        MediaMetadata.Builder()
+          .setTitle("${surah.nameArabic} — آيت ${ayah.numberInSurah}")
+          .setArtist("${reciter.name} + سنڌي آڊيو")
+          .build()
+      val item =
+        MediaItem.Builder()
+          .setUri(arabicUrl)
+          .setMediaId("ayah:${ayah.numberInSurah}:${PlaybackPhase.ARABIC.name}")
+          .setMediaMetadata(meta)
+          .build()
+      player.setMediaItem(item)
+      player.setPlaybackSpeed(_state.value.playbackSpeed)
+      player.prepare()
+      player.play()
+    }
+  }
+
+  private fun onArabicAyahFinishedInSindhiMode() {
+    val ayah = sindhiQueue.getOrNull(sindhiQueueIndex)
+    if (ayah == null) {
+      advanceAfterSindhiTts()
+      return
+    }
+    val sindhiText = ayah.sindhiText?.trim().orEmpty()
+    val tts = textToSpeech
+    if (sindhiText.isBlank() || tts == null || !isTtsReady) {
+      advanceAfterSindhiTts()
+      return
+    }
+
+    isInTtsPhase = true
+    isPausedDuringTts = false
+    stopPositionPolling()
+    _state.update {
+      it.copy(
+        currentAyahNumber = ayah.numberInSurah,
+        currentPhase = PlaybackPhase.TRANSLATION,
+        isBuffering = false,
+        isPlaying = true,
+      )
+    }
+
+    utteranceCounter += 1L
+    val uttId = "sd_utt_${ayah.numberInSurah}_$utteranceCounter"
+    activeUtteranceId = uttId
+    tts.setSpeechRate(_state.value.playbackSpeed)
+    val result = tts.speak(sindhiText, TextToSpeech.QUEUE_FLUSH, null, uttId)
+    if (result != TextToSpeech.SUCCESS) {
+      advanceAfterSindhiTts()
+    }
+  }
+
+  private fun advanceAfterSindhiTts() {
+    if (!isSindhiInterleavedActive || isPausedDuringTts) return
+    val nextIdx = sindhiQueueIndex + 1
+    if (nextIdx < sindhiQueue.size) {
+      playSindhiQueueIndex(nextIdx)
+    } else {
+      isInTtsPhase = false
+      isPausedDuringTts = false
+      _state.update { it.copy(isPlaying = false, isBuffering = false) }
+    }
+  }
+
+  fun jumpToAyah(ayahNumber: Int) {
+    if (isSindhiInterleavedActive && sindhiQueue.isNotEmpty()) {
+      val idx =
+        sindhiQueue.indexOfFirst { it.numberInSurah >= ayahNumber }.let { if (it < 0) 0 else it }
+      playSindhiQueueIndex(idx)
+      return
+    }
+
+    withController { player ->
+      val count = player.mediaItemCount
+      if (count > 0) {
+        val targetPrefix = "ayah:$ayahNumber:"
+        var matchIdx = -1
+        for (i in 0 until count) {
+          if (player.getMediaItemAt(i).mediaId.startsWith(targetPrefix)) {
+            matchIdx = i
+            break
+          }
         }
-        player.play()
+        if (matchIdx >= 0) {
+          player.seekTo(matchIdx, 0L)
+          syncAyahFromMediaItem(player.getMediaItemAt(matchIdx))
+          player.play()
+        }
       }
     }
   }
 
+  fun pausePlayback() {
+    if (isSindhiInterleavedActive && isInTtsPhase) {
+      isPausedDuringTts = true
+      stopTtsOnly()
+      _state.update { it.copy(isPlaying = false, isBuffering = false) }
+      return
+    }
+    mediaController?.pause()
+    _state.update { it.copy(isPlaying = false) }
+  }
+
+  fun resumePlayback() {
+    if (isSindhiInterleavedActive && isPausedDuringTts) {
+      isPausedDuringTts = false
+      onArabicAyahFinishedInSindhiMode()
+      return
+    }
+    withController { player ->
+      if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
+        if (isSindhiInterleavedActive) {
+          playSindhiQueueIndex(sindhiQueueIndex)
+          return@withController
+        }
+        player.seekTo(0L)
+        player.prepare()
+      }
+      player.play()
+    }
+  }
+
+  fun togglePlayPause() {
+    if (_state.value.isPlaying) {
+      pausePlayback()
+    } else {
+      resumePlayback()
+    }
+  }
+
   fun stopPlayback() {
+    isSindhiInterleavedActive = false
+    isInTtsPhase = false
+    isPausedDuringTts = false
+    stopTtsOnly()
     withController { player ->
       player.stop()
       player.seekTo(0L)
@@ -219,6 +554,7 @@ class QuranPlaybackController(context: Context) {
   private fun applySpeed(speed: Float) {
     _state.update { it.copy(playbackSpeed = speed) }
     mediaController?.setPlaybackSpeed(speed)
+    textToSpeech?.setSpeechRate(speed)
   }
 
   fun seekTo(positionMs: Long) {
@@ -234,7 +570,19 @@ class QuranPlaybackController(context: Context) {
 
   fun closePlayer() {
     stopPlayback()
-    _state.update { it.copy(isVisible = false, isExpanded = false, errorMessage = null) }
+    _state.update {
+      it.copy(
+        isVisible = false,
+        isExpanded = false,
+        currentAyahNumber = null,
+        errorMessage = null,
+      )
+    }
+  }
+
+  private fun stopTtsOnly() {
+    activeUtteranceId = ""
+    runCatching { textToSpeech?.stop() }
   }
 
   private fun startPositionPolling() {
@@ -244,11 +592,28 @@ class QuranPlaybackController(context: Context) {
         while (isActive) {
           val player = mediaController
           if (player != null) {
-            _state.update {
-              it.copy(
-                positionMs = player.currentPosition.coerceAtLeast(0L),
-                durationMs = player.duration.coerceAtLeast(0L),
-              )
+            val pos = player.currentPosition.coerceAtLeast(0L)
+            val dur = player.duration.coerceAtLeast(0L)
+            val currentItem = player.currentMediaItem
+            if (currentItem != null && currentItem.mediaId.startsWith("ayah:")) {
+              syncAyahFromMediaItem(currentItem)
+              _state.update { it.copy(positionMs = pos, durationMs = dur) }
+            } else {
+              // Full-Surah offline MP3 proportional Ayah tracking for auto-scroll
+              val total = activeOfflineSurahAyahCount.coerceAtLeast(1)
+              val estAyah =
+                if (dur > 0L) {
+                  (((pos.toDouble() / dur.toDouble()) * total).toInt() + 1).coerceIn(1, total)
+                } else {
+                  null
+                }
+              _state.update {
+                it.copy(
+                  positionMs = pos,
+                  durationMs = dur,
+                  currentAyahNumber = estAyah ?: it.currentAyahNumber,
+                )
+              }
             }
           }
           delay(350L)
@@ -263,6 +628,9 @@ class QuranPlaybackController(context: Context) {
 
   fun release() {
     stopPositionPolling()
+    stopTtsOnly()
+    runCatching { textToSpeech?.shutdown() }
+    textToSpeech = null
     mediaController?.removeListener(playerListener)
     controllerFuture?.let { MediaController.releaseFuture(it) }
     controllerFuture = null

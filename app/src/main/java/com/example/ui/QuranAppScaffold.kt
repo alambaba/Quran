@@ -71,7 +71,9 @@ fun QuranAppNavigation(
   val selectedReciter by viewModel.selectedReciter.collectAsStateWithLifecycle()
   val selectedSurah by viewModel.selectedSurah.collectAsStateWithLifecycle()
   val selectedLanguage by viewModel.selectedLanguage.collectAsStateWithLifecycle()
-  val useUrduAudioTrack by viewModel.useUrduAudioTrack.collectAsStateWithLifecycle()
+  val audioMode by viewModel.audioMode.collectAsStateWithLifecycle()
+  val readerDisplayMode by viewModel.readerDisplayMode.collectAsStateWithLifecycle()
+  val autoScrollEnabled by viewModel.autoScrollEnabled.collectAsStateWithLifecycle()
   val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
   val activeTab by viewModel.activeTab.collectAsStateWithLifecycle()
   val isQuranHubExpanded by viewModel.isQuranHubExpanded.collectAsStateWithLifecycle()
@@ -249,14 +251,14 @@ fun QuranAppNavigation(
                       selectedReciter = selectedReciter,
                       selectedSurah = selectedSurah,
                       selectedLanguage = selectedLanguage,
-                      useUrduAudioTrack = useUrduAudioTrack,
+                      audioMode = audioMode,
                       favorites = favoritesList,
                       downloads = downloads,
                       downloadStates = downloadStates,
                       onSelectReciter = viewModel::selectReciter,
                       onSelectSurah = viewModel::selectSurah,
                       onSelectLanguage = viewModel::selectLanguage,
-                      onToggleUrduAudioTrack = viewModel::setUseUrduAudioTrack,
+                      onSelectAudioMode = viewModel::selectAudioMode,
                       onPlaySelection = { reciter, surah, lang ->
                         viewModel.playSpecific(reciter, surah, lang)
                       },
@@ -331,10 +333,10 @@ fun QuranAppNavigation(
       if (isTranslationSheetOpen) {
         TranslationPickerSheet(
           selectedLanguage = selectedLanguage,
-          useUrduAudioTrack = useUrduAudioTrack,
+          audioMode = audioMode,
           onSelectLanguage = viewModel::selectLanguage,
-          onToggleUrduAudioTrack = viewModel::setUseUrduAudioTrack,
-          onPlayNow = viewModel::playCurrentSelection,
+          onSelectAudioMode = viewModel::selectAudioMode,
+          onPlayNow = { viewModel.playCurrentSelection() },
           onOpenFullScreen = {
             navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
           },
@@ -348,14 +350,23 @@ fun QuranAppNavigation(
         surah = selectedSurah,
         ayahsState = ayahsState,
         selectedLanguage = selectedLanguage,
+        audioMode = audioMode,
+        displayMode = readerDisplayMode,
+        autoScrollEnabled = autoScrollEnabled,
         fontSizeSp = readerFontSizeSp,
         playback = playbackState,
         onBack = { navController.popBackStack() },
         onSelectLanguage = viewModel::selectLanguage,
+        onSelectAudioMode = viewModel::selectAudioMode,
+        onSelectDisplayMode = viewModel::selectReaderDisplayMode,
+        onToggleAutoScroll = viewModel::setAutoScrollEnabled,
         onIncreaseFont = viewModel::increaseFontSize,
         onDecreaseFont = viewModel::decreaseFontSize,
         onSetFontSize = viewModel::setFontSize,
-        onPlayCurrent = viewModel::playCurrentSelection,
+        onPlayCurrent = { viewModel.playCurrentSelection() },
+        onPlayFromAyah = viewModel::playFromAyah,
+        onPausePlayback = viewModel::pausePlayback,
+        onResumePlayback = viewModel::resumePlayback,
         onTogglePlayPause = viewModel::togglePlayPause,
         onStopPlayback = viewModel::stopPlayback,
         onSpeedSlow = viewModel::stepSpeedSlower,

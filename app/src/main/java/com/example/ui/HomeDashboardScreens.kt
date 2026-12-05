@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.SurahCatalog
 import com.example.data.local.DownloadedSurahEntity
+import com.example.model.AudioTranslationMode
 import com.example.model.DownloadState
 import com.example.model.FavoriteRecitation
 import com.example.model.Reciter
@@ -92,14 +93,14 @@ fun DiscoverTabContent(
   selectedReciter: Reciter,
   selectedSurah: SurahInfo,
   selectedLanguage: TranslationLanguage,
-  useUrduAudioTrack: Boolean,
+  audioMode: AudioTranslationMode,
   favorites: List<FavoriteRecitation>,
   downloads: List<DownloadedSurahEntity>,
   downloadStates: Map<String, DownloadState>,
   onSelectReciter: (Reciter) -> Unit,
   onSelectSurah: (SurahInfo) -> Unit,
   onSelectLanguage: (TranslationLanguage) -> Unit,
-  onToggleUrduAudioTrack: (Boolean) -> Unit,
+  onSelectAudioMode: (AudioTranslationMode) -> Unit,
   onPlaySelection: (Reciter, SurahInfo, TranslationLanguage) -> Unit,
   onOpenFullScreenReader: (SurahInfo) -> Unit,
   onToggleFavorite: (Reciter, SurahInfo, TranslationLanguage) -> Unit,
@@ -300,28 +301,32 @@ fun DiscoverTabContent(
             }
           }
 
-          if (selectedLanguage == TranslationLanguage.URDU) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-              Column(modifier = Modifier.weight(1f)) {
-                Text(
-                  text = "اردو آڊيو ترجمو پڻ هلايو",
-                  style = MaterialTheme.typography.bodyMedium,
-                  fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                  text = "آڊيو ۾ شمشاد علي خان جو اردو ترجمو هلائڻ لاءِ آن ڪريو",
-                  style = MaterialTheme.typography.labelMedium,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-              }
-              Switch(
-                checked = useUrduAudioTrack,
-                onCheckedChange = onToggleUrduAudioTrack,
-                modifier = Modifier.testTag("urdu_audio_switch"),
+          Text(
+            text = "آڊيو ترجمو (عربي تلاوت کان پوءِ سنڌي يا اردو آڊيو)",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.secondary,
+          )
+
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            AudioTranslationMode.entries.forEach { mode ->
+              FilterChip(
+                selected = mode == audioMode,
+                onClick = { onSelectAudioMode(mode) },
+                label = {
+                  Text(
+                    text = mode.shortLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                  )
+                },
+                colors =
+                  FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.secondary,
+                    selectedLabelColor = MaterialTheme.colorScheme.onSecondary,
+                  ),
+                modifier = Modifier.testTag("audio_mode_chip_${mode.code}"),
               )
             }
           }
@@ -841,9 +846,9 @@ fun DownloadsTabContent(
 @Composable
 fun TranslationPickerSheet(
   selectedLanguage: TranslationLanguage,
-  useUrduAudioTrack: Boolean,
+  audioMode: AudioTranslationMode,
   onSelectLanguage: (TranslationLanguage) -> Unit,
-  onToggleUrduAudioTrack: (Boolean) -> Unit,
+  onSelectAudioMode: (AudioTranslationMode) -> Unit,
   onPlayNow: () -> Unit,
   onOpenFullScreen: () -> Unit,
   onDismiss: () -> Unit,
@@ -857,12 +862,12 @@ fun TranslationPickerSheet(
       verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
       Text(
-        text = "ترجمي سان تلاوت (ٻولي چونڊيو)",
+        text = "ترجمي سان تلاوت (سنڌي / اردو آڊيو)",
         style = MaterialTheme.typography.titleLarge,
         color = MaterialTheme.colorScheme.primary,
       )
       Text(
-        text = "سنڌي يا اردو ترجمي سان گڏ تلاوت ٻڌو ۽ پڙهو، يا صرف عربي تلاوت چونڊيو.",
+        text = "عربي تلاوت کان پوءِ سنڌي يا اردو آڊيو ترجمو هلايو، يا لکت جي ٻولي چونڊيو.",
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -885,17 +890,27 @@ fun TranslationPickerSheet(
         }
       }
 
-      if (selectedLanguage == TranslationLanguage.URDU) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-          Text(
-            text = "اردو آڊيو ترجمو (شمشاد علي خان)",
-            style = MaterialTheme.typography.bodyLarge,
+      Text(
+        text = "آڊيو جو طريقو",
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.secondary,
+      )
+
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        AudioTranslationMode.entries.forEach { mode ->
+          FilterChip(
+            selected = mode == audioMode,
+            onClick = { onSelectAudioMode(mode) },
+            label = { Text(mode.sindhiLabel) },
+            colors =
+              FilterChipDefaults.filterChipColors(
+                selectedContainerColor = MaterialTheme.colorScheme.secondary,
+                selectedLabelColor = MaterialTheme.colorScheme.onSecondary,
+              ),
           )
-          Switch(checked = useUrduAudioTrack, onCheckedChange = onToggleUrduAudioTrack)
         }
       }
 
