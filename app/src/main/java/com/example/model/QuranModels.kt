@@ -7,48 +7,22 @@ import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 
 enum class TranslationLanguage(val sindhiLabel: String, val code: String) {
-  NONE("بنا ترجمي (صرف تلاوت)", "NONE"),
-  SINDHI("سنڌي ترجمو", "SINDHI"),
-  URDU("اردو ترجمو", "URDU");enum class TranslationLanguage(val sindhiLabel: String, val code: String) {
-  NONE("بنا ترجمي (صرف تلاوت)", "NONE"),
-  SINDHI("سنڌي ترجمو", "SINDHI"),
-  URDU("اردو ترجمو", "URDU"),
-  ENGLISH("English Translation", "ENGLISH");
+    NONE("بنا ترجمي (صرف تلاوت)", "NONE"),
+    SINDHI("سنڌي ترجمو", "SINDHI"),
+    URDU("اردو ترجمو", "URDU"),
+    ENGLISH("English Translation", "ENGLISH");
 
+    companion object {
+        fun fromCode(raw: String?): TranslationLanguage =
+            entries.firstOrNull { it.code == raw || it.name == raw } ?: SINDHI
+    }
+}
   companion object {
     fun fromCode(raw: String?): TranslationLanguage =
       entries.firstOrNull { it.code == raw || it.name == raw } ?: SINDHI
   }
 }
 
-  companion object {
-    fun fromCode(raw: String?): TranslationLanguage =
-      entries.firstOrNull { it.code == raw || it.name == raw } ?: SINDHI
-  }
-}
-
-enum class AudioTranslationMode(val sindhiLabel: String, val shortLabel: String, val code: String) {
-    ARABIC_THEN_ENGLISH(
-    "عربي تلاوت کان پوءِ انگريزي آڊيو",
-    "عربي + English آڊيو",
-    "ARABIC_THEN_ENGLISH"
-  ),
-  ENGLISH_ONLY(
-    "صرف انگريزي آڊيو ترجمو",
-    "صرف English آڊيو",
-    "ENGLISH_ONLY"
-  );
-  ARABIC_ONLY("صرف عربي تلاوت", "صرف عربي آڊيو", "ARABIC_ONLY"),
-  ARABIC_THEN_SINDHI("عربي تلاوت کان پوءِ سنڌي آڊيو", "عربي + سنڌي آڊيو", "ARABIC_THEN_SINDHI"),
-  ARABIC_THEN_URDU("عربي تلاوت کان پوءِ اردو آڊيو", "عربي + اردو آڊيو", "ARABIC_THEN_URDU"),
-  SINDHI_ONLY("صرف سنڌي آڊيو ترجمو", "صرف سنڌي آڊيو", "SINDHI_ONLY"),
-  URDU_ONLY("صرف اردو آڊيو ترجمو", "صرف اردو آڊيو", "URDU_ONLY");
-
-  companion object {
-    fun fromCode(raw: String?): AudioTranslationMode =
-      entries.firstOrNull { it.code == raw || it.name == raw } ?: ARABIC_ONLY
-  }
-}
 
 enum class ReaderDisplayMode(val sindhiLabel: String, val code: String) {
   BOTH("ٻئي", "BOTH"),
@@ -60,7 +34,47 @@ enum class ReaderDisplayMode(val sindhiLabel: String, val code: String) {
       entries.firstOrNull { it.code == raw || it.name == raw } ?: BOTH
   }
 }
+enum class AudioTranslationMode(
+    val sindhiLabel: String,
+    val shortLabel: String,
+    val code: String
+) {
+    ARABIC_ONLY("صرف عربي تلاوت", "صرف عربي آڊيو", "ARABIC_ONLY"),
 
+    ARABIC_THEN_SINDHI(
+        "عربي تلاوت کان پوءِ سنڌي آڊيو",
+        "عربي + سنڌي آڊيو",
+        "ARABIC_THEN_SINDHI"
+    ),
+
+    ARABIC_THEN_URDU(
+        "عربي تلاوت کان پوءِ اردو آڊيو",
+        "عربي + اردو آڊيو",
+        "ARABIC_THEN_URDU"
+    ),
+
+    SINDHI_ONLY("صرف سنڌي آڊيو ترجمو", "صرف سنڌي آڊيو", "SINDHI_ONLY"),
+
+    URDU_ONLY("صرف اردو آڊيو ترجمو", "صرف اردو آڊيو", "URDU_ONLY"),
+
+    ARABIC_THEN_ENGLISH(
+        "عربي تلاوت کان پوءِ انگريزي آڊيو",
+        "عربي + English آڊيو",
+        "ARABIC_THEN_ENGLISH"
+    ),
+
+    ENGLISH_ONLY(
+        "صرف انگريزي آڊيو ترجمو",
+        "صرف English آڊيو",
+        "ENGLISH_ONLY"
+    );
+
+    companion object {
+        fun fromCode(raw: String?): AudioTranslationMode =
+            entries.firstOrNull { it.code == raw || it.name == raw }
+                ?: ARABIC_ONLY
+    }
+}
 enum class PlaybackPhase(val sindhiLabel: String) {
   ARABIC("عربي تلاوت"),
   TRANSLATION("ترجمو"),
@@ -129,21 +143,7 @@ data class AyahWordItem(
   
 )
 
-data class AyahItem(
-  val numberInSurah: Int,
-  val globalNumber: Int,
-  val arabicText: String,
-  val sindhiText: String?,
-  val urduText: String?,
-  val englishText: String? = null,
-  val urduAudioUrl: String? = null,
-  val juz: Int = 0,
-  val page: Int = 0,
-  val ruku: Int = 0,
-  val manzil: Int = 0,
-  val hizbQuarter: Int = 0,
-  val words: List<AyahWordItem> = emptyList(),
-)
+
 
 @Keep
 @IgnoreExtraProperties
@@ -157,6 +157,21 @@ data class FavoriteRecitation(
   val translationLanguage: String = TranslationLanguage.SINDHI.code,
   val audioUrl: String = "",
   @ServerTimestamp val createdAt: Timestamp? = null,
+)
+data class AyahItem(
+    val numberInSurah: Int,
+    val globalNumber: Int,
+    val arabicText: String,
+    val sindhiText: String?,
+    val urduText: String?,
+    val urduAudioUrl: String? = null,
+    val juz: Int = 0,
+    val page: Int = 0,
+    val ruku: Int = 0,
+    val manzil: Int = 0,
+    val hizbQuarter: Int = 0,
+    val words: List<AyahWordItem> = emptyList(),
+    val englishText: String? = null,
 )
 
 @Keep
