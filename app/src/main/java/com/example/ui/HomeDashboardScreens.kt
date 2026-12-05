@@ -73,6 +73,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.SurahCatalog
 import com.example.data.local.DownloadedSurahEntity
@@ -194,7 +195,7 @@ fun DiscoverTabContent(
               ) {
                 Icon(Icons.Rounded.PlayArrow, contentDescription = "پلي")
                 Spacer(Modifier.width(6.dp))
-                Text("تلاوت هلايو", style = MaterialTheme.typography.labelLarge)
+                Text("تلاوت هلايو", style = MaterialTheme.typography.labelLarge, fontSize = 15.sp)
               }
 
               FilledTonalButton(
@@ -205,7 +206,7 @@ fun DiscoverTabContent(
               ) {
                 Icon(Icons.Rounded.Fullscreen, contentDescription = "پوري اسڪرين")
                 Spacer(Modifier.width(6.dp))
-                Text("پوري اسڪرين تي پڙهو", style = MaterialTheme.typography.labelLarge)
+                Text("پوري اسڪرين تي پڙهو", style = MaterialTheme.typography.labelLarge, fontSize = 15.sp)
               }
 
               FilledTonalButton(
@@ -223,7 +224,7 @@ fun DiscoverTabContent(
                     else MaterialTheme.colorScheme.primary,
                 )
                 Spacer(Modifier.width(4.dp))
-                Text(if (isCurrentFav) "محفوظ" else "پسنديده")
+                Text(if (isCurrentFav) "محفوظ" else "پسنديده", fontSize = 15.sp)
               }
 
               FilledTonalButton(
@@ -240,7 +241,7 @@ fun DiscoverTabContent(
                   tint = MaterialTheme.colorScheme.primary,
                 )
                 Spacer(Modifier.width(4.dp))
-                Text(if (isCurrentDownloaded) "آف لائن تيار" else "ڊائون لوڊ")
+                Text(if (isCurrentDownloaded) "آف لائن تيار" else "ڊائون لوڊ", fontSize = 15.sp)
               }
             }
           }
@@ -288,7 +289,8 @@ fun DiscoverTabContent(
                 label = {
                   Text(
                     text = lang.sindhiLabel,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontSize = 14.sp,
                   )
                 },
                 colors =
@@ -304,6 +306,7 @@ fun DiscoverTabContent(
           Text(
             text = "آڊيو ترجمو (عربي تلاوت کان پوءِ سنڌي يا اردو آڊيو)",
             style = MaterialTheme.typography.labelLarge,
+            fontSize = 15.sp,
             color = MaterialTheme.colorScheme.secondary,
           )
 
@@ -318,7 +321,8 @@ fun DiscoverTabContent(
                 label = {
                   Text(
                     text = mode.shortLabel,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontSize = 14.sp,
                   )
                 },
                 colors =
