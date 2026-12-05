@@ -1,4 +1,4 @@
-name: Build Quran APK
+name: Build Quran Tilawat APK
 
 on:
   workflow_dispatch:
@@ -11,14 +11,14 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  build-apk:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Setup Java
+      - name: Setup Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -33,21 +33,32 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Make Gradlew Executable
-        run: chmod +x gradlew
-
-      - name: Prepare Keystores
+      - name: Prepare Keystores and Config
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ] && [ ! -f app/google-services.json ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          fi
+
           if [ -f debug.keystore.base64 ] && [ ! -f debug.keystore ]; then
             base64 --decode debug.keystore.base64 > debug.keystore || rm -f debug.keystore
           fi
           if [ ! -f debug.keystore ]; then
-            keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
           fi
+
           if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
             echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/my-upload-key.jks"
             echo "KEYSTORE_PATH=$RUNNER_TEMP/my-upload-key.jks" >> "$GITHUB_ENV"
@@ -55,6 +66,9 @@ jobs:
           else
             echo "BUILD_RELEASE=false" >> "$GITHUB_ENV"
           fi
+
+      - name: Make Gradlew Executable
+        run: chmod +x gradlew
 
       - name: Build Release APK
         if: env.BUILD_RELEASE == 'true'
@@ -67,7 +81,7 @@ jobs:
         if: env.BUILD_RELEASE == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: Quran-Release-APK
+          name: Quran-Tilawat-Release-APK
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
@@ -79,6 +93,6 @@ jobs:
         if: env.BUILD_RELEASE != 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: Quran-Debug-APK
+          name: Quran-Tilawat-Debug-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
