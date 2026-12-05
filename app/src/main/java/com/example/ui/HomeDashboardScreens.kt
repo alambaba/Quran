@@ -1,4 +1,3 @@
-import androidx.compose.material3.minimumInteractiveComponentSize
 package com.example.ui
 
 import androidx.compose.foundation.BorderStroke
@@ -201,7 +200,7 @@ fun DiscoverTabContent(
                 onClick = { onOpenFullScreenReader(selectedSurah) },
                 shape = RoundedCornerShape(14.dp),
                 modifier =
-                  Modifier.minimumInteractiveComponentSize().testTag("fullscreen_reader_button"),
+                  Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag("fullscreen_reader_button"),
               ) {
                 Icon(Icons.Rounded.Fullscreen, contentDescription = "پوري اسڪرين")
                 Spacer(Modifier.width(6.dp))
@@ -212,7 +211,7 @@ fun DiscoverTabContent(
                 onClick = { onToggleFavorite(selectedReciter, selectedSurah, selectedLanguage) },
                 shape = RoundedCornerShape(14.dp),
                 modifier =
-                  Modifier.minimumInteractiveComponentSize().testTag("dashboard_favorite_button"),
+                  Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag("dashboard_favorite_button"),
               ) {
                 Icon(
                   imageVector =
@@ -230,7 +229,7 @@ fun DiscoverTabContent(
                 onClick = { onDownloadOffline(selectedReciter, selectedSurah, selectedLanguage) },
                 shape = RoundedCornerShape(14.dp),
                 modifier =
-                  Modifier.minimumInteractiveComponentSize().testTag("dashboard_download_button"),
+                  Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag("dashboard_download_button"),
               ) {
                 Icon(
                   imageVector =
@@ -600,7 +599,7 @@ fun SearchTabContent(
               }
               FilledTonalButton(
                 onClick = { onPlaySelection(reciter, selectedSurah, selectedLanguage) },
-                modifier = Modifier.minimumInteractiveComponentSize(),
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
               ) {
                 Icon(Icons.Rounded.PlayArrow, contentDescription = "پلي")
                 Spacer(Modifier.width(4.dp))
@@ -713,7 +712,7 @@ fun FavoritesTabContent(
                   Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
                       onClick = { onOpenFullScreenSurah(surah) },
-                      modifier = Modifier.minimumInteractiveComponentSize(),
+                      modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                     ) {
                       Icon(
                         imageVector = Icons.Rounded.Fullscreen,
@@ -723,7 +722,7 @@ fun FavoritesTabContent(
                     }
                     IconButton(
                       onClick = { onPlayFavorite(fav) },
-                      modifier = Modifier.minimumInteractiveComponentSize(),
+                      modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                     ) {
                       Icon(
                         imageVector = Icons.Rounded.PlayArrow,
@@ -733,7 +732,7 @@ fun FavoritesTabContent(
                     }
                     IconButton(
                       onClick = { onRemoveFavorite(fav.id) },
-                      modifier = Modifier.minimumInteractiveComponentSize(),
+                      modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                     ) {
                       Icon(
                         imageVector = Icons.Rounded.DeleteOutline,
@@ -801,7 +800,7 @@ fun DownloadsTabContent(
               Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                   onClick = { onOpenFullScreenSurah(surah) },
-                  modifier = Modifier.minimumInteractiveComponentSize(),
+                  modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                 ) {
                   Icon(
                     imageVector = Icons.Rounded.Fullscreen,
@@ -811,7 +810,7 @@ fun DownloadsTabContent(
                 }
                 IconButton(
                   onClick = { onPlayOffline(item) },
-                  modifier = Modifier.minimumInteractiveComponentSize(),
+                  modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                 ) {
                   Icon(
                     imageVector = Icons.Rounded.PlayArrow,
@@ -821,7 +820,7 @@ fun DownloadsTabContent(
                 }
                 IconButton(
                   onClick = { onDeleteDownload(item) },
-                  modifier = Modifier.minimumInteractiveComponentSize(),
+                  modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                 ) {
                   Icon(
                     imageVector = Icons.Rounded.DeleteOutline,
@@ -910,7 +909,7 @@ fun TranslationPickerSheet(
             onDismiss()
           },
           shape = RoundedCornerShape(14.dp),
-          modifier = Modifier.weight(1f).minimumInteractiveComponentSize(),
+          modifier = Modifier.weight(1f).defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
         ) {
           Icon(Icons.Rounded.PlayArrow, contentDescription = null)
           Spacer(Modifier.width(6.dp))
@@ -922,7 +921,7 @@ fun TranslationPickerSheet(
             onDismiss()
           },
           shape = RoundedCornerShape(14.dp),
-          modifier = Modifier.weight(1f).minimumInteractiveComponentSize(),
+          modifier = Modifier.weight(1f).defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
         ) {
           Icon(Icons.Rounded.Fullscreen, contentDescription = null)
           Spacer(Modifier.width(6.dp))
@@ -1006,7 +1005,7 @@ private fun SurahActionRowCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
           IconButton(
             onClick = onToggleFavorite,
-            modifier = Modifier.minimumInteractiveComponentSize(),
+            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
           ) {
             Icon(
               imageVector =
@@ -1020,7 +1019,7 @@ private fun SurahActionRowCard(
 
           IconButton(
             onClick = onDownload,
-            modifier = Modifier.minimumInteractiveComponentSize(),
+            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
           ) {
             Icon(
               imageVector =
@@ -1034,7 +1033,7 @@ private fun SurahActionRowCard(
 
           IconButton(
             onClick = onReadFullScreen,
-            modifier = Modifier.minimumInteractiveComponentSize(),
+            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
           ) {
             Icon(
               imageVector = Icons.Rounded.Fullscreen,
@@ -1045,7 +1044,7 @@ private fun SurahActionRowCard(
 
           IconButton(
             onClick = onPlay,
-            modifier = Modifier.minimumInteractiveComponentSize(),
+            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
           ) {
             Icon(
               imageVector = Icons.Rounded.PlayArrow,

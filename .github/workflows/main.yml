@@ -1,4 +1,4 @@
-name: Build Quran Release APK
+name: Build Quran APK
 
 on:
   workflow_dispatch:
@@ -21,7 +21,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
@@ -29,30 +29,51 @@ jobs:
           accept-android-sdk-licenses: true
           log-accepted-android-sdk-licenses: false
 
-      - name: Accept SDK Licenses
-        run: yes | sdkmanager --licenses
-
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
 
-      - name: Decode Signing Key
+      - name: Prepare Keystores
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/my-upload-key.jks"
-          echo "KEYSTORE_PATH=$RUNNER_TEMP/my-upload-key.jks" >> $GITHUB_ENV
+          if [ -f debug.keystore.base64 ] && [ ! -f debug.keystore ]; then
+            base64 --decode debug.keystore.base64 > debug.keystore
+          fi
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/my-upload-key.jks"
+            echo "KEYSTORE_PATH=$RUNNER_TEMP/my-upload-key.jks" >> "$GITHUB_ENV"
+            echo "BUILD_RELEASE=true" >> "$GITHUB_ENV"
+          else
+            echo "BUILD_RELEASE=false" >> "$GITHUB_ENV"
+          fi
 
       - name: Build Release APK
+        if: env.BUILD_RELEASE == 'true'
         env:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: gradle assembleRelease
+        run: gradle assembleRelease --no-daemon
 
       - name: Upload Release APK
+        if: env.BUILD_RELEASE == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: Quran-Release-APK
           path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
+      - name: Build Debug APK
+        if: env.BUILD_RELEASE != 'true'
+        run: gradle assembleDebug --no-daemon
+
+      - name: Upload Debug APK
+        if: env.BUILD_RELEASE != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Quran-Debug-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error

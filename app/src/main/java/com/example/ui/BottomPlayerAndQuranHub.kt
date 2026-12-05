@@ -1,4 +1,3 @@
-import androidx.compose.material3.minimumInteractiveComponentSize
 package com.example.ui
 
 import androidx.compose.animation.AnimatedVisibility
@@ -180,7 +179,7 @@ fun BottomAudioPlayerBar(
             }
             IconButton(
               onClick = onToggleExpand,
-              modifier = Modifier.minimumInteractiveComponentSize().testTag("player_expand_button"),
+              modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag("player_expand_button"),
             ) {
               Icon(
                 imageVector =
@@ -192,7 +191,7 @@ fun BottomAudioPlayerBar(
             }
             IconButton(
               onClick = onClose,
-              modifier = Modifier.minimumInteractiveComponentSize().testTag("player_close_button"),
+              modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag("player_close_button"),
             ) {
               Icon(
                 imageVector = Icons.Rounded.Close,
@@ -265,7 +264,7 @@ fun BottomAudioPlayerBar(
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
               ),
-            modifier = Modifier.minimumInteractiveComponentSize().testTag("player_play_pause_button"),
+            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag("player_play_pause_button"),
           ) {
             Icon(
               imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
@@ -283,7 +282,7 @@ fun BottomAudioPlayerBar(
             onClick = onStop,
             shape = RoundedCornerShape(14.dp),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-            modifier = Modifier.minimumInteractiveComponentSize().testTag("player_stop_button"),
+            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag("player_stop_button"),
           ) {
             Icon(
               imageVector = Icons.Rounded.Stop,
@@ -298,7 +297,7 @@ fun BottomAudioPlayerBar(
             onClick = onSpeedSlow,
             shape = RoundedCornerShape(14.dp),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-            modifier = Modifier.minimumInteractiveComponentSize().testTag("player_speed_slow_button"),
+            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag("player_speed_slow_button"),
           ) {
             Icon(
               imageVector = Icons.Rounded.FastRewind,
@@ -328,7 +327,7 @@ fun BottomAudioPlayerBar(
             onClick = onSpeedFast,
             shape = RoundedCornerShape(14.dp),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-            modifier = Modifier.minimumInteractiveComponentSize().testTag("player_speed_fast_button"),
+            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag("player_speed_fast_button"),
           ) {
             Icon(
               imageVector = Icons.Rounded.FastForward,
@@ -348,7 +347,7 @@ fun BottomAudioPlayerBar(
                 containerColor = MaterialTheme.colorScheme.errorContainer,
                 contentColor = MaterialTheme.colorScheme.onErrorContainer,
               ),
-            modifier = Modifier.minimumInteractiveComponentSize().testTag("player_close_text_button"),
+            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag("player_close_text_button"),
           ) {
             Icon(
               imageVector = Icons.Rounded.Close,
@@ -485,7 +484,7 @@ fun QuranBottomHubBar(
           contentColor = Color.White,
           shadowElevation = 4.dp,
           modifier =
-            Modifier.minimumInteractiveComponentSize().testTag("quran_hub_button"),
+            Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag("quran_hub_button"),
         ) {
           Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
@@ -541,7 +540,7 @@ private fun HubActionButton(
     shape = RoundedCornerShape(16.dp),
     colors = ButtonDefaults.buttonColors(containerColor = containerColor, contentColor = contentColor),
     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
-    modifier = modifier.minimumInteractiveComponentSize().testTag(testTag),
+    modifier = modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag(testTag),
   ) {
     Column(
       horizontalAlignment = Alignment.CenterHorizontally,
@@ -574,7 +573,7 @@ private fun BottomNavDestination(
     modifier =
       Modifier.clip(RoundedCornerShape(14.dp))
         .clickable(onClick = onClick)
-        .minimumInteractiveComponentSize()
+        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
         .padding(horizontal = 8.dp, vertical = 4.dp)
         .testTag(testTag),
     horizontalAlignment = Alignment.CenterHorizontally,
