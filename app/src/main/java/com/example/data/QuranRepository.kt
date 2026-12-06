@@ -97,10 +97,19 @@ class QuranRepository(
     }
   }
 
-  fun hasElevenLabsApiKey(): Boolean {
-    val key = BuildConfig.ELEVENLABS_API_KEY.trim()
-    return key.isNotEmpty() && key != "MY_ELEVENLABS_API_KEY"
+  private fun resolveElevenLabsApiKey(): String {
+    val primary = BuildConfig.ELEVENLABS_API_KEY.trim()
+    if (primary.isNotEmpty() && primary != "MY_ELEVENLABS_API_KEY") {
+      return primary
+    }
+    val envFallback = BuildConfig.ENV_ELEVENLABS_API_KEY.trim()
+    if (envFallback.isNotEmpty() && envFallback != "MY_ELEVENLABS_API_KEY") {
+      return envFallback
+    }
+    return ""
   }
+
+  fun hasElevenLabsApiKey(): Boolean = resolveElevenLabsApiKey().isNotEmpty()
 
   fun isOffScreenPlayEnabled(): Boolean = prefs.getBoolean("off_screen_play", false)
 
@@ -233,7 +242,10 @@ class QuranRepository(
           return@withContext Result.success(destFile)
         }
 
-        val apiKey = BuildConfig.ELEVENLABS_API_KEY.trim()
+        val apiKey = resolveElevenLabsApiKey()
+        if (apiKey.isEmpty()) {
+          return@withContext Result.failure(MissingElevenLabsKeyException())
+        }
         val attempts =
           buildList {
             add(modelId to ElevenLabsVoiceSettings())

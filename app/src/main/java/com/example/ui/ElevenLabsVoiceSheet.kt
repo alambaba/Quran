@@ -378,7 +378,7 @@ fun ElevenLabsVoiceSheet(
 
               Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
                 Button(
                   onClick = {
@@ -391,14 +391,21 @@ fun ElevenLabsVoiceSheet(
                   },
                   enabled = customVoiceId.isNotBlank(),
                   shape = RoundedCornerShape(14.dp),
+                  contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                   modifier =
                     Modifier.weight(1f)
                       .defaultMinSize(minWidth = 48.dp, minHeight = 54.dp)
                       .testTag("elevenlabs_save_voice_button"),
                 ) {
-                  Icon(Icons.Rounded.Add, contentDescription = null)
-                  Spacer(Modifier.width(6.dp))
-                  Text("آواز ID شامل ڪريو", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                  Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                  Spacer(Modifier.width(4.dp))
+                  Text(
+                    text = "آواز ID شامل",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
                 }
 
                 FilledTonalButton(
@@ -408,6 +415,7 @@ fun ElevenLabsVoiceSheet(
                   },
                   enabled = !isTestingVoice,
                   shape = RoundedCornerShape(14.dp),
+                  contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                   modifier =
                     Modifier.weight(1f)
                       .defaultMinSize(minWidth = 48.dp, minHeight = 54.dp)
@@ -416,10 +424,16 @@ fun ElevenLabsVoiceSheet(
                   if (isTestingVoice) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                   } else {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                   }
-                  Spacer(Modifier.width(6.dp))
-                  Text("آواز ٽيسٽ", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                  Spacer(Modifier.width(4.dp))
+                  Text(
+                    text = "آواز ٽيسٽ",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
                 }
               }
 

@@ -19,6 +19,15 @@ android {
     versionCode = 1
     versionName = "1.0"
 
+    val envOrPropElevenLabsKey =
+      (providers.environmentVariable("ELEVENLABS_API_KEY")
+        .orElse(providers.gradleProperty("ELEVENLABS_API_KEY"))
+        .orNull ?: "")
+        .trim()
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+    buildConfigField("String", "ENV_ELEVENLABS_API_KEY", "\"$envOrPropElevenLabsKey\"")
+
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
