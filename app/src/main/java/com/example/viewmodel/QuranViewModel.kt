@@ -146,6 +146,19 @@ class QuranViewModel(
     private val _voiceTestFeedback = MutableStateFlow<Pair<Boolean, String>?>(null)
     val voiceTestFeedback: StateFlow<Pair<Boolean, String>?> = _voiceTestFeedback.asStateFlow()
 
+    private val _hasElevenLabsApiKey =
+        MutableStateFlow(quranRepository.hasElevenLabsApiKey())
+    val hasElevenLabsApiKeyState: StateFlow<Boolean> =
+        _hasElevenLabsApiKey.asStateFlow()
+
+    private val _maskedUserElevenLabsApiKey =
+        MutableStateFlow(quranRepository.getMaskedUserElevenLabsApiKey())
+    val maskedUserElevenLabsApiKey: StateFlow<String> =
+        _maskedUserElevenLabsApiKey.asStateFlow()
+
+    val hasBundledElevenLabsApiKey: Boolean
+        get() = quranRepository.hasBundledElevenLabsApiKey()
+
     val hasElevenLabsApiKey: Boolean
         get() = quranRepository.hasElevenLabsApiKey()
 
@@ -760,6 +773,31 @@ class QuranViewModel(
         _statusMessage.value = "ڪلون آواز هٽايو ويو"
     }
 
+    fun saveUserElevenLabsApiKey(apiKey: String) {
+        val clean = apiKey.trim()
+        if (clean.isEmpty()) {
+            val msg = "مهرباني ڪري صحيح ElevenLabs API Key لکو"
+            _statusMessage.value = msg
+            _voiceTestFeedback.value = false to msg
+            return
+        }
+        quranRepository.setUserElevenLabsApiKey(clean)
+        _hasElevenLabsApiKey.value = quranRepository.hasElevenLabsApiKey()
+        _maskedUserElevenLabsApiKey.value = quranRepository.getMaskedUserElevenLabsApiKey()
+        val msg = "ElevenLabs API Key فون تي محفوظ ٿي وئي — هاڻي آواز ٽيسٽ ڪري سگهو ٿا"
+        _statusMessage.value = msg
+        _voiceTestFeedback.value = true to msg
+    }
+
+    fun clearUserElevenLabsApiKey() {
+        quranRepository.clearUserElevenLabsApiKey()
+        _hasElevenLabsApiKey.value = quranRepository.hasElevenLabsApiKey()
+        _maskedUserElevenLabsApiKey.value = ""
+        val msg = "فون تي محفوظ API Key هٽائي وئي"
+        _statusMessage.value = msg
+        _voiceTestFeedback.value = null
+    }
+
     fun clearVoiceTestFeedback() {
         _voiceTestFeedback.value = null
     }
@@ -825,7 +863,7 @@ class QuranViewModel(
                 .onFailure { err ->
                     val msg =
                         if (err is MissingElevenLabsKeyException) {
-                            "ElevenLabs API Key موجود ناهي — AI Studio Secrets ۾ ELEVENLABS_API_KEY شامل ڪريو"
+                            "ElevenLabs API Key موجود ناهي — مٿي پنهنجي ElevenLabs API Key شامل ڪريو"
                         } else {
                             err.localizedMessage
                                 ?: "ElevenLabs آواز ٽيسٽ ناڪام ٿيو"

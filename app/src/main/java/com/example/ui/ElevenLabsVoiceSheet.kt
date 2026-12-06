@@ -34,8 +34,11 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -53,6 +56,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -68,6 +72,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -83,12 +89,16 @@ import com.example.model.ElevenLabsVoice
 fun ElevenLabsVoiceSheet(
   useElevenLabsForSindhi: Boolean,
   hasApiKeyConfigured: Boolean,
+  hasBundledApiKey: Boolean = false,
+  maskedUserApiKey: String = "",
   selectedVoiceId: String,
   selectedModel: ElevenLabsModelOption,
   voices: List<ElevenLabsVoice>,
   isTestingVoice: Boolean,
   voiceTestFeedback: Pair<Boolean, String>? = null,
   onClearVoiceTestFeedback: () -> Unit = {},
+  onSaveApiKey: (String) -> Unit = {},
+  onClearApiKey: () -> Unit = {},
   onToggleUseElevenLabs: (Boolean) -> Unit,
   onSelectVoice: (String) -> Unit,
   onSelectModel: (ElevenLabsModelOption) -> Unit,
@@ -102,8 +112,11 @@ fun ElevenLabsVoiceSheet(
   var customName by remember { mutableStateOf("") }
   var customVoiceId by remember { mutableStateOf("") }
   var pasteFeedback by remember { mutableStateOf<String?>(null) }
+  var apiKeyInput by remember { mutableStateOf("") }
+  var showApiKey by remember { mutableStateOf(false) }
+  var showApiKeyEditor by remember(hasApiKeyConfigured) { mutableStateOf(!hasApiKeyConfigured) }
 
-  fun pasteVoiceIdFromClipboard() {
+  fun readClipboardClean(): String {
     val systemClipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
     val systemText =
       runCatching {
@@ -116,9 +129,11 @@ fun ElevenLabsVoiceSheet(
       }.getOrDefault("")
 
     val composeText = composeClipboard.getText()?.text?.trim().orEmpty()
-    val rawPasted = systemText.ifEmpty { composeText }
-    val cleaned = rawPasted.replace("\n", "").replace("\r", "").trim()
+    return systemText.ifEmpty { composeText }.replace("\n", "").replace("\r", "").trim()
+  }
 
+  fun pasteVoiceIdFromClipboard() {
+    val cleaned = readClipboardClean()
     if (cleaned.isNotEmpty()) {
       customVoiceId = cleaned
       pasteFeedback = "پيسٽ ٿي ويو: $cleaned"
@@ -183,29 +198,179 @@ fun ElevenLabsVoiceSheet(
             }
           }
 
-          if (!hasApiKeyConfigured) {
-            Surface(
-              color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
-              shape = RoundedCornerShape(14.dp),
-              border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
-              modifier = Modifier.fillMaxWidth(),
+          // ElevenLabs API Key status & in-app configuration (supports exported APKs without .env)
+          Card(
+            shape = RoundedCornerShape(16.dp),
+            colors =
+              CardDefaults.cardColors(
+                containerColor =
+                  if (hasApiKeyConfigured) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                  else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+              ),
+            border =
+              BorderStroke(
+                width = 1.2.dp,
+                color =
+                  if (hasApiKeyConfigured) MaterialTheme.colorScheme.primary
+                  else MaterialTheme.colorScheme.error,
+              ),
+            modifier = Modifier.fillMaxWidth().testTag("elevenlabs_api_key_card"),
+          ) {
+            Column(
+              modifier = Modifier.fillMaxWidth().padding(12.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
               Row(
-                modifier = Modifier.fillMaxWidth().padding(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
               ) {
-                Icon(
-                  imageVector = Icons.Rounded.Info,
-                  contentDescription = null,
-                  tint = MaterialTheme.colorScheme.error,
-                )
-                Text(
-                  text =
-                    "ElevenLabs استعمال ڪرڻ لاءِ AI Studio جي Secrets پينل ۾ ELEVENLABS_API_KEY شامل ڪريو. بنا Key جي فون جو عام سنڌي آواز هلندو.",
-                  style = MaterialTheme.typography.bodyMedium,
-                  color = MaterialTheme.colorScheme.onErrorContainer,
-                )
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  modifier = Modifier.weight(1f),
+                ) {
+                  Icon(
+                    imageVector = if (hasApiKeyConfigured) Icons.Rounded.Key else Icons.Rounded.Info,
+                    contentDescription = null,
+                    tint =
+                      if (hasApiKeyConfigured) MaterialTheme.colorScheme.primary
+                      else MaterialTheme.colorScheme.error,
+                  )
+                  Column {
+                    Text(
+                      text =
+                        when {
+                          maskedUserApiKey.isNotEmpty() ->
+                            "ElevenLabs API Key فعال آهي ($maskedUserApiKey)"
+                          hasBundledApiKey ->
+                            "Secrets مان ElevenLabs API Key فعال آهي"
+                          else ->
+                            "ElevenLabs API Key شامل ناهي"
+                        },
+                      style = MaterialTheme.typography.titleSmall,
+                      fontWeight = FontWeight.Bold,
+                      color =
+                        if (hasApiKeyConfigured) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.error,
+                    )
+                    if (!hasApiKeyConfigured) {
+                      Text(
+                        text =
+                          "Exported APK ۾ Secrets شامل نه هوندا آهن؛ هيٺ پنهنجي ElevenLabs API Key (sk_...) پيسٽ ڪري محفوظ ڪريو.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                      )
+                    }
+                  }
+                }
+                if (hasApiKeyConfigured) {
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (maskedUserApiKey.isNotEmpty()) {
+                      TextButton(
+                        onClick = {
+                          onClearApiKey()
+                          apiKeyInput = ""
+                        },
+                      ) {
+                        Text("هٽايو", color = MaterialTheme.colorScheme.error)
+                      }
+                    }
+                    TextButton(onClick = { showApiKeyEditor = !showApiKeyEditor }) {
+                      Text(if (showApiKeyEditor) "لڪايو" else "تبديل")
+                    }
+                  }
+                }
+              }
+
+              if (showApiKeyEditor) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  ) {
+                    OutlinedTextField(
+                      value = apiKeyInput,
+                      onValueChange = {
+                        apiKeyInput = it
+                        onClearVoiceTestFeedback()
+                      },
+                      label = { Text("ElevenLabs API Key") },
+                      placeholder = { Text("sk_...") },
+                      visualTransformation =
+                        if (showApiKey) VisualTransformation.None
+                        else PasswordVisualTransformation(),
+                      textStyle =
+                        LocalTextStyle.current.copy(
+                          fontSize = 14.sp,
+                          textDirection = TextDirection.Ltr,
+                        ),
+                      keyboardOptions =
+                        KeyboardOptions(
+                          keyboardType = KeyboardType.Ascii,
+                          autoCorrectEnabled = false,
+                          imeAction = ImeAction.Done,
+                        ),
+                      trailingIcon = {
+                        IconButton(onClick = { showApiKey = !showApiKey }) {
+                          Icon(
+                            imageVector =
+                              if (showApiKey) Icons.Rounded.VisibilityOff
+                              else Icons.Rounded.Visibility,
+                            contentDescription = "ڏيکاريو يا لڪايو",
+                          )
+                        }
+                      },
+                      singleLine = true,
+                      shape = RoundedCornerShape(12.dp),
+                      colors =
+                        OutlinedTextFieldDefaults.colors(
+                          focusedContainerColor = MaterialTheme.colorScheme.surface,
+                          unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                        ),
+                      modifier = Modifier.weight(1f).testTag("elevenlabs_api_key_input"),
+                    )
+
+                    FilledTonalButton(
+                      onClick = {
+                        val cleaned = readClipboardClean()
+                        if (cleaned.isNotEmpty()) {
+                          apiKeyInput = cleaned
+                        }
+                      },
+                      shape = RoundedCornerShape(12.dp),
+                      contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
+                      modifier =
+                        Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 52.dp)
+                          .testTag("elevenlabs_paste_api_key_button"),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Rounded.ContentPaste,
+                        contentDescription = "پيسٽ",
+                        modifier = Modifier.size(18.dp),
+                      )
+                    }
+                  }
+                }
+
+                Button(
+                  onClick = {
+                    if (apiKeyInput.isNotBlank()) {
+                      onSaveApiKey(apiKeyInput)
+                      apiKeyInput = ""
+                      showApiKeyEditor = false
+                    }
+                  },
+                  enabled = apiKeyInput.isNotBlank(),
+                  shape = RoundedCornerShape(12.dp),
+                  modifier =
+                    Modifier.fillMaxWidth()
+                      .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                      .testTag("elevenlabs_save_api_key_button"),
+                ) {
+                  Text("API Key محفوظ ڪريو", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
               }
             }
           }

@@ -109,6 +109,8 @@ fun QuranAppNavigation(
   val elevenLabsVoices by viewModel.elevenLabsVoices.collectAsStateWithLifecycle()
   val isTestingVoice by viewModel.isTestingVoice.collectAsStateWithLifecycle()
   val voiceTestFeedback by viewModel.voiceTestFeedback.collectAsStateWithLifecycle()
+  val hasElevenLabsApiKey by viewModel.hasElevenLabsApiKeyState.collectAsStateWithLifecycle()
+  val maskedUserElevenLabsApiKey by viewModel.maskedUserElevenLabsApiKey.collectAsStateWithLifecycle()
   val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
   val activeTab by viewModel.activeTab.collectAsStateWithLifecycle()
   val isTranslationSheetOpen by viewModel.isTranslationSheetOpen.collectAsStateWithLifecycle()
@@ -604,13 +606,17 @@ fun QuranAppNavigation(
   if (isVoiceSheetOpen) {
     ElevenLabsVoiceSheet(
       useElevenLabsForSindhi = useElevenLabsForSindhi,
-      hasApiKeyConfigured = viewModel.hasElevenLabsApiKey,
+      hasApiKeyConfigured = hasElevenLabsApiKey,
+      hasBundledApiKey = viewModel.hasBundledElevenLabsApiKey,
+      maskedUserApiKey = maskedUserElevenLabsApiKey,
       selectedVoiceId = selectedElevenLabsVoiceId,
       selectedModel = selectedElevenLabsModel,
       voices = elevenLabsVoices,
       isTestingVoice = isTestingVoice,
       voiceTestFeedback = voiceTestFeedback,
       onClearVoiceTestFeedback = viewModel::clearVoiceTestFeedback,
+      onSaveApiKey = viewModel::saveUserElevenLabsApiKey,
+      onClearApiKey = viewModel::clearUserElevenLabsApiKey,
       onToggleUseElevenLabs = viewModel::setUseElevenLabsForSindhi,
       onSelectVoice = viewModel::selectElevenLabsVoice,
       onSelectModel = viewModel::selectElevenLabsModel,

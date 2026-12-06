@@ -97,12 +97,61 @@ class QuranRepository(
     }
   }
 
+  private fun sanitizeApiKey(raw: String?): String {
+    var cleaned = raw.orEmpty().trim()
+    if ((cleaned.startsWith("\"") && cleaned.endsWith("\"")) ||
+      (cleaned.startsWith("'") && cleaned.endsWith("'"))
+    ) {
+      cleaned = cleaned.substring(1, cleaned.length - 1).trim()
+    }
+    if (cleaned.startsWith("Bearer ", ignoreCase = true)) {
+      cleaned = cleaned.substring(7).trim()
+    }
+    if (cleaned.startsWith("xi-api-key:", ignoreCase = true)) {
+      cleaned = cleaned.substringAfter(':').trim()
+    }
+    return cleaned.replace("\n", "").replace("\r", "").trim()
+  }
+
+  fun getUserElevenLabsApiKey(): String =
+    sanitizeApiKey(prefs.getString("user_elevenlabs_api_key", null))
+
+  fun setUserElevenLabsApiKey(apiKey: String) {
+    val clean = sanitizeApiKey(apiKey)
+    if (clean.isEmpty()) {
+      prefs.edit().remove("user_elevenlabs_api_key").apply()
+    } else {
+      prefs.edit().putString("user_elevenlabs_api_key", clean).apply()
+    }
+  }
+
+  fun clearUserElevenLabsApiKey() {
+    prefs.edit().remove("user_elevenlabs_api_key").apply()
+  }
+
+  fun getMaskedUserElevenLabsApiKey(): String {
+    val key = getUserElevenLabsApiKey()
+    if (key.isEmpty()) return ""
+    return if (key.length > 8) "${key.take(5)}••••${key.takeLast(4)}" else "••••${key.takeLast(3)}"
+  }
+
+  fun hasBundledElevenLabsApiKey(): Boolean {
+    val primary = sanitizeApiKey(BuildConfig.ELEVENLABS_API_KEY)
+    if (primary.isNotEmpty() && primary != "MY_ELEVENLABS_API_KEY") return true
+    val envFallback = sanitizeApiKey(BuildConfig.ENV_ELEVENLABS_API_KEY)
+    return envFallback.isNotEmpty() && envFallback != "MY_ELEVENLABS_API_KEY"
+  }
+
   private fun resolveElevenLabsApiKey(): String {
-    val primary = BuildConfig.ELEVENLABS_API_KEY.trim()
+    val userKey = getUserElevenLabsApiKey()
+    if (userKey.isNotEmpty()) {
+      return userKey
+    }
+    val primary = sanitizeApiKey(BuildConfig.ELEVENLABS_API_KEY)
     if (primary.isNotEmpty() && primary != "MY_ELEVENLABS_API_KEY") {
       return primary
     }
-    val envFallback = BuildConfig.ENV_ELEVENLABS_API_KEY.trim()
+    val envFallback = sanitizeApiKey(BuildConfig.ENV_ELEVENLABS_API_KEY)
     if (envFallback.isNotEmpty() && envFallback != "MY_ELEVENLABS_API_KEY") {
       return envFallback
     }
