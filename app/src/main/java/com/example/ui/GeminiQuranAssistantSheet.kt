@@ -33,12 +33,14 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,9 +48,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -59,6 +64,20 @@ import com.example.model.AyahItem
 import com.example.model.SurahInfo
 import com.example.model.TranslationLanguage
 import com.example.ui.theme.AmiriFontFamily
+
+private fun detectContentLayoutDirection(text: String): LayoutDirection {
+  var latinCount = 0
+  var arabicScriptCount = 0
+  for (ch in text) {
+    val code = ch.code
+    if (code in 0x0600..0x06FF || code in 0x0750..0x077F || code in 0xFB50..0xFDFF || code in 0xFE70..0xFEFF) {
+      arabicScriptCount++
+    } else if (ch in 'A'..'Z' || ch in 'a'..'z') {
+      latinCount++
+    }
+  }
+  return if (latinCount > arabicScriptCount) LayoutDirection.Ltr else LayoutDirection.Rtl
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -248,6 +267,7 @@ fun GeminiQuranAssistantSheet(
 
             items(messages, key = { it.id }) { msg ->
               val isUser = msg.isUser
+              val msgDirection = detectContentLayoutDirection(msg.text)
               Box(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = if (isUser) Alignment.CenterEnd else Alignment.CenterStart,
@@ -265,12 +285,14 @@ fun GeminiQuranAssistantSheet(
                     ),
                   modifier = Modifier.fillMaxWidth(0.92f),
                 ) {
-                  Text(
-                    text = msg.text,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                  )
+                  CompositionLocalProvider(LocalLayoutDirection provides msgDirection) {
+                    Text(
+                      text = msg.text,
+                      style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
+                      color = MaterialTheme.colorScheme.onSurface,
+                      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                  }
                 }
               }
             }
@@ -300,36 +322,42 @@ fun GeminiQuranAssistantSheet(
 
             if (geminiState is GeminiUiState.Streaming) {
               item(key = "gemini_streaming_bubble") {
+                val streamDir = detectContentLayoutDirection(geminiState.text)
                 Surface(
                   color = MaterialTheme.colorScheme.background,
                   shape = RoundedCornerShape(16.dp),
                   border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary),
                   modifier = Modifier.fillMaxWidth(0.94f),
                 ) {
-                  Text(
-                    text = geminiState.text,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                  )
+                  CompositionLocalProvider(LocalLayoutDirection provides streamDir) {
+                    Text(
+                      text = geminiState.text,
+                      style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
+                      color = MaterialTheme.colorScheme.onSurface,
+                      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                  }
                 }
               }
             }
 
             if (geminiState is GeminiUiState.Error) {
               item(key = "gemini_error_bubble") {
+                val errorDir = detectContentLayoutDirection(geminiState.message)
                 Surface(
                   color = MaterialTheme.colorScheme.errorContainer,
                   shape = RoundedCornerShape(14.dp),
                   border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
                   modifier = Modifier.fillMaxWidth(),
                 ) {
-                  Text(
-                    text = geminiState.message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                  )
+                  CompositionLocalProvider(LocalLayoutDirection provides errorDir) {
+                    Text(
+                      text = geminiState.message,
+                      style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+                      color = MaterialTheme.colorScheme.onErrorContainer,
+                      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                  }
                 }
               }
             }
@@ -344,7 +372,15 @@ fun GeminiQuranAssistantSheet(
             OutlinedTextField(
               value = promptInput,
               onValueChange = { promptInput = it },
-              placeholder = { Text("سوال لکو (سنڌي، اردو، English)...") },
+              placeholder = {
+                Text(
+                  text = "سوال لکو (سنڌي، اردو، انگلش)",
+                  style = LocalTextStyle.current.copy(textDirection = TextDirection.Rtl),
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              },
+              textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
               shape = RoundedCornerShape(16.dp),
               colors =
                 OutlinedTextFieldDefaults.colors(
@@ -371,7 +407,7 @@ fun GeminiQuranAssistantSheet(
               contentColor =
                 if (promptInput.isNotBlank() && !isBusy) MaterialTheme.colorScheme.onPrimary
                 else MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.size(54.dp).testTag("gemini_send_button"),
+              modifier = Modifier.size(56.dp).testTag("gemini_send_button"),
             ) {
               Box(contentAlignment = Alignment.Center) {
                 Icon(

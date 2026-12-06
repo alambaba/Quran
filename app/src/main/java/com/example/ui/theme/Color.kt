@@ -22,3 +22,56 @@ val ParchmentBorder = Color(0xFFE2D5BE)
 
 val CrimsonTerracotta = Color(0xFFB3261E)
 val CrimsonContainer = Color(0xFFF9DEDC)
+
+data class WordHighlightSwatch(
+  val idleContainer: Color,
+  val activeContainer: Color,
+  val borderColor: Color,
+  val accentInk: Color,
+)
+
+val WordHighlighterSwatches: List<WordHighlightSwatch> =
+  listOf(
+    WordHighlightSwatch(
+      idleContainer = Color(0xFFFEF7DC),
+      activeContainer = Color(0xFFFDE68A),
+      borderColor = Color(0xFFB45309),
+      accentInk = Color(0xFF451A03),
+    ),
+    WordHighlightSwatch(
+      idleContainer = Color(0xFFE3F7EC),
+      activeContainer = Color(0xFFA7F3D0),
+      borderColor = Color(0xFF15803D),
+      accentInk = Color(0xFF064E3B),
+    ),
+    WordHighlightSwatch(
+      idleContainer = Color(0xFFE4F2FD),
+      activeContainer = Color(0xFFBAE6FD),
+      borderColor = Color(0xFF0369A1),
+      accentInk = Color(0xFF0C4A6E),
+    ),
+    WordHighlightSwatch(
+      idleContainer = Color(0xFFFFECE0),
+      activeContainer = Color(0xFFFED7AA),
+      borderColor = Color(0xFFC2410C),
+      accentInk = Color(0xFF431407),
+    ),
+    WordHighlightSwatch(
+      idleContainer = Color(0xFFF3EBFF),
+      activeContainer = Color(0xFFE9D5FF),
+      borderColor = Color(0xFF7E22CE),
+      accentInk = Color(0xFF3B0764),
+    ),
+    WordHighlightSwatch(
+      idleContainer = Color(0xFFFCE8F1),
+      activeContainer = Color(0xFFFBCFE8),
+      borderColor = Color(0xFFBE185D),
+      accentInk = Color(0xFF500724),
+    ),
+  )
+
+fun wordHighlighterForPosition(position: Int): WordHighlightSwatch {
+  val idx = (position - 1).coerceAtLeast(0) % WordHighlighterSwatches.size
+  return WordHighlighterSwatches[idx]
+}
+

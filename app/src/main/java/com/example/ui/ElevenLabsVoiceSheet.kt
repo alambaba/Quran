@@ -556,19 +556,20 @@ fun ElevenLabsVoiceSheet(
                   },
                   enabled = customVoiceId.isNotBlank(),
                   shape = RoundedCornerShape(14.dp),
-                  contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                  contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                   modifier =
                     Modifier.weight(1f)
-                      .defaultMinSize(minWidth = 48.dp, minHeight = 54.dp)
+                      .defaultMinSize(minWidth = 48.dp, minHeight = 52.dp)
                       .testTag("elevenlabs_save_voice_button"),
                 ) {
                   Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                   Spacer(Modifier.width(4.dp))
                   Text(
                     text = "آواز ID شامل",
-                    fontSize = 13.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                   )
                 }
@@ -580,10 +581,10 @@ fun ElevenLabsVoiceSheet(
                   },
                   enabled = !isTestingVoice,
                   shape = RoundedCornerShape(14.dp),
-                  contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                  contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                   modifier =
                     Modifier.weight(1f)
-                      .defaultMinSize(minWidth = 48.dp, minHeight = 54.dp)
+                      .defaultMinSize(minWidth = 48.dp, minHeight = 52.dp)
                       .testTag("elevenlabs_test_voice_button"),
                 ) {
                   if (isTestingVoice) {
@@ -594,9 +595,10 @@ fun ElevenLabsVoiceSheet(
                   Spacer(Modifier.width(4.dp))
                   Text(
                     text = "آواز ٽيسٽ",
-                    fontSize = 13.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                   )
                 }
@@ -631,27 +633,56 @@ fun ElevenLabsVoiceSheet(
             }
           }
 
-          // Model Selection
+          // Model Selection (Clean 2x2 balanced button grid)
           Text(
             text = "ElevenLabs ماڊل",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.secondary,
           )
-          FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          Column(
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            ElevenLabsModelOption.entries.forEach { model ->
-              FilterChip(
-                selected = selectedModel == model,
-                onClick = { onSelectModel(model) },
-                label = { Text(model.sindhiLabel, fontSize = 14.sp) },
-                colors =
-                  FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.secondary,
-                    selectedLabelColor = MaterialTheme.colorScheme.onSecondary,
-                  ),
-              )
+            ElevenLabsModelOption.entries.chunked(2).forEach { pair ->
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                pair.forEach { model ->
+                  val isModelSelected = selectedModel == model
+                  Surface(
+                    onClick = { onSelectModel(model) },
+                    shape = RoundedCornerShape(12.dp),
+                    color =
+                      if (isModelSelected) MaterialTheme.colorScheme.secondary
+                      else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    contentColor =
+                      if (isModelSelected) MaterialTheme.colorScheme.onSecondary
+                      else MaterialTheme.colorScheme.onSurface,
+                    border =
+                      BorderStroke(
+                        width = if (isModelSelected) 1.5.dp else 1.dp,
+                        color =
+                          if (isModelSelected) MaterialTheme.colorScheme.secondary
+                          else MaterialTheme.colorScheme.outline,
+                      ),
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
+                  ) {
+                    Box(
+                      contentAlignment = Alignment.Center,
+                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                    ) {
+                      Text(
+                        text = model.sindhiLabel,
+                        fontSize = 13.sp,
+                        fontWeight = if (isModelSelected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
+                  }
+                }
+              }
             }
           }
 

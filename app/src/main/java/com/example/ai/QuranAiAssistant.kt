@@ -1,10 +1,12 @@
 package com.example.ai
 
+import android.content.Context
 import android.util.Log
 import com.example.model.AyahItem
 import com.example.model.SurahInfo
 import com.example.model.TranslationLanguage
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
@@ -58,7 +60,20 @@ sealed interface GeminiUiState {
   data class Error(val message: String) : GeminiUiState
 }
 
-class QuranAiAssistant {
+class QuranAiAssistant(context: Context) {
+
+  private val appContext: Context = context.applicationContext
+
+  private fun ensureFirebaseReady() {
+    if (FirebaseApp.getApps(appContext).isEmpty()) {
+      runCatching { FirebaseApp.initializeApp(appContext) }
+    }
+    if (FirebaseApp.getApps(appContext).isEmpty()) {
+      throw IllegalStateException(
+        "هن APK ۾ Firebase سيٽ اپ (google-services.json) فعال ناهي — مهرباني ڪري نئين بلڊ انسٽال ڪريو."
+      )
+    }
+  }
 
   private val systemInstructionContent: Content by lazy {
     content {
@@ -76,8 +91,9 @@ class QuranAiAssistant {
     }
   }
 
-  private fun createModel(modelName: String, level: ThinkingLevel): GenerativeModel =
-    Firebase.ai.generativeModel(
+  private fun createModel(modelName: String, level: ThinkingLevel): GenerativeModel {
+    ensureFirebaseReady()
+    return Firebase.ai.generativeModel(
       modelName = modelName,
       generationConfig =
         generationConfig {
@@ -85,6 +101,7 @@ class QuranAiAssistant {
         },
       systemInstruction = systemInstructionContent,
     )
+  }
 
   private val primaryModel: GenerativeModel by lazy {
     // gemini-4-hydrogen defaults to HIGH and rejects MINIMAL with HTTP 400; use LOW.
@@ -132,6 +149,7 @@ class QuranAiAssistant {
     userPrompt: String,
     onDelta: (accumulatedText: String) -> Unit,
   ): String {
+    ensureFirebaseReady()
     val sdkHistory =
       history.map { msg ->
         content(role = if (msg.isUser) "user" else "model") { text(msg.text) }

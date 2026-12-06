@@ -51,159 +51,18 @@ object WordAlignmentHelper {
   private val urduStopWords =
     setOf("کا", "کے", "کی", "کو", "سے", "میں", "پر", "لیے", "لئے", "ساتھ", "اور", "جو", "وہ", "یہ", "ہے", "ہیں", "تھا", "تھے")
 
-  // High-frequency Quranic Urdu -> Sindhi word/phrase equivalents
-  private val urduToSindhiGlossary: Map<String, List<String>> =
-    mapOf(
-      "شروع" to listOf("شروع"),
-      "نام" to listOf("نالي", "نالو", "نالن"),
-      "اللہ" to listOf("الله", "اللہ"),
-      "الله" to listOf("الله"),
-      "بڑا" to listOf("وڏو", "نهايت"),
-      "نہایت" to listOf("نهايت", "وڏو", "تمام"),
-      "بہت" to listOf("تمام", "گهڻو", "نهايت", "وڏو"),
-      "مہربان" to listOf("مهربان", "مھربان"),
-      "رحم" to listOf("رحم"),
-      "والا" to listOf("وارو", "ڪرڻ وارو"),
-      "تعریف" to listOf("ساراهه", "حمد", "ساراھ"),
-      "سب" to listOf("سڀ", "سمورا", "سموري"),
-      "پالنے" to listOf("پالڻهار", "پاليندڙ", "پروردگار"),
-      "رب" to listOf("رب", "پالڻهار"),
-      "جہانوں" to listOf("جهانن", "عالمن"),
-      "جہان" to listOf("جهان", "عالم"),
-      "مالک" to listOf("مالڪ", "صاحب"),
-      "بدلے" to listOf("بدلي", "جزا"),
-      "دن" to listOf("ڏينهن", "ڏينھن"),
-      "تیری" to listOf("تنهنجي", "تو"),
-      "تیرے" to listOf("تنهنجي", "تنهنجا", "تو"),
-      "تیرا" to listOf("تنهنجو", "تو"),
-      "تجھ" to listOf("تو", "تنهنجي"),
-      "ہم" to listOf("اسين", "اسان"),
-      "ہمیں" to listOf("اسان کي", "اسان"),
-      "ہمارا" to listOf("اسان جو"),
-      "ہماری" to listOf("اسان جي"),
-      "عبادت" to listOf("عبادت", "بندگي"),
-      "بندگی" to listOf("بندگي", "عبادت"),
-      "مدد" to listOf("مدد", "سهائتا"),
-      "دکھا" to listOf("ڏيکار", "هلاءِ"),
-      "چلا" to listOf("هلاءِ", "چلاءِ"),
-      "سیدھا" to listOf("سڌو", "سڌي"),
-      "راستہ" to listOf("رستو", "واٽ", "راهه"),
-      "ان" to listOf("انهن", "اُنهن"),
-      "لوگ" to listOf("ماڻهو"),
-      "لوگوں" to listOf("ماڻهن"),
-      "انعام" to listOf("انعام", "فضل"),
-      "کیا" to listOf("ڪيو", "ڇا"),
-      "نہیں" to listOf("نه", "ناهين"),
-      "غضب" to listOf("غضب", "ڪاوڙ"),
-      "گمراہ" to listOf("گمراهه", "ڀٽڪيل"),
-      "اور" to listOf("۽"),
-      "بے شک" to listOf("بيشڪ", "حقيقت ۾"),
-      "یقینا" to listOf("يقيناً", "بيشڪ"),
-      "جب" to listOf("جڏهن"),
-      "پھر" to listOf("پوءِ"),
-      "مگر" to listOf("پر", "سواءِ"),
-      "لیکن" to listOf("پر"),
-      "کہ" to listOf("ته"),
-      "تاکہ" to listOf("ته جيئن"),
-      "کیونکہ" to listOf("ڇاڪاڻ ته"),
-      "اگر" to listOf("جيڪڏهن"),
-      "جو" to listOf("جيڪو", "جنهن", "جيڪي"),
-      "وہ" to listOf("هو", "اهو", "اهي"),
-      "یہ" to listOf("هي", "اها"),
-      "تم" to listOf("توهان", "اوهين"),
-      "تمہیں" to listOf("توهان کي"),
-      "تمہارا" to listOf("توهان جو"),
-      "تمہاری" to listOf("توهان جي"),
-      "ایمان" to listOf("ايمان"),
-      "مومن" to listOf("مؤمن", "مومن"),
-      "کافر" to listOf("ڪافر"),
-      "کافروں" to listOf("ڪافرن"),
-      "کفر" to listOf("ڪفر", "انڪار"),
-      "منافق" to listOf("منافق"),
-      "کتاب" to listOf("ڪتاب"),
-      "رسول" to listOf("رسول", "پيغمبر"),
-      "نبی" to listOf("نبي"),
-      "آسمان" to listOf("آسمان"),
-      "آسمانوں" to listOf("آسمانن"),
-      "زمین" to listOf("زمين"),
-      "پانی" to listOf("پاڻي"),
-      "آگ" to listOf("باهه", "آتش"),
-      "دوزخ" to listOf("دوزخ", "جهنم"),
-      "جنت" to listOf("بهشت", "جنت"),
-      "باغ" to listOf("باغ"),
-      "عذاب" to listOf("عذاب", "سزا"),
-      "دل" to listOf("دل", "دليون"),
-      "دلوں" to listOf("دلين"),
-      "کان" to listOf("ڪن"),
-      "آنکھوں" to listOf("اکين"),
-      "آنکھیں" to listOf("اکيون"),
-      "نماز" to listOf("نماز"),
-      "زکوٰۃ" to listOf("زڪوات"),
-      "زکوۃ" to listOf("زڪوات"),
-      "خرچ" to listOf("خرچ"),
-      "آخرت" to listOf("آخرت"),
-      "دنیا" to listOf("دنيا"),
-      "حق" to listOf("حق", "سچ"),
-      "باطل" to listOf("باطل", "ڪوڙ"),
-      "جھوٹ" to listOf("ڪوڙ"),
-      "علم" to listOf("علم", "ڄاڻ"),
-      "جاننے" to listOf("ڄاڻندڙ"),
-      "دیکھنے" to listOf("ڏسندڙ"),
-      "سننے" to listOf("ٻڌندڙ"),
-      "پاک" to listOf("پاڪ"),
-      "معاف" to listOf("معاف", "بخشش"),
-      "بخشنے" to listOf("بخشيندڙ"),
-      "پیدا" to listOf("پيدا"),
-      "اتارا" to listOf("نازل", "لاٿو"),
-      "بھیجا" to listOf("موڪليو"),
-      "کہا" to listOf("چيو"),
-      "کہو" to listOf("چؤ", "چئو"),
-      "دیا" to listOf("ڏنو"),
-      "لیا" to listOf("ورتو"),
-      "کرتے" to listOf("ڪندڙ", "ڪن ٿا"),
-      "کرتا" to listOf("ڪري ٿو", "ڪندڙ"),
-      "لاتے" to listOf("آڻيندڙ", "آڻين ٿا"),
-      "ڈر" to listOf("ڊڄ", "خوف"),
-      "ڈرتے" to listOf("ڊڄندڙ", "ڊڄن ٿا"),
-      "پرہیزگار" to listOf("پرھيزگار", "تقوى وارا", "متقي"),
-      "متقین" to listOf("متقين", "پرھيزگارن"),
-      "ہدایت" to listOf("هدايت", "سڌو رستو"),
-      "غیب" to listOf("غيب", "ڳجهه"),
-      "موت" to listOf("موت"),
-      "زندہ" to listOf("جيئرو"),
-      "رزق" to listOf("رزق", "روزي"),
-      "گھر" to listOf("گهر"),
-      "قوم" to listOf("قوم"),
-      "ظلم" to listOf("ظلم"),
-      "ظالم" to listOf("ظالم"),
-      "صبر" to listOf("صبر"),
-      "شکر" to listOf("شڪر"),
-      "پہاڑ" to listOf("جبل"),
-      "چاند" to listOf("چنڊ"),
-      "سورج" to listOf("سج"),
-      "رات" to listOf("رات"),
-      "سے" to listOf("کان", "سان"),
-      "میں" to listOf("۾"),
-      "پر" to listOf("تي"),
-      "کو" to listOf("کي"),
-      "کا" to listOf("جو"),
-      "کے" to listOf("جي", "جا"),
-      "کی" to listOf("جي"),
-      "لیے" to listOf("لاءِ"),
-      "ساتھ" to listOf("سان"),
-      "تک" to listOf("تائين"),
-      "پاس" to listOf("وٽ"),
-      "آگے" to listOf("اڳيان"),
-      "پیچھے" to listOf("پويان"),
-      "اوپر" to listOf("مٿان"),
-      "نیچے" to listOf("هيٺان"),
-      "بغیر" to listOf("بنا", "سواءِ"),
-      "سوا" to listOf("سواءِ"),
-      "ایک" to listOf("هڪ"),
-      "دو" to listOf("ٻه"),
-      "کچھ" to listOf("ڪجهه"),
-      "ہر" to listOf("هر"),
-    )
+    // High-frequency Quranic Urdu -> Sindhi glossary alias
+  private val urduToSindhiGlossary: Map<String, List<String>>
+    get() = SindhiQuranLexicon.urduTokenToSindhi.mapValues { listOf(it.value) }
+
+  private const val WORDS_JSON_VERSION = 2
+
+  fun isCurrentWordsJson(raw: String?): Boolean {
+    if (raw.isNullOrBlank()) return false
+    val trimmed = raw.trimStart()
+    if (!trimmed.startsWith("{")) return false
+    return runCatching { JSONObject(trimmed).optInt("v", 1) >= WORDS_JSON_VERSION }.getOrDefault(false)
+  }
 
   fun buildAyahWords(
     arabicText: String,
@@ -299,76 +158,57 @@ object WordAlignmentHelper {
   ): List<String> {
     val total = arabicWords.size
     if (total == 0) return emptyList()
+
     val sindhiUnits =
       sindhiText
         ?.takeIf { it.isNotBlank() }
         ?.let { groupSouthAsianPhrases(it, sindhiPostpositions) }
         .orEmpty()
 
-    if (sindhiUnits.isEmpty()) {
-      return urduWords.map { translateUrduPhraseToSindhi(it) }
-    }
-
     val claimedUnitIndices = BooleanArray(sindhiUnits.size)
-    val result = MutableList<String?>(total) { null }
-
-    // Pass 1: high-confidence cognate & glossary matches against actual Sindhi translation phrases
-    for (i in 0 until total) {
-      val arWord = arabicWords[i]
-      val urPhrase = urduWords[i]
-      val expectedIdx = (i.toFloat() / total.coerceAtLeast(1)) * sindhiUnits.size
-      var bestIdx = -1
-      var bestScore = 0.0
-
-      for (j in sindhiUnits.indices) {
-        if (claimedUnitIndices[j]) continue
-        val score =
-          scoreMatch(
-            arabicWord = arWord,
-            urduPhrase = urPhrase,
-            sindhiPhrase = sindhiUnits[j],
-            distancePenalty = abs(j - expectedIdx) * 0.06,
-          )
-        if (score > bestScore) {
-          bestScore = score
-          bestIdx = j
-        }
-      }
-
-      if (bestIdx >= 0 && bestScore >= 0.42) {
-        claimedUnitIndices[bestIdx] = true
-        result[i] = sindhiUnits[bestIdx]
-      }
+    val result = MutableList(total) { idx ->
+      val directArabic = SindhiQuranLexicon.lookupArabicWord(arabicWords[idx])
+      directArabic ?: SindhiQuranLexicon.translateUrduPhraseToSindhi(urduWords[idx])
     }
 
-    // Pass 2: for unmatched positions, either pair remaining ordered Sindhi phrases when counts are close,
-    // or use clean Urdu-to-Sindhi lexical conversion so every Arabic word #k has a clear Sindhi meaning.
-    val remainingSindhiIndices = sindhiUnits.indices.filter { !claimedUnitIndices[it] }
-    var remainingCursor = 0
-    val unmatchedIndices = (0 until total).filter { result[it] == null }
+    // Refine with high-confidence phrase matches from authentic Sindhi Ayah translation only when very clear
+    if (sindhiUnits.isNotEmpty()) {
+      for (i in 0 until total) {
+        if (SindhiQuranLexicon.lookupArabicWord(arabicWords[i]) != null) continue
+        val arWord = arabicWords[i]
+        val urPhrase = urduWords[i]
+        val expectedIdx = (i.toFloat() / total.coerceAtLeast(1)) * sindhiUnits.size
+        var bestIdx = -1
+        var bestScore = 0.0
 
-    val canMapSequentially =
-      remainingSindhiIndices.isNotEmpty() &&
-        unmatchedIndices.isNotEmpty() &&
-        remainingSindhiIndices.size <= unmatchedIndices.size * 2
+        for (j in sindhiUnits.indices) {
+          if (claimedUnitIndices[j]) continue
+          val candidate = sindhiUnits[j]
+          // Skip overly long idioms that swallow multiple words
+          if (candidate.split(' ').size > 3) continue
+          val score =
+            scoreMatch(
+              arabicWord = arWord,
+              urduPhrase = urPhrase,
+              sindhiPhrase = candidate,
+              distancePenalty = abs(j - expectedIdx) * 0.05,
+            )
+          if (score > bestScore) {
+            bestScore = score
+            bestIdx = j
+          }
+        }
 
-    for (idx in unmatchedIndices) {
-      val glossFromUrdu = translateUrduPhraseToSindhi(urduWords[idx])
-      if (canMapSequentially && remainingCursor < remainingSindhiIndices.size) {
-        val candidate = sindhiUnits[remainingSindhiIndices[remainingCursor]]
-        val urScore = scoreMatch(arabicWords[idx], urduWords[idx], candidate, 0.0)
-        if (urScore >= 0.22 || unmatchedIndices.size == remainingSindhiIndices.size) {
-          claimedUnitIndices[remainingSindhiIndices[remainingCursor]] = true
-          remainingCursor++
-          result[idx] = candidate
-          continue
+        if (bestIdx >= 0 && bestScore >= 0.72) {
+          claimedUnitIndices[bestIdx] = true
+          result[i] = sindhiUnits[bestIdx]
         }
       }
-      result[idx] = glossFromUrdu
     }
 
     return result.mapIndexed { idx, value ->
-      value?.takeIf { it.isNotBlank() } ?: translateUrduPhraseToSindhi(urduWords[idx])
+      value.takeIf { it.isNotBlank() }
+        ?: SindhiQuranLexicon.translateUrduPhraseToSindhi(urduWords[idx])
     }
   }
 
@@ -393,10 +233,7 @@ object WordAlignmentHelper {
         if (sdTok == normAr || (arRoot.length >= 2 && sdTok == arRoot)) {
           best = maxOf(best, 0.96)
         } else if (arRoot.length >= 3 && (sdTok.contains(arRoot) || arRoot.contains(sdTok))) {
-          best = maxOf(best, 0.78)
-        } else if (normAr.length >= 3) {
-          val sim = diceSimilarity(arRoot, sdTok)
-          if (sim >= 0.58) best = maxOf(best, sim * 0.85)
+          best = maxOf(best, 0.80)
         }
       }
     }
@@ -418,49 +255,19 @@ object WordAlignmentHelper {
         }
       }
 
-      if (normUr.length >= 2) {
+      if (normUr.length >= 3) {
         for (sdTok in normSindhiTokens) {
           if (sdTok == normUr) {
             best = maxOf(best, 0.90)
           } else {
             val sim = diceSimilarity(normUr, sdTok)
-            if (sim >= 0.62) best = maxOf(best, sim * 0.84)
+            if (sim >= 0.72) best = maxOf(best, sim * 0.88)
           }
         }
       }
     }
 
-    // Also handle multi-word Urdu phrases like "بے شک" or single stop words when phrase is short
-    val trimmedUr = urduPhrase.trim()
-    urduToSindhiGlossary[trimmedUr]?.forEach { target ->
-      val normTarget = normalizeSkeleton(target)
-      if (normSindhiTokens.any { it == normTarget || it.contains(normTarget) }) {
-        best = maxOf(best, 0.88)
-      }
-    }
-
     return (best - distancePenalty).coerceAtLeast(0.0)
-  }
-
-  private fun translateUrduPhraseToSindhi(urduPhrase: String): String {
-    val clean = urduPhrase.trim()
-    if (clean.isEmpty()) return ""
-    urduToSindhiGlossary[clean]?.firstOrNull()?.let { return it }
-
-    val tokens = tokenizeCleanWords(clean)
-    if (tokens.isEmpty()) return clean
-    val mapped =
-      tokens.map { tok ->
-        urduToSindhiGlossary[tok]?.firstOrNull()
-          ?: urduToSindhiGlossary[normalizeSkeleton(tok)]?.firstOrNull()
-          ?: tok
-            .replace('ی', 'ي')
-            .replace('ے', 'ي')
-            .replace('ک', 'ڪ')
-            .replace('ہ', 'ه')
-            .replace("وں", "ن")
-      }
-    return mapped.joinToString(" ")
   }
 
   private fun groupSouthAsianPhrases(text: String, postpositions: Set<String>): List<String> {
@@ -525,9 +332,9 @@ object WordAlignmentHelper {
           'ك', 'ک', 'ڪ' -> 'ك'
           'ه', 'ھ', 'ہ', 'ة', 'ۃ' -> 'ه'
           'ؤ' -> 'و'
-          'ٹ' -> 'ت'
-          'ڈ', 'ڏ' -> 'د'
-          'ڑ' -> 'ر'
+          'ٹ', 'ٽ' -> 'ت'
+          'ڈ', 'ڏ', 'ڊ' -> 'د'
+          'ڑ', 'ڙ' -> 'ر'
           'ڳ', 'ڱ', 'گ' -> 'گ'
           'ڄ', 'ڃ' -> 'ج'
           'ٻ' -> 'ب'
@@ -564,29 +371,66 @@ object WordAlignmentHelper {
           .put("en", w.englishTranslation.orEmpty())
       )
     }
-    return arr.toString()
+    return JSONObject().put("v", WORDS_JSON_VERSION).put("words", arr).toString()
   }
 
-  fun decodeWordsJson(raw: String?): List<AyahWordItem> {
+  fun decodeWordsJson(
+    raw: String?,
+    sindhiTextFallback: String? = null,
+  ): List<AyahWordItem> {
     if (raw.isNullOrBlank()) return emptyList()
-    return runCatching {
-      val arr = JSONArray(raw)
-      buildList {
-        for (i in 0 until arr.length()) {
-          val obj = arr.optJSONObject(i) ?: continue
-          val ar = obj.optString("ar").trim()
-          if (ar.isEmpty()) continue
-          add(
-            AyahWordItem(
-              position = obj.optInt("p", i + 1),
-              arabicWord = ar,
-              urduTranslation = obj.optString("ur").takeIf { it.isNotBlank() },
-              sindhiTranslation = obj.optString("sd").takeIf { it.isNotBlank() },
-              englishTranslation = obj.optString("en").takeIf { it.isNotBlank() },
-            )
-          )
+    val trimmed = raw.trimStart()
+    if (trimmed.startsWith("{")) {
+      return runCatching {
+        val root = JSONObject(trimmed)
+        val version = root.optInt("v", 1)
+        val arr = root.optJSONArray("words") ?: return emptyList()
+        val parsed = parseWordArray(arr)
+        if (version >= WORDS_JSON_VERSION) {
+          parsed
+        } else {
+          recomputeSindhiMeanings(parsed, sindhiTextFallback)
         }
-      }
+      }.getOrDefault(emptyList())
+    }
+    // Legacy v1 JSON array: keep authentic Arabic/Urdu/English glosses and recompute accurate Sindhi
+    return runCatching {
+      val arr = JSONArray(trimmed)
+      recomputeSindhiMeanings(parseWordArray(arr), sindhiTextFallback)
     }.getOrDefault(emptyList())
+  }
+
+  private fun parseWordArray(arr: JSONArray): List<AyahWordItem> =
+    buildList {
+      for (i in 0 until arr.length()) {
+        val obj = arr.optJSONObject(i) ?: continue
+        val ar = obj.optString("ar").trim()
+        if (ar.isEmpty()) continue
+        add(
+          AyahWordItem(
+            position = obj.optInt("p", i + 1),
+            arabicWord = ar,
+            urduTranslation = obj.optString("ur").takeIf { it.isNotBlank() },
+            sindhiTranslation = obj.optString("sd").takeIf { it.isNotBlank() },
+            englishTranslation = obj.optString("en").takeIf { it.isNotBlank() },
+          )
+        )
+      }
+    }
+
+  private fun recomputeSindhiMeanings(
+    words: List<AyahWordItem>,
+    sindhiTextFallback: String?,
+  ): List<AyahWordItem> {
+    if (words.isEmpty()) return emptyList()
+    val recomputed =
+      alignSindhiMeanings(
+        arabicWords = words.map { it.arabicWord },
+        urduWords = words.map { it.urduTranslation.orEmpty() },
+        sindhiText = sindhiTextFallback,
+      )
+    return words.mapIndexed { idx, item ->
+      item.copy(sindhiTranslation = recomputed.getOrNull(idx) ?: item.sindhiTranslation)
+    }
   }
 }

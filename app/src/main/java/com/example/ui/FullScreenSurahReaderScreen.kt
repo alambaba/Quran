@@ -275,7 +275,7 @@ fun FullScreenSurahReaderScreen(
           modifier = Modifier.fillMaxWidth().statusBarsPadding(),
         ) {
           Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             Row(
@@ -314,11 +314,11 @@ fun FullScreenSurahReaderScreen(
               }
             }
 
-            // Simple Clear Row: Word-by-Word/Plain toggle + Optional Font -/+ + All Options button
+            // Simple Clear Row: Word-by-Word/Plain toggle + Font -/Auto/+ + Options button
             Row(
               modifier = Modifier.fillMaxWidth(),
               verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
               Surface(
                 onClick = { onSetWordByWordEnabled(!wordByWordEnabled) },
@@ -329,22 +329,28 @@ fun FullScreenSurahReaderScreen(
                 contentColor =
                   if (wordByWordEnabled) MaterialTheme.colorScheme.onPrimary
                   else MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("reader_word_mode_toggle"),
+                modifier =
+                  Modifier.weight(1f)
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("reader_word_mode_toggle"),
               ) {
                 Row(
-                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
                   verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(4.dp),
+                  horizontalArrangement = Arrangement.Center,
                 ) {
                   Icon(
                     imageVector = Icons.Rounded.Tag,
                     contentDescription = null,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(16.dp),
                   )
+                  Spacer(Modifier.width(4.dp))
                   Text(
                     text = if (wordByWordEnabled) "لفظ بہ لفظ" else "سادو ترجمو",
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                   )
                 }
               }
@@ -369,12 +375,14 @@ fun FullScreenSurahReaderScreen(
                   if (autoFitFontEnabled) MaterialTheme.colorScheme.primary
                   else MaterialTheme.colorScheme.surfaceVariant,
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("auto_fit_font_badge"),
+                modifier =
+                  Modifier.defaultMinSize(minWidth = 52.dp, minHeight = 48.dp)
+                    .testTag("auto_fit_font_badge"),
               ) {
                 Row(
-                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
                   verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(4.dp),
+                  horizontalArrangement = Arrangement.Center,
                 ) {
                   Icon(
                     imageVector = Icons.Rounded.FormatSize,
@@ -382,12 +390,14 @@ fun FullScreenSurahReaderScreen(
                     tint =
                       if (autoFitFontEnabled) MaterialTheme.colorScheme.onPrimary
                       else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(15.dp),
                   )
+                  Spacer(Modifier.width(3.dp))
                   Text(
                     text = if (autoFitFontEnabled) "آٽو" else "$fontSizeSp",
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
                     color =
                       if (autoFitFontEnabled) MaterialTheme.colorScheme.onPrimary
                       else MaterialTheme.colorScheme.onSurface,
@@ -409,22 +419,28 @@ fun FullScreenSurahReaderScreen(
                 )
               }
 
-              Spacer(Modifier.weight(1f))
-
               Surface(
                 onClick = onOpenOptions,
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("reader_top_options_button"),
+                modifier =
+                  Modifier.defaultMinSize(minWidth = 68.dp, minHeight = 48.dp)
+                    .testTag("reader_top_options_button"),
               ) {
                 Row(
-                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
                   verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(4.dp),
+                  horizontalArrangement = Arrangement.Center,
                 ) {
-                  Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
-                  Text("آپشن", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                  Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
+                  Spacer(Modifier.width(4.dp))
+                  Text(
+                    text = "آپشن",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                  )
                 }
               }
             }
@@ -757,7 +773,7 @@ fun FullScreenSurahReaderScreen(
 
                       Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                         modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
                       ) {
                         Icon(
@@ -772,6 +788,7 @@ fun FullScreenSurahReaderScreen(
                           color = MaterialTheme.colorScheme.onSurfaceVariant,
                           maxLines = 1,
                           overflow = TextOverflow.Ellipsis,
+                          textAlign = TextAlign.Center,
                         )
                       }
 

@@ -128,7 +128,7 @@ class QuranViewModel(
     val elevenLabsVoices: StateFlow<List<ElevenLabsVoice>> =
         _elevenLabsVoices.asStateFlow()
 
-    private val quranAiAssistant = QuranAiAssistant()
+    private val quranAiAssistant = QuranAiAssistant(quranRepository.appContext)
     private val _geminiMessages = MutableStateFlow<List<GeminiChatMessage>>(emptyList())
     val geminiMessages: StateFlow<List<GeminiChatMessage>> = _geminiMessages.asStateFlow()
 
@@ -1598,11 +1598,14 @@ class QuranViewModel(
                     throw e
                 } catch (e: Exception) {
                     Log.e(TAG, "Gemini generation failed", e)
-                    _geminiState.value =
-                        GeminiUiState.Error(
-                            e.localizedMessage
-                                ?: "Gemini کان جواب وٺڻ ۾ مسئلو آيو"
-                        )
+                    val rawMsg = e.localizedMessage.orEmpty()
+                    val friendlyMsg =
+                        if (rawMsg.contains("FirebaseApp is not initialized", ignoreCase = true)) {
+                            "هن APK ۾ Firebase سيٽ اپ (google-services.json) فعال ناهي — مهرباني ڪري تازي بلڊ انسٽال ڪريو."
+                        } else {
+                            rawMsg.ifBlank { "Gemini کان جواب وٺڻ ۾ مسئلو آيو" }
+                        }
+                    _geminiState.value = GeminiUiState.Error(friendlyMsg)
                 }
             }
     }

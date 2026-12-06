@@ -45,6 +45,9 @@ class QuranRepository(
   private val context: Context,
   private val dao: QuranDao = QuranDatabase.getInstance(context).quranDao(),
 ) {
+  val appContext: Context
+    get() = context.applicationContext
+
   private val prefs by lazy {
     context.applicationContext.getSharedPreferences("quran_reader_prefs", Context.MODE_PRIVATE)
   }
@@ -465,7 +468,7 @@ class QuranRepository(
           cached.any { !it.sindhiText.isNullOrBlank() } &&
           cached.any { !it.englishText.isNullOrBlank() } &&
           cached.first().juz > 0 &&
-          cached.any { !it.wordsJson.isNullOrBlank() }
+          cached.all { WordAlignmentHelper.isCurrentWordsJson(it.wordsJson) }
         ) {
           return@withContext Result.success(cached.map { it.toModel() })
         }
@@ -606,7 +609,7 @@ class QuranRepository(
 
   private fun CachedAyahEntity.toModel(): AyahItem {
     val decodedWords: List<AyahWordItem> =
-      WordAlignmentHelper.decodeWordsJson(wordsJson).ifEmpty {
+      WordAlignmentHelper.decodeWordsJson(wordsJson, sindhiTextFallback = sindhiText).ifEmpty {
         WordAlignmentHelper.buildAyahWords(
           arabicText = arabicText,
           urduText = urduText,

@@ -198,33 +198,48 @@ fun DiscoverTabContent(
               )
             }
 
-            FlowRow(
+            Row(
               modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-              verticalArrangement = Arrangement.spacedBy(8.dp),
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
               Button(
                 onClick = { onResumeBookmark(resumeBookmark, true) },
                 shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                 modifier =
-                  Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                  Modifier.weight(1f)
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 50.dp)
                     .testTag("resume_bookmark_play_button"),
               ) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = "تلاوت جاري رکو")
-                Spacer(Modifier.width(6.dp))
-                Text("تلاوت جاري رکو", fontSize = 15.sp)
+                Icon(Icons.Rounded.PlayArrow, contentDescription = "تلاوت جاري رکو", modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(
+                  text = "تلاوت جاري رکو",
+                  fontSize = 14.sp,
+                  fontWeight = FontWeight.Bold,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
               }
 
               FilledTonalButton(
                 onClick = { onResumeBookmark(resumeBookmark, false) },
                 shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                 modifier =
-                  Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                  Modifier.weight(1f)
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 50.dp)
                     .testTag("resume_bookmark_read_button"),
               ) {
-                Icon(Icons.Rounded.MenuBook, contentDescription = "آيت تي وڃو")
-                Spacer(Modifier.width(6.dp))
-                Text("آيت تي وڃو", fontSize = 15.sp)
+                Icon(Icons.Rounded.MenuBook, contentDescription = "آيت تي وڃو", modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(
+                  text = "آيت تي وڃو",
+                  fontSize = 14.sp,
+                  fontWeight = FontWeight.Bold,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
               }
             }
           }
@@ -307,65 +322,113 @@ fun DiscoverTabContent(
               )
             }
 
-            FlowRow(
+            Column(
               modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-              verticalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-              Button(
-                onClick = { onPlaySelection(selectedReciter, selectedSurah, selectedLanguage) },
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag("dashboard_play_button"),
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
               ) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = "پلي")
-                Spacer(Modifier.width(6.dp))
-                Text("تلاوت هلايو", style = MaterialTheme.typography.labelLarge, fontSize = 15.sp)
+                Button(
+                  onClick = { onPlaySelection(selectedReciter, selectedSurah, selectedLanguage) },
+                  shape = RoundedCornerShape(14.dp),
+                  contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                  modifier =
+                    Modifier.weight(1f)
+                      .defaultMinSize(minWidth = 48.dp, minHeight = 50.dp)
+                      .testTag("dashboard_play_button"),
+                ) {
+                  Icon(Icons.Rounded.PlayArrow, contentDescription = "پلي", modifier = Modifier.size(18.dp))
+                  Spacer(Modifier.width(4.dp))
+                  Text(
+                    text = "تلاوت هلايو",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+
+                FilledTonalButton(
+                  onClick = { onOpenFullScreenReader(selectedSurah) },
+                  shape = RoundedCornerShape(14.dp),
+                  contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                  modifier =
+                    Modifier.weight(1f)
+                      .defaultMinSize(minWidth = 48.dp, minHeight = 50.dp)
+                      .testTag("fullscreen_reader_button"),
+                ) {
+                  Icon(Icons.Rounded.Fullscreen, contentDescription = "پوري اسڪرين", modifier = Modifier.size(18.dp))
+                  Spacer(Modifier.width(4.dp))
+                  Text(
+                    text = "پوري اسڪرين",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
               }
 
-              FilledTonalButton(
-                onClick = { onOpenFullScreenReader(selectedSurah) },
-                shape = RoundedCornerShape(14.dp),
-                modifier =
-                  Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag("fullscreen_reader_button"),
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
               ) {
-                Icon(Icons.Rounded.Fullscreen, contentDescription = "پوري اسڪرين")
-                Spacer(Modifier.width(6.dp))
-                Text("پوري اسڪرين تي پڙهو", style = MaterialTheme.typography.labelLarge, fontSize = 15.sp)
-              }
+                FilledTonalButton(
+                  onClick = { onToggleFavorite(selectedReciter, selectedSurah, selectedLanguage) },
+                  shape = RoundedCornerShape(14.dp),
+                  contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                  modifier =
+                    Modifier.weight(1f)
+                      .defaultMinSize(minWidth = 48.dp, minHeight = 50.dp)
+                      .testTag("dashboard_favorite_button"),
+                ) {
+                  Icon(
+                    imageVector =
+                      if (isCurrentFav) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                    contentDescription = "پسنديده",
+                    tint =
+                      if (isCurrentFav) MaterialTheme.colorScheme.error
+                      else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                  )
+                  Spacer(Modifier.width(4.dp))
+                  Text(
+                    text = if (isCurrentFav) "محفوظ" else "پسنديده",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
 
-              FilledTonalButton(
-                onClick = { onToggleFavorite(selectedReciter, selectedSurah, selectedLanguage) },
-                shape = RoundedCornerShape(14.dp),
-                modifier =
-                  Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag("dashboard_favorite_button"),
-              ) {
-                Icon(
-                  imageVector =
-                    if (isCurrentFav) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
-                  contentDescription = "پسنديده",
-                  tint =
-                    if (isCurrentFav) MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.primary,
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(if (isCurrentFav) "محفوظ" else "پسنديده", fontSize = 15.sp)
-              }
-
-              FilledTonalButton(
-                onClick = { onDownloadOffline(selectedReciter, selectedSurah, selectedLanguage) },
-                shape = RoundedCornerShape(14.dp),
-                modifier =
-                  Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag("dashboard_download_button"),
-              ) {
-                Icon(
-                  imageVector =
-                    if (isCurrentDownloaded) Icons.Rounded.CheckCircle
-                    else Icons.Rounded.DownloadForOffline,
-                  contentDescription = "آف لائن ڊائون لوڊ",
-                  tint = MaterialTheme.colorScheme.primary,
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(if (isCurrentDownloaded) "آف لائن تيار" else "ڊائون لوڊ", fontSize = 15.sp)
+                FilledTonalButton(
+                  onClick = { onDownloadOffline(selectedReciter, selectedSurah, selectedLanguage) },
+                  shape = RoundedCornerShape(14.dp),
+                  contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                  modifier =
+                    Modifier.weight(1f)
+                      .defaultMinSize(minWidth = 48.dp, minHeight = 50.dp)
+                      .testTag("dashboard_download_button"),
+                ) {
+                  Icon(
+                    imageVector =
+                      if (isCurrentDownloaded) Icons.Rounded.CheckCircle
+                      else Icons.Rounded.DownloadForOffline,
+                    contentDescription = "آف لائن ڊائون لوڊ",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                  )
+                  Spacer(Modifier.width(4.dp))
+                  Text(
+                    text = if (isCurrentDownloaded) "آف لائن تيار" else "ڊائون لوڊ",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
               }
             }
           }
