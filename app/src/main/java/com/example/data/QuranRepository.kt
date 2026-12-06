@@ -11,7 +11,6 @@ import com.example.data.remote.QuranComWordDto
 import com.example.data.remote.QuranNetworkClients
 import com.example.model.AyahItem
 import com.example.model.AyahWordItem
-import com.example.model.ElevenLabsDefaults
 import com.example.model.ElevenLabsModelOption
 import com.example.model.ElevenLabsVoice
 import com.example.model.ReaderDisplayMode
@@ -67,6 +66,27 @@ class QuranRepository(
         .putString("elevenlabs_model_id", ElevenLabsModelOption.ELEVEN_V4.modelId)
         .apply()
     }
+    if (!prefs.getBoolean("elevenlabs_clone_only_migrated_v1", false)) {
+      val legacyBuiltInIds =
+        setOf(
+          "JBFqnCBsd6RMkjVDRZzb",
+          "pNInz6obpgDQGcFmaJgB",
+          "TX3LPaxmHKxFdv7VOQHJ",
+          "EXAVITQu4vr4xnSDxMaL",
+          "21m00Tcm4TlvDq8ikWAM",
+        )
+      val currentId = prefs.getString("elevenlabs_voice_id", null)?.trim().orEmpty()
+      val customIds = getCustomElevenLabsVoices().map { it.voiceId }.toSet()
+      val editor = prefs.edit().putBoolean("elevenlabs_clone_only_migrated_v1", true)
+      if (currentId in legacyBuiltInIds || (currentId.isNotEmpty() && currentId !in customIds)) {
+        val replacement = customIds.firstOrNull().orEmpty()
+        editor.putString("elevenlabs_voice_id", replacement)
+        if (replacement.isEmpty()) {
+          editor.putBoolean("use_elevenlabs_sindhi", false)
+        }
+      }
+      editor.apply()
+    }
   }
 
   fun hasElevenLabsApiKey(): Boolean {
@@ -107,8 +127,10 @@ class QuranRepository(
 
   fun getSelectedElevenLabsVoiceId(): String =
     prefs.getString("elevenlabs_voice_id", null)
-      ?.takeIf { it.isNotBlank() }
-      ?: ElevenLabsDefaults.builtInVoices.first().voiceId
+      ?.trim()
+      ?.takeIf { id -> id.isNotEmpty() && getCustomElevenLabsVoices().any { it.voiceId == id } }
+      ?: getCustomElevenLabsVoices().firstOrNull()?.voiceId
+      ?: ""
 
   fun setSelectedElevenLabsVoiceId(voiceId: String) {
     prefs.edit().putString("elevenlabs_voice_id", voiceId.trim()).apply()
@@ -276,6 +298,7 @@ class QuranRepository(
         val cached = dao.getCachedAyahs(surahNumber)
         if (cached.isNotEmpty() &&
           cached.any { !it.sindhiText.isNullOrBlank() } &&
+          cached.any { !it.englishText.isNullOrBlank() } &&
           cached.first().juz > 0 &&
           cached.any { !it.wordsJson.isNullOrBlank() }
         ) {
@@ -299,26 +322,33 @@ class QuranRepository(
               emptyMap()
             }
           }
-          val wordsDeferred = async { fetchChapterWordByWordUrdu(surahNumber) }
+          val wordsUrduDeferred = async { fetchChapterWordByWord(surahNumber, "ur") }
+          val wordsEnglishDeferred = async { fetchChapterWordByWord(surahNumber, "en") }
 
           val multiResp = multiDeferred.await()
           val sindhiMap = sindhiDeferred.await()
           val urduAudioMap = urduAudioDeferred.await()
-          val wordsByAyah = wordsDeferred.await()
+          val wordsUrduByAyah = wordsUrduDeferred.await()
+          val wordsEnglishByAyah = wordsEnglishDeferred.await()
 
           val arabicAyahs = multiResp.data.getOrNull(0)?.ayahs.orEmpty()
           val urduAyahs = multiResp.data.getOrNull(1)?.ayahs.orEmpty()
+          val englishAyahs = multiResp.data.getOrNull(2)?.ayahs.orEmpty()
           val urduTextMap = urduAyahs.associate { it.numberInSurah to it.text }
+          val englishTextMap = englishAyahs.associate { it.numberInSurah to it.text }
 
           arabicAyahs.map { ayah ->
             val sindhi = sindhiMap[ayah.numberInSurah]
             val urdu = urduTextMap[ayah.numberInSurah]
+            val english = englishTextMap[ayah.numberInSurah]
             val wordItems =
               WordAlignmentHelper.buildAyahWords(
                 arabicText = ayah.text,
                 urduText = urdu,
                 sindhiText = sindhi,
-                remoteWords = wordsByAyah[ayah.numberInSurah].orEmpty(),
+                remoteWords = wordsUrduByAyah[ayah.numberInSurah].orEmpty(),
+                englishText = english,
+                remoteEnglishWords = wordsEnglishByAyah[ayah.numberInSurah].orEmpty(),
               )
             AyahItem(
               numberInSurah = ayah.numberInSurah,
@@ -326,6 +356,7 @@ class QuranRepository(
               arabicText = ayah.text,
               sindhiText = sindhi,
               urduText = urdu,
+              englishText = english,
               urduAudioUrl = urduAudioMap[ayah.numberInSurah],
               juz = ayah.juz,
               page = ayah.page,
@@ -348,6 +379,7 @@ class QuranRepository(
                 arabicText = item.arabicText,
                 sindhiText = item.sindhiText,
                 urduText = item.urduText,
+                englishText = item.englishText,
                 urduAudioUrl = item.urduAudioUrl,
                 juz = item.juz,
                 page = item.page,
@@ -415,6 +447,7 @@ class QuranRepository(
           urduText = urduText,
           sindhiText = sindhiText,
           remoteWords = emptyList(),
+          englishText = englishText,
         )
       }
     return AyahItem(
@@ -423,6 +456,7 @@ class QuranRepository(
       arabicText = arabicText,
       sindhiText = sindhiText,
       urduText = urduText,
+      englishText = englishText,
       urduAudioUrl = urduAudioUrl,
       juz = juz,
       page = page,
@@ -433,9 +467,17 @@ class QuranRepository(
     )
   }
 
-  private suspend fun fetchChapterWordByWordUrdu(surahNumber: Int): Map<Int, List<QuranComWordDto>> {
+  private suspend fun fetchChapterWordByWord(
+    surahNumber: Int,
+    languageCode: String,
+  ): Map<Int, List<QuranComWordDto>> {
     return try {
-      val firstPage = QuranNetworkClients.quranComV4Api.getChapterWords(chapterNumber = surahNumber, page = 1)
+      val firstPage =
+        QuranNetworkClients.quranComV4Api.getChapterWords(
+          chapterNumber = surahNumber,
+          language = languageCode,
+          page = 1,
+        )
       val allVerses = firstPage.verses.toMutableList()
       val totalPages = firstPage.pagination?.totalPages ?: 1
       if (totalPages > 1) {
@@ -445,6 +487,7 @@ class QuranRepository(
               async {
                 QuranNetworkClients.quranComV4Api.getChapterWords(
                   chapterNumber = surahNumber,
+                  language = languageCode,
                   page = pageNum,
                 )
               }

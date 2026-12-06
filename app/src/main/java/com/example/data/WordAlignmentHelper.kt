@@ -210,9 +210,18 @@ object WordAlignmentHelper {
     urduText: String?,
     sindhiText: String?,
     remoteWords: List<QuranComWordDto>,
+    englishText: String? = null,
+    remoteEnglishWords: List<QuranComWordDto> = emptyList(),
   ): List<AyahWordItem> {
     val cleanRemote =
       remoteWords.filter { dto ->
+        val wordText = (dto.textUthmani ?: dto.text).orEmpty().trim()
+        wordText.isNotEmpty() &&
+          (dto.charTypeName == "word" || (dto.charTypeName.isBlank() && !isAyahMarker(wordText)))
+      }
+
+    val cleanRemoteEn =
+      remoteEnglishWords.filter { dto ->
         val wordText = (dto.textUthmani ?: dto.text).orEmpty().trim()
         wordText.isNotEmpty() &&
           (dto.charTypeName == "word" || (dto.charTypeName.isBlank() && !isAyahMarker(wordText)))
@@ -259,12 +268,26 @@ object WordAlignmentHelper {
         sindhiText = sindhiText,
       )
 
+    val englishFallbackTokens =
+      if (!englishText.isNullOrBlank()) {
+        englishText.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+      } else {
+        emptyList()
+      }
+
     return baseArabicWords.mapIndexed { idx, (arabicWord, _) ->
+      val remoteEn =
+        cleanRemoteEn.getOrNull(idx)?.translation?.text?.trim()?.takeIf { it.isNotBlank() }
+      val resolvedEn =
+        remoteEn
+          ?: pickProportionalUnit(englishFallbackTokens, idx, baseArabicWords.size)
+          ?: englishText?.trim()?.takeIf { it.isNotBlank() }
       AyahWordItem(
         position = idx + 1,
         arabicWord = arabicWord,
         urduTranslation = resolvedUrdu[idx],
         sindhiTranslation = sindhiAlignments[idx],
+        englishTranslation = resolvedEn,
       )
     }
   }
@@ -538,6 +561,7 @@ object WordAlignmentHelper {
           .put("ar", w.arabicWord)
           .put("ur", w.urduTranslation.orEmpty())
           .put("sd", w.sindhiTranslation.orEmpty())
+          .put("en", w.englishTranslation.orEmpty())
       )
     }
     return arr.toString()
@@ -558,6 +582,7 @@ object WordAlignmentHelper {
               arabicWord = ar,
               urduTranslation = obj.optString("ur").takeIf { it.isNotBlank() },
               sindhiTranslation = obj.optString("sd").takeIf { it.isNotBlank() },
+              englishTranslation = obj.optString("en").takeIf { it.isNotBlank() },
             )
           )
         }

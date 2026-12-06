@@ -167,7 +167,7 @@ fun ElevenLabsVoiceSheet(
                 tint = MaterialTheme.colorScheme.primary,
               )
               Text(
-                text = "سنڌي ترجمي لاءِ ElevenLabs آواز",
+                text = "منهنجو ElevenLabs ڪلون آواز (سنڌي، اردو، English)",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary,
@@ -222,17 +222,20 @@ fun ElevenLabsVoiceSheet(
             ) {
               Column(modifier = Modifier.weight(1f)) {
                 Text(
-                  text = "ElevenLabs سنڌي آواز فعال ڪريو",
+                  text = "ElevenLabs منهنجو ڪلون آواز فعال ڪريو",
                   style = MaterialTheme.typography.titleMedium,
                   fontWeight = FontWeight.Bold,
                   color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
                   text =
-                    if (useElevenLabsForSindhi) {
-                      "فعال Voice ID: $selectedVoiceId"
-                    } else {
-                      "هن وقت فون جو عام TTS آواز چونڊيل آهي"
+                    when {
+                      useElevenLabsForSindhi && selectedVoiceId.isNotBlank() ->
+                        "سنڌي، اردو ۽ English لاءِ فعال Voice ID: $selectedVoiceId"
+                      selectedVoiceId.isBlank() ->
+                        "اڃا ڪو Voice ID شامل ناهي — هيٺ پنهنجو Voice ID شامل ڪريو"
+                      else ->
+                        "هن وقت فون جو عام TTS آواز چونڊيل آهي"
                     },
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -445,18 +448,34 @@ fun ElevenLabsVoiceSheet(
 
           HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
-          // Voice Library List (Custom Cloned Voices + Built-in ElevenLabs Voices)
+          // Voice Library List (User's Custom Cloned Voices Only)
           Text(
-            text = "موجود ElevenLabs ۽ ڪلون آواز (${voices.size})",
+            text = "منهنجا محفوظ ڪلون آواز (${voices.size})",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.primary,
           )
 
-          Column(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            voices.forEach { voice ->
+          if (voices.isEmpty()) {
+            Surface(
+              color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+              shape = RoundedCornerShape(14.dp),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+              modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            ) {
+              Text(
+                text =
+                  "اڃا ڪو ڪلون Voice ID شامل ناهي. مٿي پنهنجو ElevenLabs Voice ID لکي یا پيسٽ ڪري شامل ڪريو — پوءِ اهائي توهان جي آواز سنڌي، اردو ۽ English ترجمي ۾ هلندي.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(14.dp),
+              )
+            }
+          } else {
+            Column(
+              modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              voices.forEach { voice ->
               val isSelected = voice.voiceId == selectedVoiceId
               Card(
                 onClick = { onSelectVoice(voice.voiceId) },
@@ -556,6 +575,7 @@ fun ElevenLabsVoiceSheet(
               }
             }
             Spacer(Modifier.height(4.dp))
+          }
           }
         }
       }

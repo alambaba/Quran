@@ -117,6 +117,7 @@ fun FullScreenSurahReaderScreen(
   onSelectSurah: (SurahInfo) -> Unit,
   onOpenArabicQariPicker: () -> Unit,
   onOpenVoiceSettings: () -> Unit,
+  onAskGeminiAboutAyah: (AyahItem) -> Unit,
   onSetWordByWordEnabled: (Boolean) -> Unit,
   onSetAutoFitFontEnabled: (Boolean) -> Unit,
   onSetImmersiveFullScreen: (Boolean) -> Unit,
@@ -214,10 +215,14 @@ fun FullScreenSurahReaderScreen(
       if (selectedLanguage == TranslationLanguage.NONE) TranslationLanguage.SINDHI
       else selectedLanguage
     val translation =
-      if (effectiveLang == TranslationLanguage.URDU) {
-        ayah.urduText?.takeIf { it.isNotBlank() } ?: ayah.sindhiText.orEmpty()
-      } else {
-        ayah.sindhiText?.takeIf { it.isNotBlank() } ?: ayah.urduText.orEmpty()
+      when (effectiveLang) {
+        TranslationLanguage.URDU ->
+          ayah.urduText?.takeIf { it.isNotBlank() } ?: ayah.sindhiText.orEmpty()
+        TranslationLanguage.ENGLISH ->
+          ayah.englishText?.takeIf { it.isNotBlank() } ?: ayah.sindhiText.orEmpty()
+        TranslationLanguage.SINDHI,
+        TranslationLanguage.NONE ->
+          ayah.sindhiText?.takeIf { it.isNotBlank() } ?: ayah.urduText.orEmpty()
       }
     val copiedText =
       buildString {
@@ -598,7 +603,7 @@ fun FullScreenSurahReaderScreen(
                     modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.SpaceBetween,
                   ) {
-                    // Top Header Line: Surah Number, Ayah Number, Copy, and Bookmark — same line, same 48.dp size
+                    // Top Header Line: Transparent Surah Number, Ayah Number, Copy, and Bookmark — same line, same 48.dp size, zero background
                     val isAyahBookmarked = "${surah.number}_${ayah.numberInSurah}" in savedBookmarkKeys
                     Row(
                       modifier = Modifier.fillMaxWidth(),
@@ -608,100 +613,75 @@ fun FullScreenSurahReaderScreen(
                       Row(
                         modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                       ) {
-                        Surface(
-                          color = MaterialTheme.colorScheme.surfaceVariant,
-                          shape = RoundedCornerShape(12.dp),
-                          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
+                        Box(
                           modifier =
                             Modifier.height(48.dp)
+                              .padding(horizontal = 4.dp)
                               .testTag("surah_number_badge_${ayah.numberInSurah}"),
+                          contentAlignment = Alignment.Center,
                         ) {
-                          Box(
-                            modifier = Modifier.padding(horizontal = 10.dp),
-                            contentAlignment = Alignment.Center,
-                          ) {
-                            Text(
-                              text = "سورة ${surah.number}",
-                              style = MaterialTheme.typography.labelLarge,
-                              fontSize = 14.sp,
-                              fontWeight = FontWeight.Bold,
-                              color = MaterialTheme.colorScheme.onSurface,
-                              maxLines = 1,
-                              overflow = TextOverflow.Ellipsis,
-                            )
-                          }
+                          Text(
+                            text = "سورة ${surah.number}",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                          )
                         }
 
-                        Surface(
-                          color =
-                            if (isCurrentAyah) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.secondaryContainer,
-                          shape = RoundedCornerShape(12.dp),
+                        Box(
                           modifier =
                             Modifier.height(48.dp)
+                              .padding(horizontal = 4.dp)
                               .testTag("ayah_number_badge_${ayah.numberInSurah}"),
+                          contentAlignment = Alignment.Center,
                         ) {
-                          Box(
-                            modifier = Modifier.padding(horizontal = 10.dp),
-                            contentAlignment = Alignment.Center,
-                          ) {
-                            Text(
-                              text = "آيت ${ayah.numberInSurah}/${ayahsState.data.size}",
-                              style = MaterialTheme.typography.labelLarge,
-                              fontSize = 14.sp,
-                              fontWeight = FontWeight.Bold,
-                              color =
-                                if (isCurrentAyah) MaterialTheme.colorScheme.onPrimary
-                                else MaterialTheme.colorScheme.onSecondaryContainer,
-                              maxLines = 1,
-                              overflow = TextOverflow.Ellipsis,
-                            )
-                          }
+                          Text(
+                            text = "آيت ${ayah.numberInSurah}/${ayahsState.data.size}",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                          )
                         }
                       }
 
-                      Surface(
+                      IconButton(
                         onClick = { copyAyahWithTranslation(ayah) },
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                        contentColor = MaterialTheme.colorScheme.primary,
                         modifier =
                           Modifier.size(48.dp)
                             .testTag("copy_ayah_button_${ayah.numberInSurah}"),
                       ) {
-                        Box(contentAlignment = Alignment.Center) {
-                          Icon(
-                            imageVector = Icons.Rounded.ContentCopy,
-                            contentDescription = "عربي ۽ ترجمو ڪاپي ڪريو",
-                            modifier = Modifier.size(22.dp),
-                          )
-                        }
+                        Icon(
+                          imageVector = Icons.Rounded.ContentCopy,
+                          contentDescription = "عربي ۽ ترجمو ڪاپي ڪريو",
+                          tint = MaterialTheme.colorScheme.primary,
+                          modifier = Modifier.size(22.dp),
+                        )
                       }
 
-                      Surface(
+                      IconButton(
                         onClick = { onToggleBookmark(ayah) },
-                        shape = RoundedCornerShape(12.dp),
-                        color =
-                          if (isAyahBookmarked) MaterialTheme.colorScheme.secondaryContainer
-                          else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                        contentColor =
-                          if (isAyahBookmarked) MaterialTheme.colorScheme.secondary
-                          else MaterialTheme.colorScheme.primary,
                         modifier =
                           Modifier.size(48.dp)
                             .testTag("bookmark_ayah_button_${ayah.numberInSurah}"),
                       ) {
-                        Box(contentAlignment = Alignment.Center) {
-                          Icon(
-                            imageVector =
-                              if (isAyahBookmarked) Icons.Rounded.Bookmark
-                              else Icons.Outlined.BookmarkBorder,
-                            contentDescription = "آيت نشاني طور محفوظ ڪريو",
-                            modifier = Modifier.size(22.dp),
-                          )
-                        }
+                        Icon(
+                          imageVector =
+                            if (isAyahBookmarked) Icons.Rounded.Bookmark
+                            else Icons.Outlined.BookmarkBorder,
+                          contentDescription = "آيت نشاني طور محفوظ ڪريو",
+                          tint =
+                            if (isAyahBookmarked) MaterialTheme.colorScheme.secondary
+                            else MaterialTheme.colorScheme.primary,
+                          modifier = Modifier.size(22.dp),
+                        )
                       }
                     }
 
@@ -861,6 +841,7 @@ fun FullScreenSurahReaderScreen(
       onCopyAyah = ::copyAyahWithTranslation,
       onPlayFromAyah = onPlayFromAyah,
       onResumePlayback = onResumePlayback,
+      onAskGeminiAboutAyah = onAskGeminiAboutAyah,
       onDismiss = { inspectedAyah = null },
     )
   }

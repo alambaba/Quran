@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -66,6 +67,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -133,13 +135,21 @@ fun SingleAyahWordBody(
   var ttsTickWordPosition by remember(ayah.numberInSurah, surahNumber) { mutableIntStateOf(0) }
 
   val wordPairs =
-    remember(ayah.numberInSurah, ayah.arabicText, ayah.sindhiText, ayah.urduText, ayah.words) {
+    remember(
+      ayah.numberInSurah,
+      ayah.arabicText,
+      ayah.sindhiText,
+      ayah.urduText,
+      ayah.englishText,
+      ayah.words,
+    ) {
       ayah.words.ifEmpty {
         WordAlignmentHelper.buildAyahWords(
           arabicText = ayah.arabicText,
           urduText = ayah.urduText,
           sindhiText = ayah.sindhiText,
           remoteWords = emptyList(),
+          englishText = ayah.englishText,
         )
       }
     }
@@ -174,20 +184,33 @@ fun SingleAyahWordBody(
   val activeWordPosition: Int? = selectedWordPosition ?: liveWordPosition
 
   val translationString =
-    if (effectiveTranslationLang == TranslationLanguage.URDU) {
-      ayah.urduText?.takeIf { it.isNotBlank() } ?: "اردو ترجمہ دستیاب نہیں"
-    } else {
-      ayah.sindhiText?.takeIf { it.isNotBlank() } ?: "سنڌي ترجمو دستياب نه ٿي سگهيو"
+    when (effectiveTranslationLang) {
+      TranslationLanguage.URDU ->
+        ayah.urduText?.takeIf { it.isNotBlank() } ?: "اردو ترجمہ دستیاب نہیں"
+      TranslationLanguage.ENGLISH ->
+        ayah.englishText?.takeIf { it.isNotBlank() } ?: "English translation not available"
+      TranslationLanguage.SINDHI,
+      TranslationLanguage.NONE ->
+        ayah.sindhiText?.takeIf { it.isNotBlank() } ?: "سنڌي ترجمو دستياب نه ٿي سگهيو"
     }
 
   val translationFamily =
-    if (effectiveTranslationLang == TranslationLanguage.URDU) {
-      NotoUrduFontFamily
-    } else {
-      NotoSindhiFontFamily
+    when (effectiveTranslationLang) {
+      TranslationLanguage.URDU -> NotoUrduFontFamily
+      TranslationLanguage.ENGLISH -> FontFamily.SansSerif
+      TranslationLanguage.SINDHI,
+      TranslationLanguage.NONE -> NotoSindhiFontFamily
     }
   val translationLineHeightFactor =
-    if (effectiveTranslationLang == TranslationLanguage.URDU) 1.50f else 1.38f
+    when (effectiveTranslationLang) {
+      TranslationLanguage.URDU -> 1.50f
+      TranslationLanguage.ENGLISH -> 1.38f
+      TranslationLanguage.SINDHI,
+      TranslationLanguage.NONE -> 1.38f
+    }
+  val translationDirection =
+    if (effectiveTranslationLang == TranslationLanguage.ENGLISH) TextDirection.Ltr
+    else TextDirection.Rtl
 
   val showBismillah =
     isFirstPage && surahNumber != 9 && displayMode != ReaderDisplayMode.TRANSLATION_ONLY
@@ -440,6 +463,7 @@ fun SingleAyahWordBody(
           ) {
             Text(
               text = styledTranslationParagraph,
+              style = TextStyle(textDirection = translationDirection),
               fontFamily = translationFamily,
               fontSize = fitted.sentenceSp.sp,
               lineHeight = (fitted.sentenceSp * translationLineHeightFactor).sp,
@@ -451,6 +475,7 @@ fun SingleAyahWordBody(
         } else {
           Text(
             text = styledTranslationParagraph,
+            style = TextStyle(textDirection = translationDirection),
             fontFamily = translationFamily,
             fontSize = fitted.translationSp.sp,
             lineHeight = (fitted.translationSp * translationLineHeightFactor).sp,
@@ -559,14 +584,23 @@ private fun wordMeaningForLanguage(
   word: AyahWordItem,
   language: TranslationLanguage,
 ): String {
-  return if (language == TranslationLanguage.URDU) {
-    word.urduTranslation?.takeIf { it.isNotBlank() }
-      ?: word.sindhiTranslation?.takeIf { it.isNotBlank() }
-      ?: word.arabicWord
-  } else {
-    word.sindhiTranslation?.takeIf { it.isNotBlank() }
-      ?: word.urduTranslation?.takeIf { it.isNotBlank() }
-      ?: word.arabicWord
+  return when (language) {
+    TranslationLanguage.URDU ->
+      word.urduTranslation?.takeIf { it.isNotBlank() }
+        ?: word.sindhiTranslation?.takeIf { it.isNotBlank() }
+        ?: word.englishTranslation?.takeIf { it.isNotBlank() }
+        ?: word.arabicWord
+    TranslationLanguage.ENGLISH ->
+      word.englishTranslation?.takeIf { it.isNotBlank() }
+        ?: word.urduTranslation?.takeIf { it.isNotBlank() }
+        ?: word.sindhiTranslation?.takeIf { it.isNotBlank() }
+        ?: word.arabicWord
+    TranslationLanguage.SINDHI,
+    TranslationLanguage.NONE ->
+      word.sindhiTranslation?.takeIf { it.isNotBlank() }
+        ?: word.urduTranslation?.takeIf { it.isNotBlank() }
+        ?: word.englishTranslation?.takeIf { it.isNotBlank() }
+        ?: word.arabicWord
   }
 }
 
@@ -806,17 +840,26 @@ fun AyahDetailsBottomSheet(
   onCopyAyah: (AyahItem) -> Unit,
   onPlayFromAyah: (Int) -> Unit,
   onResumePlayback: () -> Unit,
+  onAskGeminiAboutAyah: (AyahItem) -> Unit = {},
   onDismiss: () -> Unit,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val wordPairs =
-    remember(ayah.numberInSurah, ayah.arabicText, ayah.sindhiText, ayah.urduText, ayah.words) {
+    remember(
+      ayah.numberInSurah,
+      ayah.arabicText,
+      ayah.sindhiText,
+      ayah.urduText,
+      ayah.englishText,
+      ayah.words,
+    ) {
       ayah.words.ifEmpty {
         WordAlignmentHelper.buildAyahWords(
           arabicText = ayah.arabicText,
           urduText = ayah.urduText,
           sindhiText = ayah.sindhiText,
           remoteWords = emptyList(),
+          englishText = ayah.englishText,
         )
       }
     }
@@ -945,12 +988,29 @@ fun AyahDetailsBottomSheet(
             lineHeight = 32.sp,
             color = MaterialTheme.colorScheme.onSurface,
           )
+
+          if (!ayah.englishText.isNullOrBlank()) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+            Text(
+              text = "English Translation",
+              style = MaterialTheme.typography.labelLarge,
+              fontSize = 15.sp,
+              color = MaterialTheme.colorScheme.secondary,
+            )
+            Text(
+              text = ayah.englishText,
+              style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
+              fontSize = 16.sp,
+              lineHeight = 24.sp,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+          }
         }
       }
 
       if (wordPairs.isNotEmpty()) {
         Text(
-          text = "لفظ به لفظ نمبر (عربي • سنڌي • اردو)",
+          text = "لفظ به لفظ نمبر (عربي • سنڌي • اردو • English)",
           style = MaterialTheme.typography.titleMedium,
           fontWeight = FontWeight.Bold,
           color = MaterialTheme.colorScheme.primary,
@@ -994,11 +1054,34 @@ fun AyahDetailsBottomSheet(
                       color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                   }
+                  word.englishTranslation?.takeIf { it.isNotBlank() }?.let { en ->
+                    Text(
+                      text = "EN: $en",
+                      style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
+                      color = MaterialTheme.colorScheme.secondary,
+                    )
+                  }
                 }
               }
             }
           }
         }
+      }
+
+      FilledTonalButton(
+        onClick = {
+          onDismiss()
+          onAskGeminiAboutAyah(ayah)
+        },
+        shape = RoundedCornerShape(14.dp),
+        modifier =
+          Modifier.fillMaxWidth()
+            .defaultMinSize(minWidth = 48.dp, minHeight = 50.dp)
+            .testTag("ayah_details_ask_gemini_button"),
+      ) {
+        Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
+        Spacer(Modifier.width(6.dp))
+        Text("Gemini AI کان آيت جو تفسير پڇو", fontSize = 15.sp, fontWeight = FontWeight.Bold)
       }
 
       Row(

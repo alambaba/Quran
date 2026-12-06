@@ -66,7 +66,7 @@ class QuranPlaybackController(
       ?.apply { setReferenceCounted(false) }
   }
 
-  // Interleaved Arabic -> Sindhi (ElevenLabs MP3 or Device TTS) state
+  // Interleaved Arabic -> Translation (ElevenLabs MP3 or Device TTS) state
   private var textToSpeech: TextToSpeech? = null
   private var isTtsReady: Boolean = false
   private var isSindhiInterleavedActive: Boolean = false
@@ -81,6 +81,7 @@ class QuranPlaybackController(
   private var sindhiQueueIndex: Int = 0
   private var activeReciter: Reciter? = null
   private var activeSurah: SurahInfo? = null
+  private var activeAudioMode: AudioTranslationMode = AudioTranslationMode.ARABIC_ONLY
   private var activeOfflineSurahAyahCount: Int = 0
   private var activeUseElevenLabs: Boolean = false
   private var activeElevenLabsVoiceId: String = ""
@@ -284,6 +285,7 @@ class QuranPlaybackController(
     isPlayingElevenLabsMp3 = false
     activeReciter = reciter
     activeSurah = surah
+    activeAudioMode = audioMode
     activeOfflineSurahAyahCount = surah.ayahCount
     activeUseElevenLabs = useElevenLabsForSindhi && elevenLabsVoiceId.isNotBlank()
     activeElevenLabsVoiceId = elevenLabsVoiceId.trim()
@@ -296,11 +298,25 @@ class QuranPlaybackController(
       ayahs.isNotEmpty() &&
         (audioMode != AudioTranslationMode.ARABIC_ONLY || !hasLocalFile)
 
-    isSindhiOnlyActive = useSyncedAyahs && audioMode == AudioTranslationMode.SINDHI_ONLY
-    isSindhiInterleavedActive =
+    val isTranslationOnlyMode =
+      audioMode == AudioTranslationMode.SINDHI_ONLY ||
+        audioMode == AudioTranslationMode.URDU_ONLY ||
+        audioMode == AudioTranslationMode.ENGLISH_ONLY
+
+    val shouldUseTranslationQueue =
       useSyncedAyahs &&
-        (audioMode == AudioTranslationMode.ARABIC_THEN_SINDHI ||
-          audioMode == AudioTranslationMode.SINDHI_ONLY)
+        when (audioMode) {
+          AudioTranslationMode.ARABIC_THEN_SINDHI,
+          AudioTranslationMode.SINDHI_ONLY,
+          AudioTranslationMode.ARABIC_THEN_ENGLISH,
+          AudioTranslationMode.ENGLISH_ONLY -> true
+          AudioTranslationMode.ARABIC_THEN_URDU,
+          AudioTranslationMode.URDU_ONLY -> activeUseElevenLabs
+          AudioTranslationMode.ARABIC_ONLY -> false
+        }
+
+    isSindhiOnlyActive = useSyncedAyahs && isTranslationOnlyMode
+    isSindhiInterleavedActive = shouldUseTranslationQueue
     val isOffline = hasLocalFile && !useSyncedAyahs
 
     _state.update {
@@ -321,9 +337,7 @@ class QuranPlaybackController(
         currentAyahNumber =
           if (useSyncedAyahs) startAyahNumber.coerceIn(1, surah.ayahCount) else 1,
         currentPhase =
-          if (audioMode == AudioTranslationMode.URDU_ONLY ||
-            audioMode == AudioTranslationMode.SINDHI_ONLY
-          ) {
+          if (isTranslationOnlyMode) {
             PlaybackPhase.TRANSLATION
           } else {
             PlaybackPhase.ARABIC
@@ -512,6 +526,15 @@ class QuranPlaybackController(
     }
   }
 
+  private fun resolveTargetTranslationLanguage(): TranslationLanguage =
+    when (activeAudioMode) {
+      AudioTranslationMode.ARABIC_THEN_URDU,
+      AudioTranslationMode.URDU_ONLY -> TranslationLanguage.URDU
+      AudioTranslationMode.ARABIC_THEN_ENGLISH,
+      AudioTranslationMode.ENGLISH_ONLY -> TranslationLanguage.ENGLISH
+      else -> TranslationLanguage.SINDHI
+    }
+
   private fun onArabicAyahFinishedInSindhiMode() {
     val ayah = sindhiQueue.getOrNull(sindhiQueueIndex)
     val surah = activeSurah
@@ -519,11 +542,26 @@ class QuranPlaybackController(
       advanceAfterSindhiTts()
       return
     }
-    val sindhiText = ayah.sindhiText?.trim().orEmpty()
-    if (sindhiText.isBlank()) {
+    val targetLang = resolveTargetTranslationLanguage()
+    val translationText =
+      when (targetLang) {
+        TranslationLanguage.URDU -> ayah.urduText?.trim().orEmpty()
+        TranslationLanguage.ENGLISH -> ayah.englishText?.trim().orEmpty()
+        TranslationLanguage.SINDHI,
+        TranslationLanguage.NONE -> ayah.sindhiText?.trim().orEmpty()
+      }
+    if (translationText.isBlank()) {
       advanceAfterSindhiTts()
       return
     }
+
+    val langBadge =
+      when (targetLang) {
+        TranslationLanguage.URDU -> "اردو ترجمو"
+        TranslationLanguage.ENGLISH -> "English Translation"
+        TranslationLanguage.SINDHI,
+        TranslationLanguage.NONE -> "سنڌي ترجمو"
+      }
 
     if (activeUseElevenLabs && activeElevenLabsVoiceId.isNotBlank()) {
       acquireTranslationWakeLock()
@@ -544,8 +582,8 @@ class QuranPlaybackController(
         scope.launch {
           val result =
             quranRepository.synthesizeSindhiElevenLabsAudio(
-              cacheKey = "${surah.number}_${ayah.numberInSurah}",
-              text = sindhiText,
+              cacheKey = "${surah.number}_${ayah.numberInSurah}_${targetLang.code}",
+              text = translationText,
               voiceId = activeElevenLabsVoiceId,
               modelId = activeElevenLabsModelId,
             )
@@ -568,7 +606,7 @@ class QuranPlaybackController(
               withController { player ->
                 val meta =
                   MediaMetadata.Builder()
-                    .setTitle("${surah.nameArabic} — آيت ${ayah.numberInSurah} (سنڌي ترجمو)")
+                    .setTitle("${surah.nameArabic} — آيت ${ayah.numberInSurah} ($langBadge)")
                     .setArtist("ElevenLabs: ${activeElevenLabsVoiceName.ifBlank { activeElevenLabsVoiceId }}")
                     .build()
                 val item =
@@ -587,26 +625,45 @@ class QuranPlaybackController(
               if (err is CancellationException) throw err
               val msg =
                 if (err is MissingElevenLabsKeyException) {
-                  "ElevenLabs API Key سيٽ ناهي — فون جي سنڌي آواز هلي رهي آهي"
+                  "ElevenLabs API Key سيٽ ناهي — فون جو عام آواز هلي رهيو آهي"
                 } else {
                   "ElevenLabs آواز ناڪام (${err.localizedMessage ?: "نيٽورڪ"}) — فون آواز هلي رهيو آهي"
                 }
               _state.update { it.copy(errorMessage = msg, isBuffering = false) }
-              speakWithDeviceTts(ayah, sindhiText)
+              speakWithDeviceTts(ayah, translationText, targetLang)
             }
         }
       return
     }
 
-    speakWithDeviceTts(ayah, sindhiText)
+    speakWithDeviceTts(ayah, translationText, targetLang)
   }
 
-  private fun speakWithDeviceTts(ayah: AyahItem, sindhiText: String) {
+  private fun speakWithDeviceTts(
+    ayah: AyahItem,
+    translationText: String,
+    targetLang: TranslationLanguage = TranslationLanguage.SINDHI,
+  ) {
     val tts = textToSpeech
     if (tts == null || !isTtsReady) {
       releaseTranslationWakeLock()
       advanceAfterSindhiTts()
       return
+    }
+
+    val preferredLocales =
+      when (targetLang) {
+        TranslationLanguage.ENGLISH -> listOf(Locale.US, Locale.ENGLISH)
+        TranslationLanguage.URDU -> listOf(Locale("ur", "PK"), Locale("ur"))
+        TranslationLanguage.SINDHI,
+        TranslationLanguage.NONE ->
+          listOf(Locale("sd", "PK"), Locale("sd"), Locale("ur", "PK"), Locale("ur"))
+      }
+    for (loc in preferredLocales) {
+      if (tts.isLanguageAvailable(loc) >= TextToSpeech.LANG_AVAILABLE) {
+        tts.language = loc
+        break
+      }
     }
 
     acquireTranslationWakeLock()
@@ -624,10 +681,10 @@ class QuranPlaybackController(
     }
 
     utteranceCounter += 1L
-    val uttId = "sd_utt_${ayah.numberInSurah}_$utteranceCounter"
+    val uttId = "${targetLang.code}_utt_${ayah.numberInSurah}_$utteranceCounter"
     activeUtteranceId = uttId
     tts.setSpeechRate(_state.value.playbackSpeed)
-    val result = tts.speak(sindhiText, TextToSpeech.QUEUE_FLUSH, null, uttId)
+    val result = tts.speak(translationText, TextToSpeech.QUEUE_FLUSH, null, uttId)
     if (result != TextToSpeech.SUCCESS) {
       releaseTranslationWakeLock()
       advanceAfterSindhiTts()

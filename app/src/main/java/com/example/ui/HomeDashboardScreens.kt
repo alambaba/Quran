@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -114,6 +115,7 @@ fun DiscoverTabContent(
   onOpenArabicQariPicker: () -> Unit,
   onOpenVoiceSettings: () -> Unit,
   onOpenOptions: () -> Unit,
+  onOpenGeminiAssistant: () -> Unit,
   onPlaySelection: (Reciter, SurahInfo, TranslationLanguage) -> Unit,
   onOpenFullScreenReader: (SurahInfo) -> Unit,
   onToggleFavorite: (Reciter, SurahInfo, TranslationLanguage) -> Unit,
@@ -377,9 +379,19 @@ fun DiscoverTabContent(
         when (displayMode) {
           ReaderDisplayMode.ARABIC_ONLY -> "صرف عربي"
           ReaderDisplayMode.TRANSLATION_ONLY ->
-            if (selectedLanguage == TranslationLanguage.URDU) "صرف اردو" else "صرف سنڌي"
+            when (selectedLanguage) {
+              TranslationLanguage.URDU -> "صرف اردو"
+              TranslationLanguage.ENGLISH -> "صرف English"
+              TranslationLanguage.SINDHI,
+              TranslationLanguage.NONE -> "صرف سنڌي"
+            }
           ReaderDisplayMode.BOTH ->
-            if (selectedLanguage == TranslationLanguage.URDU) "عربي + اردو" else "عربي + سنڌي"
+            when (selectedLanguage) {
+              TranslationLanguage.URDU -> "عربي + اردو"
+              TranslationLanguage.ENGLISH -> "عربي + English"
+              TranslationLanguage.SINDHI,
+              TranslationLanguage.NONE -> "عربي + سنڌي"
+            }
         }
       val styleSummary = if (wordByWordEnabled) "لفظ بہ لفظ ملائڻ" else "سادو ترجمو"
 
@@ -477,6 +489,23 @@ fun DiscoverTabContent(
             Text(
               text = "سڀ آپشن تبديل ڪريو (زبان، آڊيو، سائيز)",
               fontSize = 16.sp,
+              fontWeight = FontWeight.Bold,
+            )
+          }
+
+          FilledTonalButton(
+            onClick = onOpenGeminiAssistant,
+            shape = RoundedCornerShape(14.dp),
+            modifier =
+              Modifier.fillMaxWidth()
+                .defaultMinSize(minWidth = 48.dp, minHeight = 52.dp)
+                .testTag("dashboard_open_gemini_button"),
+          ) {
+            Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(
+              text = "Gemini AI قرآن تفسير ۽ سوال جواب",
+              fontSize = 15.sp,
               fontWeight = FontWeight.Bold,
             )
           }

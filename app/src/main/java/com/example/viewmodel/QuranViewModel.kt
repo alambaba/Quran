@@ -1,6 +1,10 @@
 package com.example.viewmodel
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.ai.GeminiChatMessage
+import com.example.ai.GeminiUiState
+import com.example.ai.QuranAiAssistant
 import com.example.data.FavoritesRepository
 import com.example.data.MissingElevenLabsKeyException
 import com.example.data.QuranRepository
@@ -9,7 +13,6 @@ import com.example.data.local.DownloadedSurahEntity
 import com.example.model.AudioTranslationMode
 import com.example.model.AyahItem
 import com.example.model.DownloadState
-import com.example.model.ElevenLabsDefaults
 import com.example.model.ElevenLabsModelOption
 import com.example.model.ElevenLabsVoice
 import com.example.model.FavoriteRecitation
@@ -25,6 +28,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -120,12 +124,21 @@ class QuranViewModel(
         _selectedElevenLabsModel.asStateFlow()
 
     private val _elevenLabsVoices =
-        MutableStateFlow(
-            quranRepository.getCustomElevenLabsVoices() +
-                ElevenLabsDefaults.builtInVoices
-        )
+        MutableStateFlow(quranRepository.getCustomElevenLabsVoices())
     val elevenLabsVoices: StateFlow<List<ElevenLabsVoice>> =
         _elevenLabsVoices.asStateFlow()
+
+    private val quranAiAssistant = QuranAiAssistant()
+    private val _geminiMessages = MutableStateFlow<List<GeminiChatMessage>>(emptyList())
+    val geminiMessages: StateFlow<List<GeminiChatMessage>> = _geminiMessages.asStateFlow()
+
+    private val _geminiState = MutableStateFlow<GeminiUiState>(GeminiUiState.Idle)
+    val geminiState: StateFlow<GeminiUiState> = _geminiState.asStateFlow()
+
+    private val _geminiTargetAyah = MutableStateFlow<AyahItem?>(null)
+    val geminiTargetAyah: StateFlow<AyahItem?> = _geminiTargetAyah.asStateFlow()
+
+    private var geminiJob: Job? = null
 
     private val _isTestingVoice = MutableStateFlow(false)
     val isTestingVoice: StateFlow<Boolean> = _isTestingVoice.asStateFlow()
@@ -565,18 +578,57 @@ class QuranViewModel(
             }
     }
 
+    private fun ensureTranslationAudioModeForCurrentLanguage() {
+        val lang = _selectedLanguage.value
+        val current = _audioMode.value
+        when (lang) {
+            TranslationLanguage.URDU -> {
+                if (current != AudioTranslationMode.URDU_ONLY &&
+                    current != AudioTranslationMode.ARABIC_THEN_URDU
+                ) {
+                    _audioMode.value = AudioTranslationMode.ARABIC_THEN_URDU
+                }
+                _useUrduAudioTrack.value = true
+            }
+            TranslationLanguage.ENGLISH -> {
+                if (current != AudioTranslationMode.ENGLISH_ONLY &&
+                    current != AudioTranslationMode.ARABIC_THEN_ENGLISH
+                ) {
+                    _audioMode.value = AudioTranslationMode.ARABIC_THEN_ENGLISH
+                }
+                _useUrduAudioTrack.value = false
+            }
+            TranslationLanguage.SINDHI,
+            TranslationLanguage.NONE -> {
+                if (current != AudioTranslationMode.SINDHI_ONLY &&
+                    current != AudioTranslationMode.ARABIC_THEN_SINDHI
+                ) {
+                    _audioMode.value = AudioTranslationMode.ARABIC_THEN_SINDHI
+                }
+                _selectedLanguage.value = TranslationLanguage.SINDHI
+                _useUrduAudioTrack.value = false
+            }
+        }
+    }
+
     fun setUseElevenLabsForSindhi(enabled: Boolean) {
+        if (enabled && _selectedElevenLabsVoiceId.value.isBlank()) {
+            val firstCustom = _elevenLabsVoices.value.firstOrNull()?.voiceId.orEmpty()
+            if (firstCustom.isBlank()) {
+                _useElevenLabsForSindhi.value = false
+                quranRepository.setUseElevenLabsForSindhi(false)
+                _statusMessage.value = "پهرين پنهنجو ElevenLabs Voice ID شامل ڪريو"
+                return
+            }
+            _selectedElevenLabsVoiceId.value = firstCustom
+            quranRepository.setSelectedElevenLabsVoiceId(firstCustom)
+        }
+
         _useElevenLabsForSindhi.value = enabled
         quranRepository.setUseElevenLabsForSindhi(enabled)
 
         if (enabled) {
-            if (_audioMode.value != AudioTranslationMode.SINDHI_ONLY) {
-                _audioMode.value =
-                    AudioTranslationMode.ARABIC_THEN_SINDHI
-            }
-
-            _selectedLanguage.value = TranslationLanguage.SINDHI
-            _useUrduAudioTrack.value = false
+            ensureTranslationAudioModeForCurrentLanguage()
         }
 
         restartPlaybackIfActive()
@@ -594,14 +646,7 @@ class QuranViewModel(
             quranRepository.setUseElevenLabsForSindhi(true)
         }
 
-        if (_audioMode.value != AudioTranslationMode.SINDHI_ONLY) {
-            _audioMode.value =
-                AudioTranslationMode.ARABIC_THEN_SINDHI
-        }
-
-        _selectedLanguage.value = TranslationLanguage.SINDHI
-        _useUrduAudioTrack.value = false
-
+        ensureTranslationAudioModeForCurrentLanguage()
         restartPlaybackIfActive()
     }
 
@@ -621,7 +666,7 @@ class QuranViewModel(
         }
 
         val cleanName =
-            name.trim().ifEmpty { "ڪلون آواز (${cleanId.take(6)})" }
+            name.trim().ifEmpty { "منهنجو ڪلون آواز (${cleanId.take(6)})" }
 
         val newVoice =
             ElevenLabsVoice(
@@ -637,8 +682,7 @@ class QuranViewModel(
 
         quranRepository.saveCustomElevenLabsVoices(updatedCustom)
 
-        _elevenLabsVoices.value =
-            updatedCustom + ElevenLabsDefaults.builtInVoices
+        _elevenLabsVoices.value = updatedCustom
 
         _selectedElevenLabsVoiceId.value = cleanId
         quranRepository.setSelectedElevenLabsVoiceId(cleanId)
@@ -646,16 +690,10 @@ class QuranViewModel(
         _useElevenLabsForSindhi.value = true
         quranRepository.setUseElevenLabsForSindhi(true)
 
-        if (_audioMode.value != AudioTranslationMode.SINDHI_ONLY) {
-            _audioMode.value =
-                AudioTranslationMode.ARABIC_THEN_SINDHI
-        }
-
-        _selectedLanguage.value = TranslationLanguage.SINDHI
-        _useUrduAudioTrack.value = false
+        ensureTranslationAudioModeForCurrentLanguage()
 
         _statusMessage.value =
-            "نئون ElevenLabs آواز \"$cleanName\" محفوظ ۽ چونڊجي ويو"
+            "توهان جو ڪلون آواز \"$cleanName\" سنڌي، اردو ۽ English لاءِ محفوظ ٿي ويو"
 
         restartPlaybackIfActive()
     }
@@ -667,18 +705,20 @@ class QuranViewModel(
 
         quranRepository.saveCustomElevenLabsVoices(updatedCustom)
 
-        _elevenLabsVoices.value =
-            updatedCustom + ElevenLabsDefaults.builtInVoices
+        _elevenLabsVoices.value = updatedCustom
 
         if (_selectedElevenLabsVoiceId.value == voiceId) {
-            val fallback =
-                _elevenLabsVoices.value.firstOrNull()?.voiceId ?: ""
+            val fallback = updatedCustom.firstOrNull()?.voiceId ?: ""
 
             _selectedElevenLabsVoiceId.value = fallback
             quranRepository.setSelectedElevenLabsVoiceId(fallback)
+            if (fallback.isEmpty()) {
+                _useElevenLabsForSindhi.value = false
+                quranRepository.setUseElevenLabsForSindhi(false)
+            }
         }
 
-        _statusMessage.value = "ڪسٽم آواز هٽايو ويو"
+        _statusMessage.value = "ڪلون آواز هٽايو ويو"
     }
 
     fun testElevenLabsVoice(
@@ -687,7 +727,7 @@ class QuranViewModel(
         val cleanId = voiceId.trim()
 
         if (cleanId.isEmpty()) {
-            _statusMessage.value = "پهرين Voice ID لکو يا چونڊيو"
+            _statusMessage.value = "پهرين پنهنجو ElevenLabs Voice ID لکو"
             return
         }
 
@@ -701,13 +741,22 @@ class QuranViewModel(
                     .firstOrNull { it.voiceId == cleanId }?.name
                     ?: cleanId
 
-            val sampleSindhi =
-                "شروع الله جي نالي سان جيڪو نهايت مهربان وڏو رحم ڪرڻ وارو آهي."
+            val testLang = _selectedLanguage.value
+            val sampleText =
+                when (testLang) {
+                    TranslationLanguage.URDU ->
+                        "شروع اللہ کے نام سے جو بڑا مہربان نہایت رحم والا ہے۔"
+                    TranslationLanguage.ENGLISH ->
+                        "In the name of Allah, the Entirely Merciful, the Especially Merciful."
+                    TranslationLanguage.SINDHI,
+                    TranslationLanguage.NONE ->
+                        "شروع الله جي نالي سان جيڪو نهايت مهربان وڏو رحم ڪرڻ وارو آهي."
+                }
 
             val result =
                 quranRepository.synthesizeSindhiElevenLabsAudio(
-                    cacheKey = "preview",
-                    text = sampleSindhi,
+                    cacheKey = "preview_${testLang.code}",
+                    text = sampleText,
                     voiceId = cleanId,
                     modelId = _selectedElevenLabsModel.value.modelId,
                     forceRefresh = true,
@@ -719,7 +768,7 @@ class QuranViewModel(
                 .onSuccess { file ->
                     playbackController.playSampleAudioFile(
                         file = file,
-                        title = "سنڌي آواز ٽيسٽ",
+                        title = "ڪلون آواز ٽيسٽ (${testLang.sindhiLabel})",
                         subtitle = "ElevenLabs: $voiceLabel",
                     )
 
@@ -1395,16 +1444,99 @@ class QuranViewModel(
         }
     }
 
+    fun setGeminiTargetAyah(ayah: AyahItem?) {
+        _geminiTargetAyah.value = ayah
+    }
+
+    fun askGemini(
+        question: String,
+        ayah: AyahItem? = _geminiTargetAyah.value,
+        displayLabel: String = question,
+    ) {
+        val cleanQuestion = question.trim()
+        if (cleanQuestion.isEmpty()) return
+
+        _geminiTargetAyah.value = ayah
+        geminiJob?.cancel()
+
+        val historySnapshot = _geminiMessages.value
+        val userEntry =
+            GeminiChatMessage(
+                id = "u_${System.currentTimeMillis()}",
+                isUser = true,
+                text = displayLabel.trim(),
+            )
+        _geminiMessages.value = historySnapshot + userEntry
+        _geminiState.value = GeminiUiState.Loading
+
+        val prompt =
+            quranAiAssistant.buildAyahPrompt(
+                surah = _selectedSurah.value,
+                ayah = ayah,
+                language = _selectedLanguage.value,
+                question = cleanQuestion,
+            )
+
+        geminiJob =
+            viewModelScope.launch {
+                try {
+                    val reply =
+                        quranAiAssistant.streamChatTurn(
+                            history = historySnapshot,
+                            userPrompt = prompt,
+                            onDelta = { partial ->
+                                _geminiState.value = GeminiUiState.Streaming(partial)
+                            },
+                        )
+
+                    if (reply.isNotBlank()) {
+                        val aiEntry =
+                            GeminiChatMessage(
+                                id = "m_${System.currentTimeMillis()}",
+                                isUser = false,
+                                text = reply,
+                            )
+                        _geminiMessages.update { it + aiEntry }
+                        _geminiState.value = GeminiUiState.Success(reply)
+                    } else {
+                        _geminiState.value =
+                            GeminiUiState.Error("Gemini پاران جواب خالي آيو، مهرباني ڪري ٻيهر ڪوشش ڪريو")
+                    }
+                } catch (e: TimeoutCancellationException) {
+                    Log.e(TAG, "Gemini timed out after fallback attempt", e)
+                    _geminiState.value =
+                        GeminiUiState.Error("جواب ملڻ ۾ وقت وڌي ويو، مهرباني ڪري ٻيهر ڪوشش ڪريو")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e(TAG, "Gemini generation failed", e)
+                    _geminiState.value =
+                        GeminiUiState.Error(
+                            e.localizedMessage
+                                ?: "Gemini کان جواب وٺڻ ۾ مسئلو آيو"
+                        )
+                }
+            }
+    }
+
+    fun clearGeminiConversation() {
+        geminiJob?.cancel()
+        _geminiMessages.value = emptyList()
+        _geminiState.value = GeminiUiState.Idle
+    }
+
     fun clearStatusMessage() {
         _statusMessage.value = null
     }
 
     override fun onCleared() {
         super.onCleared()
+        geminiJob?.cancel()
         playbackController.release()
     }
 
     private companion object {
+        const val TAG = "QuranViewModel"
         const val STOP_TIMEOUT_MILLIS = 5000L
     }
 }

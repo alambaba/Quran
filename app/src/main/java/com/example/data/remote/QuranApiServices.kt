@@ -84,7 +84,7 @@ interface Mp3QuranApi {
 }
 
 interface AlQuranCloudApi {
-  @GET("surah/{surahNumber}/editions/quran-uthmani,ur.jalandhry")
+  @GET("surah/{surahNumber}/editions/quran-uthmani,ur.jalandhry,en.sahih")
   suspend fun getArabicAndUrduSurah(
     @Path("surahNumber") surahNumber: Int
   ): AlQuranMultiEditionResponse

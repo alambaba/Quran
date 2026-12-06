@@ -121,6 +121,9 @@ fun QuranAppNavigation(
   val pendingTargetAyah by viewModel.pendingTargetAyah.collectAsStateWithLifecycle()
   val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
   val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
+  val geminiMessages by viewModel.geminiMessages.collectAsStateWithLifecycle()
+  val geminiState by viewModel.geminiState.collectAsStateWithLifecycle()
+  val geminiTargetAyah by viewModel.geminiTargetAyah.collectAsStateWithLifecycle()
 
   // On-Screen Play keeps screen awake while playing; Off-Screen Play lets screen turn off automatically
   DisposableEffect(offScreenPlayEnabled, playbackState.isPlaying, view, activity) {
@@ -140,6 +143,7 @@ fun QuranAppNavigation(
 
   var isVoiceSheetOpen by remember { mutableStateOf(false) }
   var isArabicQariSheetOpen by remember { mutableStateOf(false) }
+  var isGeminiSheetOpen by remember { mutableStateOf(false) }
   val activeVoiceLabel =
     remember(elevenLabsVoices, selectedElevenLabsVoiceId) {
       elevenLabsVoices.firstOrNull { it.voiceId == selectedElevenLabsVoiceId }?.name
@@ -396,6 +400,10 @@ fun QuranAppNavigation(
                       onOpenArabicQariPicker = { isArabicQariSheetOpen = true },
                       onOpenVoiceSettings = { isVoiceSheetOpen = true },
                       onOpenOptions = { viewModel.openTranslationSheet(true) },
+                      onOpenGeminiAssistant = {
+                        viewModel.setGeminiTargetAyah(null)
+                        isGeminiSheetOpen = true
+                      },
                       onPlaySelection = { reciter, surah, lang ->
                         viewModel.playSpecific(reciter, surah, lang)
                       },
@@ -517,6 +525,10 @@ fun QuranAppNavigation(
         onSelectSurah = viewModel::selectSurah,
         onOpenArabicQariPicker = { isArabicQariSheetOpen = true },
         onOpenVoiceSettings = { isVoiceSheetOpen = true },
+        onAskGeminiAboutAyah = { ayah ->
+          viewModel.setGeminiTargetAyah(ayah)
+          isGeminiSheetOpen = true
+        },
         onSetWordByWordEnabled = viewModel::setWordByWordEnabled,
         onSetAutoFitFontEnabled = viewModel::setAutoFitFontEnabled,
         onSetImmersiveFullScreen = viewModel::setImmersiveFullScreen,
@@ -566,6 +578,10 @@ fun QuranAppNavigation(
       },
       onToggleOffScreenPlay = viewModel::setOffScreenPlayEnabled,
       onOpenVoiceSettings = { isVoiceSheetOpen = true },
+      onOpenGeminiAssistant = {
+        viewModel.setGeminiTargetAyah(null)
+        isGeminiSheetOpen = true
+      },
       onPlayNow = { viewModel.playCurrentSelection() },
       onOpenReader = {
         navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
@@ -599,6 +615,21 @@ fun QuranAppNavigation(
       onDeleteCustomVoice = viewModel::deleteCustomElevenLabsVoice,
       onTestVoice = viewModel::testElevenLabsVoice,
       onDismiss = { isVoiceSheetOpen = false },
+    )
+  }
+
+  if (isGeminiSheetOpen) {
+    GeminiQuranAssistantSheet(
+      surah = selectedSurah,
+      targetAyah = geminiTargetAyah,
+      selectedLanguage = selectedLanguage,
+      messages = geminiMessages,
+      geminiState = geminiState,
+      onAskQuestion = { question, label ->
+        viewModel.askGemini(question = question, ayah = geminiTargetAyah, displayLabel = label)
+      },
+      onClearConversation = viewModel::clearGeminiConversation,
+      onDismiss = { isGeminiSheetOpen = false },
     )
   }
 }

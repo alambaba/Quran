@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -96,6 +97,7 @@ fun SimpleOptionsSheet(
   onSetFullScreenActive: (Boolean) -> Unit,
   onToggleOffScreenPlay: (Boolean) -> Unit,
   onOpenVoiceSettings: () -> Unit,
+  onOpenGeminiAssistant: () -> Unit,
   onPlayNow: () -> Unit,
   onOpenReader: () -> Unit,
   onDismiss: () -> Unit,
@@ -188,15 +190,23 @@ fun SimpleOptionsSheet(
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         val isArabicSindhi =
-          displayMode == ReaderDisplayMode.BOTH && selectedLanguage != TranslationLanguage.URDU
+          displayMode == ReaderDisplayMode.BOTH &&
+            selectedLanguage != TranslationLanguage.URDU &&
+            selectedLanguage != TranslationLanguage.ENGLISH
         val isArabicUrdu =
           displayMode == ReaderDisplayMode.BOTH && selectedLanguage == TranslationLanguage.URDU
+        val isArabicEnglish =
+          displayMode == ReaderDisplayMode.BOTH && selectedLanguage == TranslationLanguage.ENGLISH
         val isOnlySindhi =
           displayMode == ReaderDisplayMode.TRANSLATION_ONLY &&
-            selectedLanguage != TranslationLanguage.URDU
+            selectedLanguage != TranslationLanguage.URDU &&
+            selectedLanguage != TranslationLanguage.ENGLISH
         val isOnlyUrdu =
           displayMode == ReaderDisplayMode.TRANSLATION_ONLY &&
             selectedLanguage == TranslationLanguage.URDU
+        val isOnlyEnglish =
+          displayMode == ReaderDisplayMode.TRANSLATION_ONLY &&
+            selectedLanguage == TranslationLanguage.ENGLISH
         val isOnlyArabic = displayMode == ReaderDisplayMode.ARABIC_ONLY
 
         LargeOptionChoiceButton(
@@ -212,6 +222,12 @@ fun SimpleOptionsSheet(
           onClick = { onSelectScreenTextMode(ReaderDisplayMode.BOTH, TranslationLanguage.URDU) },
         )
         LargeOptionChoiceButton(
+          label = "عربي + English",
+          selected = isArabicEnglish,
+          testTag = "option_screen_arabic_english",
+          onClick = { onSelectScreenTextMode(ReaderDisplayMode.BOTH, TranslationLanguage.ENGLISH) },
+        )
+        LargeOptionChoiceButton(
           label = "صرف سنڌي",
           selected = isOnlySindhi,
           testTag = "option_screen_only_sindhi",
@@ -225,6 +241,14 @@ fun SimpleOptionsSheet(
           testTag = "option_screen_only_urdu",
           onClick = {
             onSelectScreenTextMode(ReaderDisplayMode.TRANSLATION_ONLY, TranslationLanguage.URDU)
+          },
+        )
+        LargeOptionChoiceButton(
+          label = "صرف English",
+          selected = isOnlyEnglish,
+          testTag = "option_screen_only_english",
+          onClick = {
+            onSelectScreenTextMode(ReaderDisplayMode.TRANSLATION_ONLY, TranslationLanguage.ENGLISH)
           },
         )
         LargeOptionChoiceButton(
@@ -429,6 +453,23 @@ fun SimpleOptionsSheet(
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+          )
+        }
+
+        FilledTonalButton(
+          onClick = {
+            onDismiss()
+            onOpenGeminiAssistant()
+          },
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 52.dp).testTag("option_gemini_button"),
+        ) {
+          Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
+          Spacer(Modifier.width(6.dp))
+          Text(
+            text = "Gemini AI تفسير",
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
           )
         }
       }

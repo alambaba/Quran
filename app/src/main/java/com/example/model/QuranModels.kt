@@ -73,14 +73,7 @@ enum class ElevenLabsModelOption(val modelId: String, val sindhiLabel: String) {
 }
 
 object ElevenLabsDefaults {
-  val builtInVoices =
-    listOf(
-      ElevenLabsVoice(voiceId = "JBFqnCBsd6RMkjVDRZzb", name = "George — باوقار مردانو آواز"),
-      ElevenLabsVoice(voiceId = "pNInz6obpgDQGcFmaJgB", name = "Adam — گهرو آواز"),
-      ElevenLabsVoice(voiceId = "TX3LPaxmHKxFdv7VOQHJ", name = "Liam — صاف تلاوت انداز"),
-      ElevenLabsVoice(voiceId = "EXAVITQu4vr4xnSDxMaL", name = "Sarah — نرم آواز"),
-      ElevenLabsVoice(voiceId = "21m00Tcm4TlvDq8ikWAM", name = "Rachel — واضح آواز"),
-    )
+  val builtInVoices: List<ElevenLabsVoice> = emptyList()
 }
 
 data class Reciter(
@@ -112,6 +105,7 @@ data class AyahWordItem(
   val arabicWord: String,
   val urduTranslation: String? = null,
   val sindhiTranslation: String? = null,
+  val englishTranslation: String? = null,
 )
 
 data class AyahItem(
@@ -120,6 +114,7 @@ data class AyahItem(
   val arabicText: String,
   val sindhiText: String?,
   val urduText: String?,
+  val englishText: String? = null,
   val urduAudioUrl: String? = null,
   val juz: Int = 0,
   val page: Int = 0,
