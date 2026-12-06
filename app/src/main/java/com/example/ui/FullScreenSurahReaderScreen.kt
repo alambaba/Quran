@@ -210,6 +210,14 @@ fun FullScreenSurahReaderScreen(
     onUpdateReadingPosition(settledAyah)
   }
 
+  LaunchedEffect(playback.errorMessage) {
+    val err = playback.errorMessage
+    if (!err.isNullOrBlank()) {
+      snackbarHostState.currentSnackbarData?.dismiss()
+      snackbarHostState.showSnackbar(err)
+    }
+  }
+
   fun copyAyahWithTranslation(ayah: AyahItem) {
     val effectiveLang =
       if (selectedLanguage == TranslationLanguage.NONE) TranslationLanguage.SINDHI
@@ -482,16 +490,38 @@ fun FullScreenSurahReaderScreen(
               }
             }
 
-            // Clear status line showing active Screen + Audio mode at a glance
+            // Clear status line showing active Screen + Audio mode + ElevenLabs voice at a glance
+            val voiceIndicator =
+              if (playback.useElevenLabsForSindhi && !playback.activeVoiceName.isNullOrBlank()) {
+                " • ElevenLabs: ${playback.activeVoiceName}"
+              } else {
+                ""
+              }
             Text(
               text =
-                "اسڪرين: ${displayMode.sindhiLabel} • آڊيو: ${audioMode.shortLabel} • آيت ${(pagerState.currentPage + 1).coerceAtMost(surah.ayahCount)}/${surah.ayahCount}",
+                "اسڪرين: ${displayMode.sindhiLabel} • آڊيو: ${audioMode.shortLabel}$voiceIndicator • آيت ${(pagerState.currentPage + 1).coerceAtMost(surah.ayahCount)}/${surah.ayahCount}",
               style = MaterialTheme.typography.labelLarge,
               fontSize = 13.sp,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
             )
+
+            if (!playback.errorMessage.isNullOrBlank()) {
+              Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                modifier = Modifier.fillMaxWidth().testTag("reader_playback_error_banner"),
+              ) {
+                Text(
+                  text = playback.errorMessage,
+                  style = MaterialTheme.typography.labelMedium,
+                  color = MaterialTheme.colorScheme.onErrorContainer,
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+              }
+            }
           }
         }
       }

@@ -7,8 +7,10 @@ import com.example.data.local.DownloadedSurahEntity
 import com.example.data.local.QuranDao
 import com.example.data.local.QuranDatabase
 import com.example.data.remote.ElevenLabsTtsRequest
+import com.example.data.remote.ElevenLabsVoiceSettings
 import com.example.data.remote.QuranComWordDto
 import com.example.data.remote.QuranNetworkClients
+import com.example.model.AudioTranslationMode
 import com.example.model.AyahItem
 import com.example.model.AyahWordItem
 import com.example.model.ElevenLabsModelOption
@@ -27,11 +29,17 @@ import kotlinx.coroutines.withContext
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import retrofit2.HttpException
 import java.io.File
 import java.io.FileOutputStream
 
 class MissingElevenLabsKeyException :
   IllegalStateException("ElevenLabs API Key سيٽ ناهي")
+
+class ElevenLabsSynthesisException(
+  val httpCode: Int?,
+  message: String,
+) : IllegalStateException(message)
 
 class QuranRepository(
   private val context: Context,
@@ -50,12 +58,13 @@ class QuranRepository(
   }
 
   init {
+    val customIds = getCustomElevenLabsVoices().map { it.voiceId }.toSet()
     if (!prefs.getBoolean("user_clone_voice_removed_v1", false)) {
       val editor = prefs.edit().putBoolean("user_clone_voice_removed_v1", true)
       if (prefs.getString("elevenlabs_voice_id", null) == "TjdkQvz34dpWLztGlIDI") {
         editor.remove("elevenlabs_voice_id")
       }
-      if (prefs.getBoolean("user_clone_voice_applied_v1", false)) {
+      if (prefs.getBoolean("user_clone_voice_applied_v1", false) && customIds.isEmpty()) {
         editor.putBoolean("use_elevenlabs_sindhi", false)
       }
       editor.apply()
@@ -76,7 +85,6 @@ class QuranRepository(
           "21m00Tcm4TlvDq8ikWAM",
         )
       val currentId = prefs.getString("elevenlabs_voice_id", null)?.trim().orEmpty()
-      val customIds = getCustomElevenLabsVoices().map { it.voiceId }.toSet()
       val editor = prefs.edit().putBoolean("elevenlabs_clone_only_migrated_v1", true)
       if (currentId in legacyBuiltInIds || (currentId.isNotEmpty() && currentId !in customIds)) {
         val replacement = customIds.firstOrNull().orEmpty()
@@ -107,6 +115,21 @@ class QuranRepository(
     prefs.edit().putString("reader_display_mode", mode.code).apply()
   }
 
+  fun getAudioMode(): AudioTranslationMode {
+    val saved = prefs.getString("audio_translation_mode", null)
+    if (!saved.isNullOrBlank()) {
+      return AudioTranslationMode.fromCode(saved)
+    }
+    if (isUseElevenLabsForSindhi() && getSelectedElevenLabsVoiceId().isNotBlank()) {
+      return AudioTranslationMode.ARABIC_THEN_SINDHI
+    }
+    return AudioTranslationMode.ARABIC_ONLY
+  }
+
+  fun setAudioMode(mode: AudioTranslationMode) {
+    prefs.edit().putString("audio_translation_mode", mode.code).apply()
+  }
+
   fun isWordByWordEnabled(): Boolean = prefs.getBoolean("word_by_word_enabled", true)
 
   fun setWordByWordEnabled(enabled: Boolean) {
@@ -119,10 +142,20 @@ class QuranRepository(
     prefs.edit().putBoolean("auto_fit_font_enabled", enabled).apply()
   }
 
-  fun isUseElevenLabsForSindhi(): Boolean = prefs.getBoolean("use_elevenlabs_sindhi", false)
+  fun isUseElevenLabsForSindhi(): Boolean {
+    val explicitlyDisabled = prefs.getBoolean("use_elevenlabs_explicit_off", false)
+    if (explicitlyDisabled) return false
+    val saved = prefs.getBoolean("use_elevenlabs_sindhi", false)
+    if (saved) return true
+    // If user has already added a custom cloned Voice ID and never turned ElevenLabs off, keep it active
+    return getSelectedElevenLabsVoiceId().isNotBlank()
+  }
 
   fun setUseElevenLabsForSindhi(enabled: Boolean) {
-    prefs.edit().putBoolean("use_elevenlabs_sindhi", enabled).apply()
+    prefs.edit()
+      .putBoolean("use_elevenlabs_sindhi", enabled)
+      .putBoolean("use_elevenlabs_explicit_off", !enabled)
+      .apply()
   }
 
   fun getSelectedElevenLabsVoiceId(): String =
@@ -200,34 +233,105 @@ class QuranRepository(
           return@withContext Result.success(destFile)
         }
 
-        val responseBody =
-          QuranNetworkClients.elevenLabsApi.synthesizeSpeech(
-            voiceId = cleanVoiceId,
-            apiKey = BuildConfig.ELEVENLABS_API_KEY.trim(),
-            body = ElevenLabsTtsRequest(text = cleanText, modelId = modelId),
-          )
+        val apiKey = BuildConfig.ELEVENLABS_API_KEY.trim()
+        val attempts =
+          buildList {
+            add(modelId to ElevenLabsVoiceSettings())
+            add(modelId to null)
+            if (modelId != ElevenLabsModelOption.ELEVEN_V3.modelId) {
+              add(ElevenLabsModelOption.ELEVEN_V3.modelId to null)
+            }
+            if (modelId != ElevenLabsModelOption.MULTILINGUAL_V2.modelId) {
+              add(ElevenLabsModelOption.MULTILINGUAL_V2.modelId to ElevenLabsVoiceSettings())
+            }
+          }
+
+        var lastError: Exception? = null
         val tempFile = File(elevenLabsCacheDir, "${safeVoice}_${safeModel}_${safeKey}.part")
-        responseBody.byteStream().use { input ->
-          FileOutputStream(tempFile).use { output ->
-            input.copyTo(output)
-            output.flush()
+
+        for ((candidateModel, candidateSettings) in attempts) {
+          try {
+            val responseBody =
+              QuranNetworkClients.elevenLabsApi.synthesizeSpeech(
+                voiceId = cleanVoiceId,
+                apiKey = apiKey,
+                body =
+                  ElevenLabsTtsRequest(
+                    text = cleanText,
+                    modelId = candidateModel,
+                    voiceSettings = candidateSettings,
+                  ),
+              )
+            if (tempFile.exists()) tempFile.delete()
+            responseBody.byteStream().use { input ->
+              FileOutputStream(tempFile).use { output ->
+                input.copyTo(output)
+                output.flush()
+              }
+            }
+            if (!tempFile.exists() || tempFile.length() == 0L) {
+              throw ElevenLabsSynthesisException(null, "ElevenLabs آڊيو فائل خالي آهي")
+            }
+            if (destFile.exists()) destFile.delete()
+            if (!tempFile.renameTo(destFile)) {
+              tempFile.copyTo(destFile, overwrite = true)
+              tempFile.delete()
+            }
+            return@withContext Result.success(destFile)
+          } catch (e: CancellationException) {
+            throw e
+          } catch (http: HttpException) {
+            val code = http.code()
+            val detail = parseElevenLabsHttpError(http)
+            lastError = ElevenLabsSynthesisException(code, detail)
+            // Stop immediately on auth / quota / missing-voice errors where switching models won't help
+            val isUnrecoverable =
+              code == 401 ||
+                code == 402 ||
+                code == 403 ||
+                code == 429 ||
+                detail.contains("voice_not_found", ignoreCase = true) ||
+                detail.contains("voice does not exist", ignoreCase = true)
+            if (isUnrecoverable) {
+              break
+            }
+          } catch (e: Exception) {
+            lastError = e
+            break
           }
         }
-        if (!tempFile.exists() || tempFile.length() == 0L) {
-          error("ElevenLabs آڊيو فائل خالي آهي")
-        }
-        if (destFile.exists()) destFile.delete()
-        if (!tempFile.renameTo(destFile)) {
-          tempFile.copyTo(destFile, overwrite = true)
-          tempFile.delete()
-        }
-        Result.success(destFile)
+        Result.failure(lastError ?: ElevenLabsSynthesisException(null, "ElevenLabs آڊيو ناڪام ٿيو"))
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
         Result.failure(e)
       }
     }
+
+  private fun parseElevenLabsHttpError(http: HttpException): String {
+    val code = http.code()
+    val rawBody = runCatching { http.response()?.errorBody()?.string().orEmpty() }.getOrDefault("")
+    val extracted =
+      runCatching {
+        if (rawBody.isBlank()) return@runCatching ""
+        val json = JSONObject(rawBody)
+        val detail = json.opt("detail")
+        when (detail) {
+          is JSONObject -> {
+            val status = detail.optString("status").trim()
+            val msg = detail.optString("message").trim()
+            listOf(status, msg).filter { it.isNotEmpty() }.joinToString(": ")
+          }
+          is String -> detail.trim()
+          else -> json.optString("message").trim()
+        }
+      }.getOrDefault("")
+    return when {
+      extracted.isNotEmpty() -> "HTTP $code: $extracted"
+      rawBody.isNotBlank() -> "HTTP $code: ${rawBody.take(160)}"
+      else -> "HTTP $code"
+    }
+  }
 
   fun observeDownloadedSurahs(): Flow<List<DownloadedSurahEntity>> = dao.observeDownloadedSurahs()
 

@@ -396,6 +396,7 @@ class QuranPlaybackController(
 
   fun playSampleAudioFile(file: File, title: String, subtitle: String) {
     stopPlayback()
+    _state.update { it.copy(errorMessage = null, isBuffering = true) }
     withController { player ->
       val meta =
         MediaMetadata.Builder()
@@ -623,14 +624,23 @@ class QuranPlaybackController(
             }
             .onFailure { err ->
               if (err is CancellationException) throw err
+              isInTtsPhase = false
+              isPlayingElevenLabsMp3 = false
+              isPausedDuringTts = false
+              releaseTranslationWakeLock()
               val msg =
                 if (err is MissingElevenLabsKeyException) {
-                  "ElevenLabs API Key سيٽ ناهي — فون جو عام آواز هلي رهيو آهي"
+                  "ElevenLabs API Key سيٽ ناهي — AI Studio Secrets ۾ ELEVENLABS_API_KEY شامل ڪريو"
                 } else {
-                  "ElevenLabs آواز ناڪام (${err.localizedMessage ?: "نيٽورڪ"}) — فون آواز هلي رهيو آهي"
+                  "ElevenLabs آواز ناڪام: ${err.localizedMessage ?: "نيٽورڪ يا Voice ID چيڪ ڪريو"}"
                 }
-              _state.update { it.copy(errorMessage = msg, isBuffering = false) }
-              speakWithDeviceTts(ayah, translationText, targetLang)
+              _state.update {
+                it.copy(
+                  errorMessage = msg,
+                  isBuffering = false,
+                  isPlaying = false,
+                )
+              }
             }
         }
       return
@@ -677,6 +687,7 @@ class QuranPlaybackController(
         currentPhase = PlaybackPhase.TRANSLATION,
         isBuffering = false,
         isPlaying = true,
+        errorMessage = null,
       )
     }
 

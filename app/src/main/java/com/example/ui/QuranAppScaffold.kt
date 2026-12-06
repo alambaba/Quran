@@ -108,6 +108,7 @@ fun QuranAppNavigation(
   val selectedElevenLabsModel by viewModel.selectedElevenLabsModel.collectAsStateWithLifecycle()
   val elevenLabsVoices by viewModel.elevenLabsVoices.collectAsStateWithLifecycle()
   val isTestingVoice by viewModel.isTestingVoice.collectAsStateWithLifecycle()
+  val voiceTestFeedback by viewModel.voiceTestFeedback.collectAsStateWithLifecycle()
   val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
   val activeTab by viewModel.activeTab.collectAsStateWithLifecycle()
   val isTranslationSheetOpen by viewModel.isTranslationSheetOpen.collectAsStateWithLifecycle()
@@ -608,13 +609,18 @@ fun QuranAppNavigation(
       selectedModel = selectedElevenLabsModel,
       voices = elevenLabsVoices,
       isTestingVoice = isTestingVoice,
+      voiceTestFeedback = voiceTestFeedback,
+      onClearVoiceTestFeedback = viewModel::clearVoiceTestFeedback,
       onToggleUseElevenLabs = viewModel::setUseElevenLabsForSindhi,
       onSelectVoice = viewModel::selectElevenLabsVoice,
       onSelectModel = viewModel::selectElevenLabsModel,
       onAddCustomVoice = viewModel::addCustomElevenLabsVoice,
       onDeleteCustomVoice = viewModel::deleteCustomElevenLabsVoice,
       onTestVoice = viewModel::testElevenLabsVoice,
-      onDismiss = { isVoiceSheetOpen = false },
+      onDismiss = {
+        viewModel.clearVoiceTestFeedback()
+        isVoiceSheetOpen = false
+      },
     )
   }
 

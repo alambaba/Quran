@@ -87,6 +87,8 @@ fun ElevenLabsVoiceSheet(
   selectedModel: ElevenLabsModelOption,
   voices: List<ElevenLabsVoice>,
   isTestingVoice: Boolean,
+  voiceTestFeedback: Pair<Boolean, String>? = null,
+  onClearVoiceTestFeedback: () -> Unit = {},
   onToggleUseElevenLabs: (Boolean) -> Unit,
   onSelectVoice: (String) -> Unit,
   onSelectModel: (ElevenLabsModelOption) -> Unit,
@@ -297,6 +299,7 @@ fun ElevenLabsVoiceSheet(
                     onValueChange = {
                       customVoiceId = it
                       pasteFeedback = null
+                      onClearVoiceTestFeedback()
                     },
                     label = { Text("ElevenLabs Voice ID") },
                     placeholder = {
@@ -417,6 +420,33 @@ fun ElevenLabsVoiceSheet(
                   }
                   Spacer(Modifier.width(6.dp))
                   Text("آواز ٽيسٽ", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
+              }
+
+              if (voiceTestFeedback != null) {
+                val (isOk, feedbackMsg) = voiceTestFeedback
+                Surface(
+                  color =
+                    if (isOk) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.errorContainer,
+                  shape = RoundedCornerShape(12.dp),
+                  border =
+                    BorderStroke(
+                      1.dp,
+                      if (isOk) MaterialTheme.colorScheme.primary
+                      else MaterialTheme.colorScheme.error,
+                    ),
+                  modifier = Modifier.fillMaxWidth().testTag("elevenlabs_test_feedback_banner"),
+                ) {
+                  Text(
+                    text = feedbackMsg,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color =
+                      if (isOk) MaterialTheme.colorScheme.onPrimaryContainer
+                      else MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.padding(12.dp),
+                  )
                 }
               }
             }

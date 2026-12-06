@@ -144,10 +144,16 @@ fun BottomAudioPlayerBar(
                 )
               }
             }
+            val elevenLabsSuffix =
+              if (playback.useElevenLabsForSindhi && !playback.activeVoiceName.isNullOrBlank()) {
+                " • ElevenLabs: ${playback.activeVoiceName}"
+              } else {
+                ""
+              }
             Text(
               text =
                 if (playback.audioMode.code != "ARABIC_ONLY") {
-                  "${playback.reciter?.name ?: ""} • ${playback.audioMode.shortLabel}"
+                  "${playback.reciter?.name ?: ""} • ${playback.audioMode.shortLabel}$elevenLabsSuffix"
                 } else {
                   playback.reciter?.name ?: ""
                 },

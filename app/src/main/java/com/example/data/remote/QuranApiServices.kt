@@ -116,7 +116,7 @@ data class ElevenLabsVoiceSettings(
 data class ElevenLabsTtsRequest(
   val text: String,
   @Json(name = "model_id") val modelId: String = "eleven_v4",
-  @Json(name = "voice_settings") val voiceSettings: ElevenLabsVoiceSettings = ElevenLabsVoiceSettings(),
+  @Json(name = "voice_settings") val voiceSettings: ElevenLabsVoiceSettings? = ElevenLabsVoiceSettings(),
 )
 
 interface FawazQuranApi {
@@ -177,6 +177,7 @@ interface QuranComV4Api {
 
 interface ElevenLabsApi {
   @Headers("Accept: audio/mpeg", "Content-Type: application/json")
+  @retrofit2.http.Streaming
   @POST("v1/text-to-speech/{voiceId}")
   suspend fun synthesizeSpeech(
     @Path("voiceId") voiceId: String,

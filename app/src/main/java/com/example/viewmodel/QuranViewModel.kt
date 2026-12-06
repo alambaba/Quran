@@ -74,7 +74,7 @@ class QuranViewModel(
         _selectedLanguage.asStateFlow()
 
     private val _audioMode =
-        MutableStateFlow(AudioTranslationMode.ARABIC_ONLY)
+        MutableStateFlow(quranRepository.getAudioMode())
     val audioMode: StateFlow<AudioTranslationMode> = _audioMode.asStateFlow()
 
     private val _readerDisplayMode =
@@ -142,6 +142,9 @@ class QuranViewModel(
 
     private val _isTestingVoice = MutableStateFlow(false)
     val isTestingVoice: StateFlow<Boolean> = _isTestingVoice.asStateFlow()
+
+    private val _voiceTestFeedback = MutableStateFlow<Pair<Boolean, String>?>(null)
+    val voiceTestFeedback: StateFlow<Pair<Boolean, String>?> = _voiceTestFeedback.asStateFlow()
 
     val hasElevenLabsApiKey: Boolean
         get() = quranRepository.hasElevenLabsApiKey()
@@ -353,8 +356,13 @@ class QuranViewModel(
                         _readerFontSizeSp.value =
                             prefs.readerFontSizeSp.toInt().coerceIn(20, 48)
 
-                        _selectedLanguage.value =
-                            TranslationLanguage.fromCode(prefs.preferredLanguage)
+                        val cloudLang = TranslationLanguage.fromCode(prefs.preferredLanguage)
+                        _selectedLanguage.value = cloudLang
+                        if (_audioMode.value != AudioTranslationMode.ARABIC_ONLY &&
+                            cloudLang != TranslationLanguage.NONE
+                        ) {
+                            syncAudioModeToLanguage(cloudLang)
+                        }
 
                         val savedSurah = prefs.lastSurahNumber?.toInt()
 
@@ -476,11 +484,13 @@ class QuranViewModel(
             }
         }
 
+        quranRepository.setAudioMode(_audioMode.value)
         persistPreferences()
     }
 
     fun selectAudioMode(mode: AudioTranslationMode) {
         _audioMode.value = mode
+        quranRepository.setAudioMode(mode)
 
         when (mode) {
             AudioTranslationMode.ARABIC_ONLY -> {
@@ -543,9 +553,35 @@ class QuranViewModel(
 
         if (language != null) {
             _selectedLanguage.value = language
+            if (_audioMode.value != AudioTranslationMode.ARABIC_ONLY) {
+                syncAudioModeToLanguage(language)
+            }
         }
 
         persistPreferences()
+    }
+
+    private fun syncAudioModeToLanguage(language: TranslationLanguage) {
+        val isTranslationOnly =
+            _audioMode.value == AudioTranslationMode.SINDHI_ONLY ||
+                _audioMode.value == AudioTranslationMode.URDU_ONLY ||
+                _audioMode.value == AudioTranslationMode.ENGLISH_ONLY
+        val nextMode =
+            when (language) {
+                TranslationLanguage.URDU ->
+                    if (isTranslationOnly) AudioTranslationMode.URDU_ONLY
+                    else AudioTranslationMode.ARABIC_THEN_URDU
+                TranslationLanguage.ENGLISH ->
+                    if (isTranslationOnly) AudioTranslationMode.ENGLISH_ONLY
+                    else AudioTranslationMode.ARABIC_THEN_ENGLISH
+                TranslationLanguage.SINDHI,
+                TranslationLanguage.NONE ->
+                    if (isTranslationOnly) AudioTranslationMode.SINDHI_ONLY
+                    else AudioTranslationMode.ARABIC_THEN_SINDHI
+            }
+        _audioMode.value = nextMode
+        _useUrduAudioTrack.value = language == TranslationLanguage.URDU
+        quranRepository.setAudioMode(nextMode)
     }
 
     fun setWordByWordEnabled(enabled: Boolean) {
@@ -609,6 +645,7 @@ class QuranViewModel(
                 _useUrduAudioTrack.value = false
             }
         }
+        quranRepository.setAudioMode(_audioMode.value)
     }
 
     fun setUseElevenLabsForSindhi(enabled: Boolean) {
@@ -617,7 +654,9 @@ class QuranViewModel(
             if (firstCustom.isBlank()) {
                 _useElevenLabsForSindhi.value = false
                 quranRepository.setUseElevenLabsForSindhi(false)
-                _statusMessage.value = "پهرين پنهنجو ElevenLabs Voice ID شامل ڪريو"
+                val msg = "پهرين پنهنجو ElevenLabs Voice ID شامل ڪريو"
+                _statusMessage.value = msg
+                _voiceTestFeedback.value = false to msg
                 return
             }
             _selectedElevenLabsVoiceId.value = firstCustom
@@ -721,13 +760,19 @@ class QuranViewModel(
         _statusMessage.value = "ڪلون آواز هٽايو ويو"
     }
 
+    fun clearVoiceTestFeedback() {
+        _voiceTestFeedback.value = null
+    }
+
     fun testElevenLabsVoice(
         voiceId: String = _selectedElevenLabsVoiceId.value
     ) {
         val cleanId = voiceId.trim()
 
         if (cleanId.isEmpty()) {
-            _statusMessage.value = "پهرين پنهنجو ElevenLabs Voice ID لکو"
+            val msg = "پهرين پنهنجو ElevenLabs Voice ID لکو"
+            _statusMessage.value = msg
+            _voiceTestFeedback.value = false to msg
             return
         }
 
@@ -735,6 +780,7 @@ class QuranViewModel(
 
         viewModelScope.launch {
             _isTestingVoice.value = true
+            _voiceTestFeedback.value = null
 
             val voiceLabel =
                 _elevenLabsVoices.value
@@ -772,17 +818,20 @@ class QuranViewModel(
                         subtitle = "ElevenLabs: $voiceLabel",
                     )
 
-                    _statusMessage.value =
-                        "ElevenLabs آواز تيار آهي"
+                    val msg = "ElevenLabs ڪلون آواز ($voiceLabel) تيار ۽ هلي رهيو آهي"
+                    _statusMessage.value = msg
+                    _voiceTestFeedback.value = true to msg
                 }
                 .onFailure { err ->
-                    _statusMessage.value =
+                    val msg =
                         if (err is MissingElevenLabsKeyException) {
                             "ElevenLabs API Key موجود ناهي — AI Studio Secrets ۾ ELEVENLABS_API_KEY شامل ڪريو"
                         } else {
                             err.localizedMessage
                                 ?: "ElevenLabs آواز ٽيسٽ ناڪام ٿيو"
                         }
+                    _statusMessage.value = msg
+                    _voiceTestFeedback.value = false to msg
                 }
         }
     }
@@ -816,6 +865,7 @@ class QuranViewModel(
         ) {
             _audioMode.value = AudioTranslationMode.ARABIC_ONLY
         }
+        quranRepository.setAudioMode(_audioMode.value)
     }
 
     fun increaseFontSize() {
