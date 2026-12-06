@@ -1,6 +1,4 @@
-```kotlin
 package com.example.viewmodel
-
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.FavoritesRepository
@@ -1410,4 +1408,3 @@ class QuranViewModel(
         const val STOP_TIMEOUT_MILLIS = 5000L
     }
 }
-```
