@@ -161,7 +161,15 @@ fun SingleAyahWordBody(
       }
     }
 
-  LaunchedEffect(ayah.numberInSurah, surahNumber, isCurrentAyahPlaying, playbackPhase, wordNumberingEnabled, wordPairs.size) {
+  LaunchedEffect(
+    ayah.numberInSurah,
+    surahNumber,
+    isCurrentAyahPlaying,
+    playbackPhase,
+    playbackDurationMs,
+    wordNumberingEnabled,
+    wordPairs.size,
+  ) {
     if (!wordNumberingEnabled || !isCurrentAyahPlaying || wordPairs.isEmpty()) {
       ttsTickWordPosition = 0
       return@LaunchedEffect
@@ -173,6 +181,8 @@ fun SingleAyahWordBody(
         delay(650L)
         step++
       }
+    } else {
+      ttsTickWordPosition = 0
     }
   }
 

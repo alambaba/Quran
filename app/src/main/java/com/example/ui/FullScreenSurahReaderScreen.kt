@@ -235,7 +235,13 @@ fun FullScreenSurahReaderScreen(
     }
   }
 
-  LaunchedEffect(activeAyahNum, surah.number, ayahsList.size, autoScrollEnabled) {
+  LaunchedEffect(
+    activeAyahNum,
+    surah.number,
+    ayahsList.size,
+    autoScrollEnabled,
+    autoPhaseFullScreenEnabled,
+  ) {
     if (!autoScrollEnabled || activeAyahNum == null || ayahsList.isEmpty()) return@LaunchedEffect
     val ayahIdx = ayahsList.indexOfFirst { it.numberInSurah == activeAyahNum }
     if (ayahIdx >= 0 && ayahIdx != pagerState.currentPage) {
@@ -690,6 +696,11 @@ fun FullScreenSurahReaderScreen(
               val ayah = ayahsState.data.getOrNull(pageIndex) ?: return@HorizontalPager
               val isCurrentAyah = activeAyahNum == ayah.numberInSurah
               val pageScrollState = rememberScrollState()
+              LaunchedEffect(ayah.numberInSurah, effectiveDisplayMode, effectiveTranslationLang) {
+                if (pageScrollState.value != 0) {
+                  pageScrollState.scrollTo(0)
+                }
+              }
 
               Box(
                 modifier =
@@ -832,7 +843,8 @@ fun FullScreenSurahReaderScreen(
                       wordNumberingEnabled = wordByWordEnabled,
                       manualFontSizeSp = fontSizeSp,
                       pageScrollState = pageScrollState,
-                      isCurrentAyahPlaying = isCurrentAyah && playback.isPlaying,
+                      isCurrentAyahPlaying =
+                        isCurrentAyah && playback.isPlaying && !playback.isBuffering,
                       playbackPositionMs = playback.positionMs,
                       playbackDurationMs = playback.durationMs,
                       playbackPhase = playback.currentPhase,
