@@ -65,10 +65,10 @@ class QuranAiAssistant(context: Context) {
   private val appContext: Context = context.applicationContext
 
   private fun ensureFirebaseReady() {
-    if (FirebaseApp.getApps(appContext).isEmpty()) {
+    if (runCatching { FirebaseApp.getInstance() }.isFailure) {
       runCatching { FirebaseApp.initializeApp(appContext) }
     }
-    if (FirebaseApp.getApps(appContext).isEmpty()) {
+    if (runCatching { FirebaseApp.getInstance() }.isFailure) {
       throw IllegalStateException(
         "هن APK ۾ Firebase سيٽ اپ (google-services.json) فعال ناهي — مهرباني ڪري نئين بلڊ انسٽال ڪريو."
       )

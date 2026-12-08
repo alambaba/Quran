@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Translate
@@ -82,6 +83,7 @@ fun SimpleOptionsSheet(
   autoFitFontEnabled: Boolean,
   fontSizeSp: Int,
   isFullScreenActive: Boolean,
+  autoPhaseFullScreenEnabled: Boolean,
   offScreenPlayEnabled: Boolean,
   useElevenLabsForSindhi: Boolean,
   activeVoiceLabel: String,
@@ -95,6 +97,7 @@ fun SimpleOptionsSheet(
   onDecreaseFont: () -> Unit,
   onSetFontSize: (Int) -> Unit,
   onSetFullScreenActive: (Boolean) -> Unit,
+  onSetAutoPhaseFullScreen: (Boolean) -> Unit,
   onToggleOffScreenPlay: (Boolean) -> Unit,
   onOpenVoiceSettings: () -> Unit,
   onOpenGeminiAssistant: () -> Unit,
@@ -495,25 +498,40 @@ fun SimpleOptionsSheet(
         }
       }
 
-      FilledTonalButton(
-        onClick = {
-          onDismiss()
-          onOpenGeminiAssistant()
-        },
-        shape = RoundedCornerShape(14.dp),
-        modifier =
-          Modifier.fillMaxWidth()
-            .defaultMinSize(minWidth = 48.dp, minHeight = 52.dp)
-            .testTag("option_gemini_button"),
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
-        Spacer(Modifier.width(6.dp))
-        Text(
-          text = "Gemini AI تفسير",
-          fontSize = 15.sp,
-          fontWeight = FontWeight.SemiBold,
-          maxLines = 1,
+        LargeOptionChoiceButton(
+          label = "عربي ⇄ ترجمو فُل",
+          selected = autoPhaseFullScreenEnabled,
+          icon = Icons.Rounded.SwapHoriz,
+          testTag = "option_auto_phase_fullscreen",
+          modifier = Modifier.weight(1f),
+          onClick = { onSetAutoPhaseFullScreen(!autoPhaseFullScreenEnabled) },
         )
+
+        FilledTonalButton(
+          onClick = {
+            onDismiss()
+            onOpenGeminiAssistant()
+          },
+          shape = RoundedCornerShape(14.dp),
+          modifier =
+            Modifier.weight(1f)
+              .defaultMinSize(minWidth = 48.dp, minHeight = 52.dp)
+              .testTag("option_gemini_button"),
+        ) {
+          Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+          Spacer(Modifier.width(6.dp))
+          Text(
+            text = "Gemini AI تفسير",
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
       }
 
       // Bottom Play / Read / Close Quick Actions

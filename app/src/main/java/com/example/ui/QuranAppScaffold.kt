@@ -101,6 +101,7 @@ fun QuranAppNavigation(
   val wordByWordEnabled by viewModel.wordByWordEnabled.collectAsStateWithLifecycle()
   val autoFitFontEnabled by viewModel.autoFitFontEnabled.collectAsStateWithLifecycle()
   val isImmersiveFullScreen by viewModel.isImmersiveFullScreen.collectAsStateWithLifecycle()
+  val autoPhaseFullScreenEnabled by viewModel.autoPhaseFullScreenEnabled.collectAsStateWithLifecycle()
   val autoScrollEnabled by viewModel.autoScrollEnabled.collectAsStateWithLifecycle()
   val offScreenPlayEnabled by viewModel.offScreenPlayEnabled.collectAsStateWithLifecycle()
   val useElevenLabsForSindhi by viewModel.useElevenLabsForSindhi.collectAsStateWithLifecycle()
@@ -501,6 +502,7 @@ fun QuranAppNavigation(
         wordByWordEnabled = wordByWordEnabled,
         autoFitFontEnabled = autoFitFontEnabled,
         isImmersiveFullScreen = isImmersiveFullScreen,
+        autoPhaseFullScreenEnabled = autoPhaseFullScreenEnabled,
         autoScrollEnabled = autoScrollEnabled,
         offScreenPlayEnabled = offScreenPlayEnabled,
         fontSizeSp = readerFontSizeSp,
@@ -535,6 +537,7 @@ fun QuranAppNavigation(
         onSetWordByWordEnabled = viewModel::setWordByWordEnabled,
         onSetAutoFitFontEnabled = viewModel::setAutoFitFontEnabled,
         onSetImmersiveFullScreen = viewModel::setImmersiveFullScreen,
+        onSetAutoPhaseFullScreen = viewModel::setAutoPhaseFullScreenEnabled,
         onOpenOptions = { viewModel.openTranslationSheet(true) },
         onIncreaseFont = viewModel::increaseFontSize,
         onDecreaseFont = viewModel::decreaseFontSize,
@@ -560,6 +563,7 @@ fun QuranAppNavigation(
       autoFitFontEnabled = autoFitFontEnabled,
       fontSizeSp = readerFontSizeSp,
       isFullScreenActive = isImmersiveFullScreen,
+      autoPhaseFullScreenEnabled = autoPhaseFullScreenEnabled,
       offScreenPlayEnabled = offScreenPlayEnabled,
       useElevenLabsForSindhi = useElevenLabsForSindhi,
       activeVoiceLabel = activeVoiceLabel,
@@ -579,6 +583,7 @@ fun QuranAppNavigation(
           navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
         }
       },
+      onSetAutoPhaseFullScreen = viewModel::setAutoPhaseFullScreenEnabled,
       onToggleOffScreenPlay = viewModel::setOffScreenPlayEnabled,
       onOpenVoiceSettings = { isVoiceSheetOpen = true },
       onOpenGeminiAssistant = {

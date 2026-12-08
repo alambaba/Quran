@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
@@ -81,6 +82,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.AudioTranslationMode
 import com.example.model.AyahItem
+import com.example.model.PlaybackPhase
 import com.example.model.PlaybackUiState
 import com.example.model.ReaderDisplayMode
 import com.example.model.RecitationBookmark
@@ -103,6 +105,7 @@ fun FullScreenSurahReaderScreen(
   wordByWordEnabled: Boolean,
   autoFitFontEnabled: Boolean,
   isImmersiveFullScreen: Boolean,
+  autoPhaseFullScreenEnabled: Boolean,
   autoScrollEnabled: Boolean,
   offScreenPlayEnabled: Boolean,
   fontSizeSp: Int,
@@ -121,6 +124,7 @@ fun FullScreenSurahReaderScreen(
   onSetWordByWordEnabled: (Boolean) -> Unit,
   onSetAutoFitFontEnabled: (Boolean) -> Unit,
   onSetImmersiveFullScreen: (Boolean) -> Unit,
+  onSetAutoPhaseFullScreen: (Boolean) -> Unit,
   onOpenOptions: () -> Unit,
   onIncreaseFont: () -> Unit,
   onDecreaseFont: () -> Unit,
@@ -140,6 +144,41 @@ fun FullScreenSurahReaderScreen(
 
   val isThisSurahPlaying = playback.isVisible && playback.surah?.number == surah.number
   val activeAyahNum = if (isThisSurahPlaying) playback.currentAyahNumber else null
+  val isAutoPhaseActive =
+    autoPhaseFullScreenEnabled &&
+      isThisSurahPlaying &&
+      (playback.isPlaying || playback.isBuffering || playback.currentAyahNumber != null)
+  val baseTranslationLang =
+    if (selectedLanguage == TranslationLanguage.NONE) TranslationLanguage.SINDHI
+    else selectedLanguage
+  val effectiveTranslationLang =
+    if (isAutoPhaseActive && playback.currentPhase == PlaybackPhase.TRANSLATION) {
+      when (playback.audioMode) {
+        AudioTranslationMode.ARABIC_THEN_SINDHI,
+        AudioTranslationMode.SINDHI_ONLY -> TranslationLanguage.SINDHI
+        AudioTranslationMode.ARABIC_THEN_URDU,
+        AudioTranslationMode.URDU_ONLY -> TranslationLanguage.URDU
+        AudioTranslationMode.ARABIC_THEN_ENGLISH,
+        AudioTranslationMode.ENGLISH_ONLY -> TranslationLanguage.ENGLISH
+        AudioTranslationMode.ARABIC_ONLY ->
+          if (playback.translationLanguage != TranslationLanguage.NONE) {
+            playback.translationLanguage
+          } else {
+            baseTranslationLang
+          }
+      }
+    } else {
+      baseTranslationLang
+    }
+  val effectiveDisplayMode =
+    if (isAutoPhaseActive) {
+      when (playback.currentPhase) {
+        PlaybackPhase.ARABIC -> ReaderDisplayMode.ARABIC_ONLY
+        PlaybackPhase.TRANSLATION -> ReaderDisplayMode.TRANSLATION_ONLY
+      }
+    } else {
+      displayMode
+    }
   val ayahsList = (ayahsState as? UiState.Success)?.data.orEmpty()
   val savedBookmarkKeys =
     remember(bookmarks) {
@@ -506,22 +545,75 @@ fun FullScreenSurahReaderScreen(
               }
             }
 
-            // Clear status line showing active Screen + Audio mode + ElevenLabs voice at a glance
+            // Clear status line + optional Auto Arabic/Translation Fullscreen toggle button
             val voiceIndicator =
               if (playback.useElevenLabsForSindhi && !playback.activeVoiceName.isNullOrBlank()) {
                 " • ElevenLabs: ${playback.activeVoiceName}"
               } else {
                 ""
               }
-            Text(
-              text =
-                "اسڪرين: ${displayMode.sindhiLabel} • آڊيو: ${audioMode.shortLabel}$voiceIndicator • آيت ${(pagerState.currentPage + 1).coerceAtMost(surah.ayahCount)}/${surah.ayahCount}",
-              style = MaterialTheme.typography.labelLarge,
-              fontSize = 13.sp,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
+            val screenLabel =
+              if (effectiveDisplayMode == ReaderDisplayMode.TRANSLATION_ONLY) {
+                "صرف ${effectiveTranslationLang.sindhiLabel}"
+              } else {
+                effectiveDisplayMode.sindhiLabel
+              }
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Text(
+                text =
+                  "اسڪرين: $screenLabel • آڊيو: ${audioMode.shortLabel}$voiceIndicator • آيت ${(pagerState.currentPage + 1).coerceAtMost(surah.ayahCount)}/${surah.ayahCount}",
+                style = MaterialTheme.typography.labelLarge,
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+              )
+
+              Surface(
+                onClick = { onSetAutoPhaseFullScreen(!autoPhaseFullScreenEnabled) },
+                shape = RoundedCornerShape(12.dp),
+                color =
+                  if (autoPhaseFullScreenEnabled) MaterialTheme.colorScheme.primary
+                  else MaterialTheme.colorScheme.surfaceVariant,
+                contentColor =
+                  if (autoPhaseFullScreenEnabled) MaterialTheme.colorScheme.onPrimary
+                  else MaterialTheme.colorScheme.onSurface,
+                border =
+                  BorderStroke(
+                    width = if (autoPhaseFullScreenEnabled) 1.5.dp else 1.dp,
+                    color =
+                      if (autoPhaseFullScreenEnabled) MaterialTheme.colorScheme.secondary
+                      else MaterialTheme.colorScheme.outline,
+                  ),
+                modifier =
+                  Modifier.defaultMinSize(minHeight = 48.dp)
+                    .testTag("auto_phase_fullscreen_toggle"),
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.SwapHoriz,
+                    contentDescription = "عربي ۽ ترجمو خودڪار فل اسڪرين",
+                    modifier = Modifier.size(16.dp),
+                  )
+                  Text(
+                    text = "عربي ⇄ ترجمو فُل",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              }
+            }
 
             if (!playback.errorMessage.isNullOrBlank()) {
               Surface(
@@ -590,9 +682,6 @@ fun FullScreenSurahReaderScreen(
           }
 
           is UiState.Success -> {
-            val effectiveTranslationLang =
-              if (selectedLanguage == TranslationLanguage.NONE) TranslationLanguage.SINDHI
-              else selectedLanguage
 
             HorizontalPager(
               state = pagerState,
@@ -736,7 +825,7 @@ fun FullScreenSurahReaderScreen(
                       ayah = ayah,
                       surahNumber = surah.number,
                       isFirstPage = pageIndex == 0,
-                      displayMode = displayMode,
+                      displayMode = effectiveDisplayMode,
                       effectiveTranslationLang = effectiveTranslationLang,
                       autoFitFontEnabled = autoFitFontEnabled,
                       underlineWordsEnabled = wordByWordEnabled,

@@ -95,6 +95,11 @@ class QuranViewModel(
     val isImmersiveFullScreen: StateFlow<Boolean> =
         _isImmersiveFullScreen.asStateFlow()
 
+    private val _autoPhaseFullScreenEnabled =
+        MutableStateFlow(quranRepository.isAutoPhaseFullScreenEnabled())
+    val autoPhaseFullScreenEnabled: StateFlow<Boolean> =
+        _autoPhaseFullScreenEnabled.asStateFlow()
+
     private val _autoScrollEnabled = MutableStateFlow(true)
     val autoScrollEnabled: StateFlow<Boolean> =
         _autoScrollEnabled.asStateFlow()
@@ -609,6 +614,17 @@ class QuranViewModel(
 
     fun setImmersiveFullScreen(enabled: Boolean) {
         _isImmersiveFullScreen.value = enabled
+    }
+
+    fun setAutoPhaseFullScreenEnabled(enabled: Boolean) {
+        _autoPhaseFullScreenEnabled.value = enabled
+        quranRepository.setAutoPhaseFullScreenEnabled(enabled)
+        _statusMessage.value =
+            if (enabled) {
+                "آٽو فُل اسڪرين فعال: عربي تلاوت تي عربي ۽ ترجمي تي ان ٻوليءَ جي فُل اسڪرين"
+            } else {
+                "آٽو عربي/ترجمو فُل اسڪرين بند ڪيو ويو"
+            }
     }
 
     fun setAutoScrollEnabled(enabled: Boolean) {

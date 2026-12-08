@@ -176,6 +176,13 @@ class QuranRepository(
     prefs.edit().putString("reader_display_mode", mode.code).apply()
   }
 
+  fun isAutoPhaseFullScreenEnabled(): Boolean =
+    prefs.getBoolean("auto_phase_fullscreen_enabled", false)
+
+  fun setAutoPhaseFullScreenEnabled(enabled: Boolean) {
+    prefs.edit().putBoolean("auto_phase_fullscreen_enabled", enabled).apply()
+  }
+
   fun getAudioMode(): AudioTranslationMode {
     val saved = prefs.getString("audio_translation_mode", null)
     if (!saved.isNullOrBlank()) {
