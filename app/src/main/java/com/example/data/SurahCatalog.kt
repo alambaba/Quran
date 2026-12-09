@@ -11,6 +11,7 @@ object SurahCatalog {
       riwayat = "حفص عن عاصم — مرتل",
       serverUrl = "https://server8.mp3quran.net/afs/",
       ayahEditionId = "ar.alafasy",
+      countrySindhi = "ڪويت",
     ),
     Reciter(
       id = "basit",
@@ -18,6 +19,7 @@ object SurahCatalog {
       riwayat = "حفص عن عاصم — مرتل",
       serverUrl = "https://server7.mp3quran.net/basit/",
       ayahEditionId = "ar.abdulbasitmurattal",
+      countrySindhi = "مصر",
     ),
     Reciter(
       id = "sds",
@@ -25,6 +27,7 @@ object SurahCatalog {
       riwayat = "حفص عن عاصم — مرتل",
       serverUrl = "https://server11.mp3quran.net/sds/",
       ayahEditionId = "ar.abdurrahmaansudais",
+      countrySindhi = "سعودي عرب",
     ),
     Reciter(
       id = "husr",
@@ -32,6 +35,7 @@ object SurahCatalog {
       riwayat = "حفص عن عاصم — مرتل",
       serverUrl = "https://server13.mp3quran.net/husr/",
       ayahEditionId = "ar.husary",
+      countrySindhi = "مصر",
     ),
     Reciter(
       id = "minsh",
@@ -39,6 +43,7 @@ object SurahCatalog {
       riwayat = "حفص عن عاصم — مرتل",
       serverUrl = "https://server10.mp3quran.net/minsh/",
       ayahEditionId = "ar.minshawi",
+      countrySindhi = "مصر",
     ),
     Reciter(
       id = "maher",
@@ -46,6 +51,7 @@ object SurahCatalog {
       riwayat = "حفص عن عاصم — مرتل",
       serverUrl = "https://server12.mp3quran.net/maher/",
       ayahEditionId = "ar.mahermuaiqly",
+      countrySindhi = "سعودي عرب",
     ),
     Reciter(
       id = "yasser",
@@ -53,6 +59,7 @@ object SurahCatalog {
       riwayat = "حفص عن عاصم — مرتل",
       serverUrl = "https://server11.mp3quran.net/yasser/",
       ayahEditionId = "ar.alafasy",
+      countrySindhi = "سعودي عرب",
     ),
     Reciter(
       id = "shur",
@@ -60,6 +67,7 @@ object SurahCatalog {
       riwayat = "حفص عن عاصم — مرتل",
       serverUrl = "https://server7.mp3quran.net/shur/",
       ayahEditionId = "ar.saoodshuraym",
+      countrySindhi = "سعودي عرب",
     ),
   )
 

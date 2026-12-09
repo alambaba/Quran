@@ -36,8 +36,8 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -67,7 +67,17 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.PlaybackUiState
+import com.example.ui.theme.DeepSepiaInk
+import com.example.ui.theme.LightGoldenBorder
+import com.example.ui.theme.OnGoldContainer
 import com.example.ui.theme.PlayButtonGreen
+import com.example.ui.theme.SilverBorder
+import com.example.ui.theme.SoftGoldButtonBg
+import com.example.ui.theme.SoftMintButtonBg
+import com.example.ui.theme.SoftMintButtonInk
+import com.example.ui.theme.SoftRoseButtonBg
+import com.example.ui.theme.SoftRoseButtonInk
+import com.example.ui.theme.SoftSilverButtonBg
 import com.example.ui.theme.StopButtonRed
 import java.util.Locale
 
@@ -382,12 +392,13 @@ fun SimpleMainFooterBar(
   onForward: () -> Unit,
   onToggleScreenSize: () -> Unit,
   onOpenOptions: () -> Unit,
+  onOpenElevenLabsMore: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   Surface(
     color = MaterialTheme.colorScheme.surface,
-    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
-    shadowElevation = 10.dp,
+    border = BorderStroke(1.dp, LightGoldenBorder.copy(alpha = 0.75f)),
+    shadowElevation = 6.dp,
     modifier = modifier.fillMaxWidth(),
   ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -395,64 +406,74 @@ fun SimpleMainFooterBar(
         modifier =
           Modifier.fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 6.dp, vertical = 7.dp),
+            .padding(horizontal = 6.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         FooterBigButton(
-          icon = Icons.Rounded.Tune,
-          label = "آپشن",
-          containerColor = MaterialTheme.colorScheme.primaryContainer,
-          contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+          icon = Icons.Rounded.RecordVoiceOver,
+          label = "11L•آپشن",
+          containerColor = SoftGoldButtonBg,
+          contentColor = OnGoldContainer,
+          borderColor = LightGoldenBorder,
           testTag = "footer_options_button",
+          iconSize = 17.dp,
           modifier = Modifier.weight(0.95f),
-          onClick = onOpenOptions,
+          onClick = onOpenElevenLabsMore ?: onOpenOptions,
         )
         FooterBigButton(
           icon = Icons.Rounded.FastRewind,
           label = "پوئتي",
-          containerColor = MaterialTheme.colorScheme.surfaceVariant,
-          contentColor = MaterialTheme.colorScheme.onSurface,
+          containerColor = SoftSilverButtonBg,
+          contentColor = DeepSepiaInk,
+          borderColor = SilverBorder,
           testTag = "footer_reverse_button",
-          modifier = Modifier.weight(1.0f),
+          iconSize = 18.dp,
+          modifier = Modifier.weight(0.92f),
           onClick = onReverse,
         )
         FooterBigButton(
           icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
           label = if (isPlaying) "روڪيو" else "پلي",
-          containerColor = PlayButtonGreen,
-          contentColor = Color.White,
+          containerColor = SoftMintButtonBg,
+          contentColor = SoftMintButtonInk,
+          borderColor = LightGoldenBorder,
           testTag = "footer_play_button",
-          iconSize = 25.dp,
-          modifier = Modifier.weight(1.25f),
+          iconSize = 20.dp,
+          modifier = Modifier.weight(1.1f),
           onClick = onPlayPause,
         )
         FooterBigButton(
           icon = Icons.Rounded.Stop,
           label = "اسٽاپ",
-          containerColor = StopButtonRed,
-          contentColor = Color.White,
+          containerColor = SoftRoseButtonBg,
+          contentColor = SoftRoseButtonInk,
+          borderColor = SilverBorder,
           testTag = "footer_stop_button",
-          iconSize = 24.dp,
-          modifier = Modifier.weight(1.05f),
+          iconSize = 18.dp,
+          modifier = Modifier.weight(0.95f),
           onClick = onStop,
         )
         FooterBigButton(
           icon = Icons.Rounded.FastForward,
           label = "اڳتي",
-          containerColor = MaterialTheme.colorScheme.surfaceVariant,
-          contentColor = MaterialTheme.colorScheme.onSurface,
+          containerColor = SoftSilverButtonBg,
+          contentColor = DeepSepiaInk,
+          borderColor = SilverBorder,
           testTag = "footer_forward_button",
-          modifier = Modifier.weight(1.0f),
+          iconSize = 18.dp,
+          modifier = Modifier.weight(0.92f),
           onClick = onForward,
         )
         FooterBigButton(
           icon = if (isFullScreenActive) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
           label = if (isFullScreenActive) "نارمل" else "فل",
-          containerColor = MaterialTheme.colorScheme.secondaryContainer,
-          contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+          containerColor = SoftGoldButtonBg,
+          contentColor = OnGoldContainer,
+          borderColor = LightGoldenBorder,
           testTag = "footer_screen_size_button",
-          modifier = Modifier.weight(0.95f),
+          iconSize = 18.dp,
+          modifier = Modifier.weight(0.9f),
           onClick = onToggleScreenSize,
         )
       }
@@ -466,24 +487,25 @@ private fun FooterBigButton(
   label: String,
   containerColor: Color,
   contentColor: Color,
+  borderColor: Color,
   testTag: String,
   modifier: Modifier = Modifier,
-  iconSize: Dp = 22.dp,
+  iconSize: Dp = 18.dp,
   onClick: () -> Unit,
 ) {
   Surface(
     onClick = onClick,
-    shape = RoundedCornerShape(14.dp),
+    shape = RoundedCornerShape(12.dp),
     color = containerColor,
     contentColor = contentColor,
-    border = BorderStroke(1.dp, contentColor.copy(alpha = 0.22f)),
-    shadowElevation = 2.dp,
-    modifier = modifier.defaultMinSize(minWidth = 48.dp, minHeight = 56.dp).testTag(testTag),
+    border = BorderStroke(1.25.dp, borderColor),
+    shadowElevation = 1.dp,
+    modifier = modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag(testTag),
   ) {
     Column(
-      modifier = Modifier.padding(horizontal = 2.dp, vertical = 6.dp),
+      modifier = Modifier.padding(horizontal = 2.dp, vertical = 4.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(2.dp),
+      verticalArrangement = Arrangement.spacedBy(1.dp),
     ) {
       Icon(
         imageVector = icon,
@@ -492,7 +514,7 @@ private fun FooterBigButton(
       )
       Text(
         text = label,
-        fontSize = 11.5.sp,
+        fontSize = 10.sp,
         fontWeight = FontWeight.Bold,
         maxLines = 1,
         softWrap = false,

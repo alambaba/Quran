@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Favorite
@@ -44,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -104,6 +107,7 @@ fun QuranAppNavigation(
   val autoPhaseFullScreenEnabled by viewModel.autoPhaseFullScreenEnabled.collectAsStateWithLifecycle()
   val autoScrollEnabled by viewModel.autoScrollEnabled.collectAsStateWithLifecycle()
   val offScreenPlayEnabled by viewModel.offScreenPlayEnabled.collectAsStateWithLifecycle()
+  val isAudioMuted by viewModel.isAudioMuted.collectAsStateWithLifecycle()
   val useElevenLabsForSindhi by viewModel.useElevenLabsForSindhi.collectAsStateWithLifecycle()
   val selectedElevenLabsVoiceId by viewModel.selectedElevenLabsVoiceId.collectAsStateWithLifecycle()
   val selectedElevenLabsModel by viewModel.selectedElevenLabsModel.collectAsStateWithLifecycle()
@@ -148,6 +152,10 @@ fun QuranAppNavigation(
   var isVoiceSheetOpen by remember { mutableStateOf(false) }
   var isArabicQariSheetOpen by remember { mutableStateOf(false) }
   var isGeminiSheetOpen by remember { mutableStateOf(false) }
+  var isMoreOptionsSheetOpen by remember { mutableStateOf(false) }
+  var homeVisibleAyahNumber by remember(selectedSurah.number) { mutableIntStateOf(1) }
+  var localToastMessage by remember { mutableStateOf<String?>(null) }
+
   val activeVoiceLabel =
     remember(elevenLabsVoices, selectedElevenLabsVoiceId) {
       elevenLabsVoices.firstOrNull { it.voiceId == selectedElevenLabsVoiceId }?.name
@@ -162,11 +170,27 @@ fun QuranAppNavigation(
       viewModel.clearStatusMessage()
     }
   }
+  LaunchedEffect(localToastMessage) {
+    val msg = localToastMessage
+    if (msg != null) {
+      snackbarHostState.showSnackbar(msg)
+      localToastMessage = null
+    }
+  }
 
   val favoritesList = (favoritesState as? UiState.Success)?.data.orEmpty()
   val bookmarksList = (bookmarksState as? UiState.Success)?.data.orEmpty()
+  val isCurrentSurahFavorite =
+    remember(favoritesList, selectedReciter.id, selectedSurah.number, selectedLanguage.code) {
+      val favKey =
+        "${selectedReciter.id.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(40)}_${selectedSurah.number}_${selectedLanguage.code}"
+      favoritesList.any { it.id == favKey }
+    }
 
-  fun openFullScreenReaderForPlay() {
+  fun openFullScreenReaderForPlay(ayahNumber: Int? = null) {
+    if (ayahNumber != null) {
+      viewModel.setPendingTargetAyah(ayahNumber)
+    }
     viewModel.setImmersiveFullScreen(true)
     if (navController.currentDestination?.route != ROUTE_FULLSCREEN_READER) {
       navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
@@ -178,6 +202,10 @@ fun QuranAppNavigation(
     startDestination = ROUTE_DASHBOARD,
   ) {
     composable(ROUTE_DASHBOARD) {
+      BackHandler(enabled = activeTab != HomeTab.DISCOVER) {
+        viewModel.setActiveTab(HomeTab.DISCOVER)
+      }
+
       BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isExpandedScreen = maxWidth >= 840.dp
 
@@ -190,44 +218,48 @@ fun QuranAppNavigation(
             Surface(
               color = MaterialTheme.colorScheme.surface,
               border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-              shadowElevation = 3.dp,
+              shadowElevation = 2.dp,
               modifier = Modifier.fillMaxWidth().statusBarsPadding(),
             ) {
               Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
-                  modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                  modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
                   verticalAlignment = Alignment.CenterVertically,
                   horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                   Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.weight(1f),
                   ) {
-                    Icon(
-                      imageVector = Icons.Rounded.MenuBook,
-                      contentDescription = null,
-                      tint = MaterialTheme.colorScheme.primary,
-                      modifier = Modifier.size(28.dp),
-                    )
+                    if (activeTab != HomeTab.DISCOVER) {
+                      IconButton(
+                        onClick = { viewModel.setActiveTab(HomeTab.DISCOVER) },
+                        modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp),
+                      ) {
+                        Icon(
+                          imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                          contentDescription = "واپسي",
+                          tint = MaterialTheme.colorScheme.primary,
+                        )
+                      }
+                    } else {
+                      Icon(
+                        imageVector = Icons.Rounded.MenuBook,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp),
+                      )
+                    }
                     Column {
                       Text(
                         text = "قرآن پاڪ تلاوت",
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                       )
-                      if (!userEmail.isNullOrBlank()) {
-                        Text(
-                          text = userEmail,
-                          style = MaterialTheme.typography.labelMedium,
-                          color = MaterialTheme.colorScheme.onSurfaceVariant,
-                          maxLines = 1,
-                          overflow = TextOverflow.Ellipsis,
-                        )
-                      }
                       Text(
                         text = stringResource(R.string.developer_credits),
                         style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
@@ -251,24 +283,25 @@ fun QuranAppNavigation(
                         )
                       },
                       modifier =
-                        Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
                           .testTag("sign_out_button"),
                     ) {
                       Icon(
                         imageVector = Icons.AutoMirrored.Rounded.Logout,
                         contentDescription = "لاگ آئوٽ",
                         tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
                       )
                     }
                   }
                 }
 
-                // Clear, high-contrast Top Navigation Tabs for elderly/weak-eyesight users
-                if (!isExpandedScreen) {
+                // Show Navigation tabs only when user opened Search / Favorites / Downloads from the More sheet
+                if (!isExpandedScreen && activeTab != HomeTab.DISCOVER) {
                   Row(
                     modifier =
                       Modifier.fillMaxWidth()
-                        .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+                        .padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                   ) {
                     listOf(
@@ -280,7 +313,7 @@ fun QuranAppNavigation(
                       val isSelected = activeTab == tab
                       Surface(
                         onClick = { viewModel.setActiveTab(tab) },
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(12.dp),
                         color =
                           if (isSelected) MaterialTheme.colorScheme.primary
                           else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
@@ -292,23 +325,23 @@ fun QuranAppNavigation(
                           else null,
                         modifier =
                           Modifier.weight(1f)
-                            .defaultMinSize(minHeight = 48.dp)
+                            .defaultMinSize(minHeight = 44.dp)
                             .testTag("top_tab_${tab.name.lowercase()}"),
                       ) {
                         Row(
-                          modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+                          modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
                           verticalAlignment = Alignment.CenterVertically,
                           horizontalArrangement = Arrangement.Center,
                         ) {
                           Icon(
                             imageVector = icon,
                             contentDescription = tab.titleSindhi,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(17.dp),
                           )
                           Spacer(Modifier.width(4.dp))
                           Text(
                             text = tab.titleSindhi,
-                            fontSize = 14.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -326,8 +359,12 @@ fun QuranAppNavigation(
               BottomAudioPlayerBar(
                 playback = playbackState,
                 onTogglePlayPause = {
-                  if (viewModel.togglePlayPauseAndReportStarted()) {
-                    openFullScreenReaderForPlay()
+                  if (playbackState.isPlaying) {
+                    viewModel.pausePlayback()
+                  } else if (playbackState.isVisible && !playbackState.isStopped) {
+                    viewModel.resumePlayback()
+                  } else {
+                    viewModel.playFromAyah(homeVisibleAyahNumber)
                   }
                 },
                 onStop = viewModel::stopPlayback,
@@ -336,22 +373,29 @@ fun QuranAppNavigation(
                 onSeekTo = viewModel::seekTo,
                 onToggleExpand = { viewModel.setPlayerExpanded(!playbackState.isExpanded) },
                 onClose = viewModel::closePlayer,
-                onOpenFullScreenReader = { openFullScreenReaderForPlay() },
+                onOpenFullScreenReader = { openFullScreenReaderForPlay(homeVisibleAyahNumber) },
               )
 
               SimpleMainFooterBar(
                 isPlaying = playbackState.isPlaying,
                 isFullScreenActive = false,
                 onPlayPause = {
-                  if (viewModel.togglePlayPauseAndReportStarted()) {
-                    openFullScreenReaderForPlay()
+                  if (playbackState.isPlaying) {
+                    viewModel.pausePlayback()
+                  } else if (playbackState.isVisible && !playbackState.isStopped &&
+                    playbackState.surah?.number == selectedSurah.number
+                  ) {
+                    viewModel.resumePlayback()
+                  } else {
+                    viewModel.playFromAyah(homeVisibleAyahNumber)
                   }
                 },
                 onStop = viewModel::stopPlayback,
                 onReverse = viewModel::reversePlayback,
                 onForward = viewModel::forwardPlayback,
-                onToggleScreenSize = { openFullScreenReaderForPlay() },
+                onToggleScreenSize = { openFullScreenReaderForPlay(homeVisibleAyahNumber) },
                 onOpenOptions = { viewModel.openTranslationSheet(true) },
+                onOpenElevenLabsMore = { isMoreOptionsSheetOpen = true },
               )
             }
           },
@@ -390,7 +434,7 @@ fun QuranAppNavigation(
               Box(modifier = Modifier.widthIn(max = 760.dp).fillMaxSize()) {
                 when (activeTab) {
                   HomeTab.DISCOVER ->
-                    DiscoverTabContent(
+                    OpenQuranFirstPageContent(
                       reciters = reciters,
                       selectedReciter = selectedReciter,
                       selectedSurah = selectedSurah,
@@ -398,41 +442,40 @@ fun QuranAppNavigation(
                       audioMode = audioMode,
                       displayMode = readerDisplayMode,
                       wordByWordEnabled = wordByWordEnabled,
-                      useElevenLabsForSindhi = useElevenLabsForSindhi,
-                      activeElevenLabsVoiceLabel = activeVoiceLabel,
+                      autoFitFontEnabled = autoFitFontEnabled,
+                      autoPhaseFullScreenEnabled = autoPhaseFullScreenEnabled,
+                      isAudioMuted = isAudioMuted,
+                      fontSizeSp = readerFontSizeSp,
+                      ayahsState = ayahsState,
+                      playback = playbackState,
+                      bookmarks = bookmarksList,
                       favorites = favoritesList,
-                      downloads = downloads,
-                      downloadStates = downloadStates,
-                      resumeBookmark = resumeBookmark,
-                      onResumeBookmark = { bookmark, startAudio ->
-                        viewModel.resumeFromBookmark(bookmark, startAudio = startAudio)
-                        viewModel.setImmersiveFullScreen(false)
-                        navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
-                      },
+                      pendingTargetAyah = pendingTargetAyah,
+                      onConsumePendingTargetAyah = viewModel::consumePendingTargetAyah,
                       onSelectReciter = viewModel::selectReciter,
                       onSelectSurah = viewModel::selectSurah,
-                      onOpenArabicQariPicker = { isArabicQariSheetOpen = true },
-                      onOpenVoiceSettings = { isVoiceSheetOpen = true },
-                      onOpenOptions = { viewModel.openTranslationSheet(true) },
-                      onOpenGeminiAssistant = {
-                        viewModel.setGeminiTargetAyah(null)
+                      onCombinedModeClick = viewModel::setAudioAndTextCombinedMode,
+                      onToggleAudioMute = viewModel::toggleAudioMute,
+                      onToggleAyahBookmark = { ayah -> viewModel.toggleAyahBookmark(selectedSurah, ayah) },
+                      onToggleFavoriteSelection = { viewModel.toggleFavorite() },
+                      onOpenFullScreenAtAyah = { ayahNum -> openFullScreenReaderForPlay(ayahNum) },
+                      onPlayFromAyah = viewModel::playFromAyah,
+                      onPausePlayback = viewModel::pausePlayback,
+                      onResumePlayback = viewModel::resumePlayback,
+                      onAskGeminiAboutAyah = { ayah ->
+                        viewModel.setGeminiTargetAyah(ayah)
                         isGeminiSheetOpen = true
                       },
-                      onPlaySelection = { reciter, surah, lang ->
-                        viewModel.playSpecific(reciter, surah, lang)
-                        openFullScreenReaderForPlay()
+                      onUpdateReadingPosition = { ayah ->
+                        viewModel.updateReadingPosition(
+                          surah = selectedSurah,
+                          ayahNumber = ayah.numberInSurah,
+                          ayahSnippet = ayah.arabicText.take(200),
+                        )
                       },
-                      onOpenFullScreenReader = { surah ->
-                        viewModel.selectSurah(surah)
-                        viewModel.setImmersiveFullScreen(false)
-                        navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
-                      },
-                      onToggleFavorite = { reciter, surah, lang ->
-                        viewModel.toggleFavorite(reciter, surah, lang)
-                      },
-                      onDownloadOffline = { reciter, surah, lang ->
-                        viewModel.downloadOffline(reciter, surah, lang)
-                      },
+                      onRetryLoad = { viewModel.loadSurahAyahs(selectedSurah.number) },
+                      onShowStatusMessage = { msg -> localToastMessage = msg },
+                      onVisibleAyahChanged = { ayahNum -> homeVisibleAyahNumber = ayahNum },
                     )
 
                   HomeTab.SEARCH ->
@@ -530,11 +573,13 @@ fun QuranAppNavigation(
         fontSizeSp = readerFontSizeSp,
         playback = playbackState,
         bookmarks = bookmarksList,
+        isFavoriteSurah = isCurrentSurahFavorite,
         resumeBookmark = resumeBookmark,
         pendingTargetAyah = pendingTargetAyah,
         onSetPendingTargetAyah = viewModel::setPendingTargetAyah,
         onConsumePendingTargetAyah = viewModel::consumePendingTargetAyah,
         onToggleBookmark = { ayah -> viewModel.toggleAyahBookmark(selectedSurah, ayah) },
+        onToggleFavoriteSelection = { viewModel.toggleFavorite() },
         onSaveResumePositionNow = { ayah ->
           viewModel.saveResumePositionNow(
             surah = selectedSurah,
@@ -554,6 +599,7 @@ fun QuranAppNavigation(
         onSelectSurah = viewModel::selectSurah,
         onOpenArabicQariPicker = { isArabicQariSheetOpen = true },
         onOpenVoiceSettings = { isVoiceSheetOpen = true },
+        onOpenElevenLabsMore = { isMoreOptionsSheetOpen = true },
         onAskGeminiAboutAyah = { ayah ->
           viewModel.setGeminiTargetAyah(ayah)
           isGeminiSheetOpen = true
@@ -663,6 +709,27 @@ fun QuranAppNavigation(
         viewModel.clearVoiceTestFeedback()
         isVoiceSheetOpen = false
       },
+    )
+  }
+
+  if (isMoreOptionsSheetOpen) {
+    MoreOptionsAndElevenLabsSheet(
+      useElevenLabsForSindhi = useElevenLabsForSindhi,
+      activeVoiceLabel = activeVoiceLabel,
+      onOpenElevenLabsSettings = { isVoiceSheetOpen = true },
+      onOpenFullOptionsSheet = { viewModel.openTranslationSheet(true) },
+      onOpenArabicQariPicker = { isArabicQariSheetOpen = true },
+      onOpenGeminiAssistant = {
+        viewModel.setGeminiTargetAyah(null)
+        isGeminiSheetOpen = true
+      },
+      onNavigateTab = { tab ->
+        if (navController.currentDestination?.route == ROUTE_FULLSCREEN_READER) {
+          navController.popBackStack()
+        }
+        viewModel.setActiveTab(tab)
+      },
+      onDismiss = { isMoreOptionsSheetOpen = false },
     )
   }
 

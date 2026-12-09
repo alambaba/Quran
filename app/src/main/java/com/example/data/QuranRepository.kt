@@ -230,6 +230,12 @@ class QuranRepository(
     prefs.edit().putBoolean("auto_fit_font_enabled", enabled).apply()
   }
 
+  fun isAudioMuted(): Boolean = prefs.getBoolean("audio_muted", false)
+
+  fun setAudioMuted(muted: Boolean) {
+    prefs.edit().putBoolean("audio_muted", muted).apply()
+  }
+
   fun isUseElevenLabsForSindhi(): Boolean {
     val explicitlyDisabled = prefs.getBoolean("use_elevenlabs_explicit_off", false)
     if (explicitlyDisabled) return false
@@ -470,6 +476,7 @@ class QuranRepository(
               riwayat = moshaf.name.trim().ifBlank { "حفص عن عاصم" },
               serverUrl = moshaf.server.trim(),
               availableSurahs = surahSet,
+              countrySindhi = inferReciterCountry(dto.name),
             )
           }
         if (remoteReciters.isEmpty()) {
@@ -486,6 +493,28 @@ class QuranRepository(
         curated
       }
     }
+
+  private fun inferReciterCountry(name: String): String {
+    val n = name.trim()
+    return when {
+      n.contains("العفاسي") || n.contains("العجمي") || n.contains("الكندري") -> "ڪويت"
+      n.contains("السديس") || n.contains("الشريم") || n.contains("المعيقلي") ||
+        n.contains("الدوسري") || n.contains("الحذيفي") || n.contains("الغامدي") ||
+        n.contains("الجهني") || n.contains("المحيسني") || n.contains("اللحيدان") ||
+        n.contains("القطامي") || n.contains("العسيري") || n.contains("بصفر") ||
+        n.contains("أخضر") || n.contains("القحطاني") || n.contains("الشاطري") ||
+        n.contains("الزهراني") || n.contains("السلطان") -> "سعودي عرب"
+      n.contains("عبدالباسط") || n.contains("الحصري") || n.contains("المنشاوي") ||
+        n.contains("الطبلاوي") || n.contains("البنا") || n.contains("رفعت") ||
+        n.contains("شعيشع") || n.contains("مصطفى إسماعيل") || n.contains("جبريل") ||
+        n.contains("العيون الكوشي") -> "مصر"
+      n.contains("هزاع") || n.contains("البلوشي") -> "عمان"
+      n.contains("فارس عباد") -> "يمن"
+      n.contains("الزاكي") || n.contains("الكوشي") -> "مراڪش"
+      n.contains("البراك") -> "بحرين"
+      else -> "عالم اسلام"
+    }
+  }
 
   suspend fun fetchSurahAyahs(surahNumber: Int): Result<List<AyahItem>> =
     withContext(Dispatchers.IO) {

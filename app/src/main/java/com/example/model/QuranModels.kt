@@ -84,6 +84,7 @@ data class Reciter(
   val availableSurahs: Set<Int> = (1..114).toSet(),
   val isUrduAudioEdition: Boolean = false,
   val ayahEditionId: String? = null,
+  val countrySindhi: String = "عالم اسلام",
 ) {
   fun surahAudioUrl(surahNumber: Int): String {
     val padded = surahNumber.toString().padStart(3, '0')
@@ -206,6 +207,7 @@ data class PlaybackUiState(
   val positionMs: Long = 0L,
   val durationMs: Long = 0L,
   val playbackSpeed: Float = 1.0f,
+  val isMuted: Boolean = false,
   val isOfflineSource: Boolean = false,
   val errorMessage: String? = null,
 )

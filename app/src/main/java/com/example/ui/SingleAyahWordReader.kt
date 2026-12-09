@@ -340,12 +340,8 @@ fun SingleAyahWordBody(
                   underlined = underlineWordsEnabled,
                   isSelected = isSelected,
                   onClick = {
-                    if (isImmersiveFullScreen && onFullScreenTouch != null) {
-                      onFullScreenTouch()
-                    } else {
-                      selectedWordPosition =
-                        if (selectedWordPosition == word.position) null else word.position
-                    }
+                    selectedWordPosition =
+                      if (selectedWordPosition == word.position) null else word.position
                   },
                   onLongClick = onLongPressReturnCurrent,
                   modifier = Modifier.testTag("arabic_word_${ayah.numberInSurah}_${word.position}"),
@@ -510,12 +506,8 @@ fun SingleAyahWordBody(
                   underlined = underlineWordsEnabled,
                   isSelected = isSelected,
                   onClick = {
-                    if (isImmersiveFullScreen && onFullScreenTouch != null) {
-                      onFullScreenTouch()
-                    } else {
-                      selectedWordPosition =
-                        if (selectedWordPosition == word.position) null else word.position
-                    }
+                    selectedWordPosition =
+                      if (selectedWordPosition == word.position) null else word.position
                   },
                   onLongClick = onLongPressReturnCurrent,
                   modifier =
@@ -841,10 +833,10 @@ private fun computeFittedTypography(
     return totalH to overflowW
   }
 
-  var low = 14f
+  var low = 11f
   var high = if (wordNumberingEnabled) 64f else 84f
-  var best = 14f
-  repeat(11) {
+  var best = 11f
+  repeat(12) {
     val mid = (low + high) / 2f
     val (h, overflowW) = measureTotalHeight(mid)
     if (!overflowW && h <= targetMaxHeightPx) {
@@ -855,15 +847,15 @@ private fun computeFittedTypography(
     }
   }
 
-  val finalAr = best.coerceIn(14f, 68f)
+  val finalAr = best.coerceIn(11f, 68f)
   val finalTr =
     if (displayMode == ReaderDisplayMode.TRANSLATION_ONLY) {
-      finalAr.coerceIn(14f, 36f)
+      finalAr.coerceIn(11f, 36f)
     } else {
-      (finalAr * 0.56f).coerceIn(13f, 26f)
+      (finalAr * 0.56f).coerceIn(11f, 26f)
     }
-  val finalBis = (finalAr * 0.62f).coerceIn(16f, 34f)
-  val finalSentence = (finalTr * 0.90f).coerceIn(13f, 22f)
+  val finalBis = (finalAr * 0.62f).coerceIn(14f, 34f)
+  val finalSentence = (finalTr * 0.90f).coerceIn(11f, 22f)
   return FittedWordTypography(
     arabicSp = finalAr,
     translationSp = finalTr,

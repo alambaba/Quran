@@ -111,6 +111,11 @@ class QuranViewModel(
     val offScreenPlayEnabled: StateFlow<Boolean> =
         _offScreenPlayEnabled.asStateFlow()
 
+    private val _isAudioMuted =
+        MutableStateFlow(quranRepository.isAudioMuted())
+    val isAudioMuted: StateFlow<Boolean> =
+        _isAudioMuted.asStateFlow()
+
     private val _useElevenLabsForSindhi =
         MutableStateFlow(quranRepository.isUseElevenLabsForSindhi())
     val useElevenLabsForSindhi: StateFlow<Boolean> =
@@ -601,6 +606,45 @@ class QuranViewModel(
         }
     }
 
+    fun setAudioAndTextCombinedMode(
+        displayMode: ReaderDisplayMode,
+        language: TranslationLanguage,
+        audioMode: AudioTranslationMode,
+    ) {
+        _readerDisplayMode.value = displayMode
+        quranRepository.setReaderDisplayMode(displayMode)
+        _selectedLanguage.value = language
+        _audioMode.value = audioMode
+        _useUrduAudioTrack.value =
+            audioMode == AudioTranslationMode.ARABIC_THEN_URDU ||
+                audioMode == AudioTranslationMode.URDU_ONLY
+        quranRepository.setAudioMode(audioMode)
+        persistPreferences()
+
+        val currentPlayback = playbackState.value
+        if (currentPlayback.isVisible && currentPlayback.isPlaying) {
+            val resumeAyah = currentPlayback.currentAyahNumber ?: 1
+            playSpecific(
+                reciter = _selectedReciter.value,
+                surah = _selectedSurah.value,
+                language = language,
+                startAyahNumber = resumeAyah,
+            )
+        }
+    }
+
+    fun setAudioMuted(muted: Boolean) {
+        _isAudioMuted.value = muted
+        playbackController.setMuted(muted)
+        _statusMessage.value =
+            if (muted) "ميوٽ فعال: هاڻي توهان بغير آواز جي سڪون سان پڙهي سگهو ٿا"
+            else "آواز چالو ڪيو ويو"
+    }
+
+    fun toggleAudioMute() {
+        setAudioMuted(!_isAudioMuted.value)
+    }
+
     fun selectScreenTextMode(
         displayMode: ReaderDisplayMode,
         language: TranslationLanguage?
@@ -1034,6 +1078,9 @@ class QuranViewModel(
         language: TranslationLanguage = _selectedLanguage.value,
         startAyahNumber: Int = 1,
     ) {
+        if (_isAudioMuted.value) {
+            _isAudioMuted.value = false
+        }
         _selectedReciter.value = reciter
 
         if (_selectedSurah.value.number != surah.number) {

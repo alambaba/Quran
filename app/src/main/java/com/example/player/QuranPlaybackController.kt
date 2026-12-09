@@ -47,8 +47,10 @@ class QuranPlaybackController(
   private val appContext = context.applicationContext
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-  private val _state = MutableStateFlow(PlaybackUiState())
+  private val _state = MutableStateFlow(PlaybackUiState(isMuted = quranRepository.isAudioMuted()))
   val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
+
+  private var isMutedState: Boolean = quranRepository.isAudioMuted()
 
   private var controllerFuture: ListenableFuture<MediaController>? = null
   private var mediaController: MediaController? = null
@@ -359,6 +361,7 @@ class QuranPlaybackController(
         runCatching { future.get() }
           .onSuccess { controller ->
             mediaController = controller
+            controller.volume = if (isMutedState) 0f else 1f
             controller.addListener(playerListener)
             pendingAction?.invoke(controller)
             pendingAction = null
@@ -395,6 +398,12 @@ class QuranPlaybackController(
     stopTtsOnly()
     elevenLabsSynthesisJob?.cancel()
     isPlayingElevenLabsMp3 = false
+    if (isMutedState) {
+      isMutedState = false
+      quranRepository.setAudioMuted(false)
+      mediaController?.volume = 1f
+      _state.update { it.copy(isMuted = false) }
+    }
     activeReciter = reciter
     activeSurah = surah
     activeAudioMode = audioMode
@@ -975,10 +984,23 @@ class QuranPlaybackController(
     }
   }
 
+  fun setMuted(muted: Boolean) {
+    isMutedState = muted
+    quranRepository.setAudioMuted(muted)
+    mediaController?.volume = if (muted) 0f else 1f
+    if (muted && _state.value.isPlaying) {
+      pausePlayback()
+    }
+    _state.update { it.copy(isMuted = muted) }
+  }
+
   fun togglePlayPause() {
     if (_state.value.isPlaying) {
       pausePlayback()
     } else {
+      if (isMutedState) {
+        setMuted(false)
+      }
       resumePlayback()
     }
   }

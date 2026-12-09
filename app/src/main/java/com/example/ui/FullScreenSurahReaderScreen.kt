@@ -2,6 +2,8 @@ package com.example.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -35,9 +37,11 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.NavigateBefore
 import androidx.compose.material.icons.automirrored.rounded.NavigateNext
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
@@ -112,17 +116,20 @@ fun FullScreenSurahReaderScreen(
   fontSizeSp: Int,
   playback: PlaybackUiState,
   bookmarks: List<RecitationBookmark>,
+  isFavoriteSurah: Boolean = false,
   resumeBookmark: RecitationBookmark?,
   pendingTargetAyah: Int?,
   onSetPendingTargetAyah: (Int?) -> Unit,
   onConsumePendingTargetAyah: () -> Unit,
   onToggleBookmark: (AyahItem) -> Unit,
+  onToggleFavoriteSelection: () -> Unit = {},
   onSaveResumePositionNow: (AyahItem) -> Unit,
   onUpdateReadingPosition: (AyahItem) -> Unit,
   onBack: () -> Unit,
   onSelectSurah: (SurahInfo) -> Unit,
   onOpenArabicQariPicker: () -> Unit,
   onOpenVoiceSettings: () -> Unit,
+  onOpenElevenLabsMore: (() -> Unit)? = null,
   onAskGeminiAboutAyah: (AyahItem) -> Unit,
   onSetWordByWordEnabled: (Boolean) -> Unit,
   onSetAutoFitFontEnabled: (Boolean) -> Unit,
@@ -280,7 +287,10 @@ fun FullScreenSurahReaderScreen(
     if (!autoScrollEnabled || activeAyahNum == null || ayahsList.isEmpty()) return@LaunchedEffect
     val ayahIdx = ayahsList.indexOfFirst { it.numberInSurah == activeAyahNum }
     if (ayahIdx >= 0 && ayahIdx != pagerState.currentPage) {
-      pagerState.animateScrollToPage(ayahIdx)
+      pagerState.animateScrollToPage(
+        page = ayahIdx,
+        animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+      )
     }
   }
 
@@ -740,6 +750,7 @@ fun FullScreenSurahReaderScreen(
               Box(
                 modifier =
                   Modifier.fillMaxSize()
+                    .mushafPageTurn(pagerState, pageIndex)
                     .padding(
                       start = 8.dp,
                       end = 8.dp,
@@ -849,6 +860,24 @@ fun FullScreenSurahReaderScreen(
                           imageVector = Icons.Rounded.Info,
                           contentDescription = "آيت جو تفصيل",
                           tint = MaterialTheme.colorScheme.primary,
+                          modifier = Modifier.size(22.dp),
+                        )
+                      }
+
+                      IconButton(
+                        onClick = onToggleFavoriteSelection,
+                        modifier =
+                          Modifier.size(48.dp)
+                            .testTag("favorite_ayah_button_${ayah.numberInSurah}"),
+                      ) {
+                        Icon(
+                          imageVector =
+                            if (isFavoriteSurah) Icons.Rounded.Favorite
+                            else Icons.Outlined.FavoriteBorder,
+                          contentDescription = "پسنديده",
+                          tint =
+                            if (isFavoriteSurah) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.primary,
                           modifier = Modifier.size(22.dp),
                         )
                       }
@@ -1019,6 +1048,7 @@ fun FullScreenSurahReaderScreen(
           },
           onToggleScreenSize = { onSetImmersiveFullScreen(!isImmersiveFullScreen) },
           onOpenOptions = onOpenOptions,
+          onOpenElevenLabsMore = onOpenElevenLabsMore,
         )
       }
     }
