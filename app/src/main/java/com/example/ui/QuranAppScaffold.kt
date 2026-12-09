@@ -457,6 +457,10 @@ fun QuranAppNavigation(
                     FavoritesTabContent(
                       bookmarksState = bookmarksState,
                       favoritesState = favoritesState,
+                      selectedReciter = selectedReciter,
+                      selectedSurah = selectedSurah,
+                      selectedLanguage = selectedLanguage,
+                      onToggleCurrentFavorite = { viewModel.toggleFavorite() },
                       onResumeBookmark = { bookmark, startAudio ->
                         viewModel.resumeFromBookmark(bookmark, startAudio = startAudio)
                         viewModel.setImmersiveFullScreen(false)

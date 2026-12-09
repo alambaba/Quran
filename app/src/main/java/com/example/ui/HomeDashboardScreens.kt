@@ -904,17 +904,99 @@ fun SearchTabContent(
 fun FavoritesTabContent(
   bookmarksState: UiState<List<RecitationBookmark>>,
   favoritesState: UiState<List<FavoriteRecitation>>,
+  selectedReciter: Reciter,
+  selectedSurah: SurahInfo,
+  selectedLanguage: TranslationLanguage,
+  onToggleCurrentFavorite: () -> Unit,
   onResumeBookmark: (RecitationBookmark, Boolean) -> Unit,
   onRemoveBookmark: (String) -> Unit,
   onPlayFavorite: (FavoriteRecitation) -> Unit,
   onOpenFullScreenSurah: (SurahInfo) -> Unit,
   onRemoveFavorite: (String) -> Unit,
 ) {
+  val currentFavId =
+    remember(selectedReciter.id, selectedSurah.number, selectedLanguage.code) {
+      "${selectedReciter.id.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(40)}_${selectedSurah.number}_${selectedLanguage.code}"
+    }
+  val isCurrentFavorite =
+    ((favoritesState as? UiState.Success)?.data.orEmpty()).any { it.id == currentFavId }
+
   LazyColumn(
     modifier = Modifier.fillMaxSize(),
     contentPadding = PaddingValues(16.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
+    item(key = "quick_favorite_card") {
+      Card(
+        shape = RoundedCornerShape(20.dp),
+        colors =
+          CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+          ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(14.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            Text(
+              text = selectedSurah.nameArabic,
+              fontFamily = AmiriFontFamily,
+              style = MaterialTheme.typography.titleLarge,
+              color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+              text = "${selectedReciter.name} • ${selectedLanguage.sindhiLabel}",
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+          Button(
+            onClick = onToggleCurrentFavorite,
+            colors =
+              ButtonDefaults.buttonColors(
+                containerColor =
+                  if (isCurrentFavorite) MaterialTheme.colorScheme.secondaryContainer
+                  else MaterialTheme.colorScheme.primary,
+                contentColor =
+                  if (isCurrentFavorite) MaterialTheme.colorScheme.onSecondaryContainer
+                  else MaterialTheme.colorScheme.onPrimary,
+              ),
+            shape = RoundedCornerShape(14.dp),
+            modifier =
+              Modifier.defaultMinSize(minHeight = 48.dp)
+                .testTag("favorites_tab_quick_toggle_button"),
+          ) {
+            Icon(
+              imageVector =
+                if (isCurrentFavorite) Icons.Rounded.Favorite
+                else Icons.Outlined.FavoriteBorder,
+              contentDescription =
+                if (isCurrentFavorite) "پسنديده مان هٽايو" else "پسنديده لڳايو",
+              tint =
+                if (isCurrentFavorite) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onPrimary,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = if (isCurrentFavorite) "محفوظ آهي" else "پسنديده لڳايو",
+              style = MaterialTheme.typography.labelLarge,
+              fontWeight = FontWeight.Bold,
+            )
+          }
+        }
+      }
+    }
+
     item(key = "bookmarks_section_header") {
       Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1132,7 +1214,7 @@ fun FavoritesTabContent(
             EmptyStateCard(
               icon = Icons.Outlined.FavoriteBorder,
               title = "اڃا ڪا پسنديده تلاوت محفوظ ناهي",
-              subtitle = "ڪنهن به قاري يا سورة تي دل (♥) وارو بٽڻ دٻائي ڪلائوڊ ۾ محفوظ ڪريو.",
+              subtitle = "مٿي \"پسنديده لڳايو\" بٽڻ يا ڪنهن به سورة تي دل (♥) وارو بٽڻ دٻائي محفوظ ڪريو.",
             )
           }
         } else {

@@ -15,16 +15,22 @@ import com.example.model.AyahItem
 import com.example.model.AyahWordItem
 import com.example.model.ElevenLabsModelOption
 import com.example.model.ElevenLabsVoice
+import com.example.model.FavoriteRecitation
 import com.example.model.ReaderDisplayMode
+import com.example.model.RecitationBookmark
 import com.example.model.Reciter
 import com.example.model.SurahInfo
 import com.example.model.TranslationLanguage
+import com.google.firebase.Timestamp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import org.json.JSONArray
@@ -58,6 +64,14 @@ class QuranRepository(
 
   private val elevenLabsCacheDir: File by lazy {
     File(context.applicationContext.cacheDir, "elevenlabs_tts").apply { mkdirs() }
+  }
+
+  private val localFavoritesState by lazy {
+    MutableStateFlow(loadLocalFavoritesFromPrefs())
+  }
+
+  private val localBookmarksState by lazy {
+    MutableStateFlow(loadLocalBookmarksFromPrefs())
   }
 
   init {
@@ -791,4 +805,257 @@ class QuranRepository(
       runCatching { File(entity.localAudioPath).delete() }
       dao.deleteDownload(entity.compositeKey)
     }
+
+  fun favoriteDocId(
+    reciterId: String,
+    surahNumber: Int,
+    language: TranslationLanguage,
+  ): String {
+    val safeReciterId = reciterId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(40)
+    return "${safeReciterId}_${surahNumber}_${language.code}"
+  }
+
+  fun ayahBookmarkDocId(surahNumber: Int, ayahNumber: Int): String =
+    "ayah_${surahNumber}_$ayahNumber"
+
+  fun observeLocalFavorites(): Flow<List<FavoriteRecitation>> = localFavoritesState.asStateFlow()
+
+  fun observeLocalBookmarks(): Flow<List<RecitationBookmark>> = localBookmarksState.asStateFlow()
+
+  fun setLocalFavoriteState(
+    reciter: Reciter,
+    surah: SurahInfo,
+    language: TranslationLanguage,
+    isFavorite: Boolean,
+  ) {
+    val docId = favoriteDocId(reciter.id, surah.number, language)
+    val safeReciterId =
+      reciter.id.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(40).ifBlank { "qari" }
+    val updated =
+      if (isFavorite) {
+        val nowSeconds = System.currentTimeMillis() / 1000L
+        val item =
+          FavoriteRecitation(
+            id = docId,
+            userId = "local",
+            reciterId = safeReciterId,
+            reciterName = reciter.name.trim().take(120).ifBlank { "قاري" },
+            surahNumber = surah.number.toLong(),
+            surahName = surah.nameArabic.trim().take(120).ifBlank { "سورة ${surah.number}" },
+            translationLanguage = language.code,
+            audioUrl = reciter.surahAudioUrl(surah.number).take(500),
+            createdAt = Timestamp(nowSeconds, 0),
+          )
+        (listOf(item) + localFavoritesState.value.filterNot { it.id == docId })
+          .sortedByDescending { it.createdAt?.seconds ?: 0L }
+      } else {
+        localFavoritesState.value.filterNot { it.id == docId }
+      }
+    localFavoritesState.value = updated
+    persistLocalFavoritesToPrefs(updated)
+  }
+
+  fun removeLocalFavorite(favoriteId: String) {
+    val updated = localFavoritesState.value.filterNot { it.id == favoriteId }
+    localFavoritesState.value = updated
+    persistLocalFavoritesToPrefs(updated)
+  }
+
+  fun setLocalAyahBookmarkState(
+    surah: SurahInfo,
+    ayahNumber: Int,
+    ayahSnippet: String,
+    reciter: Reciter,
+    language: TranslationLanguage,
+    isBookmarked: Boolean,
+  ) {
+    val boundedAyah = ayahNumber.coerceIn(1, surah.ayahCount.coerceIn(1, 286))
+    val docId = ayahBookmarkDocId(surah.number, boundedAyah)
+    val updated =
+      if (isBookmarked) {
+        val nowSeconds = System.currentTimeMillis() / 1000L
+        val safeSurahName = surah.nameArabic.trim().take(120).ifBlank { "سورة ${surah.number}" }
+        val safeSnippet = ayahSnippet.trim().take(280).ifBlank { "$safeSurahName • آيت $boundedAyah" }
+        val safeReciterId =
+          reciter.id.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(64).ifBlank { "qari" }
+        val safeReciterName = reciter.name.trim().take(120).ifBlank { "قاري" }
+        val existingCreated =
+          localBookmarksState.value.firstOrNull { it.id == docId }?.createdAt
+            ?: Timestamp(nowSeconds, 0)
+        val item =
+          RecitationBookmark(
+            id = docId,
+            userId = "local",
+            surahNumber = surah.number.toLong(),
+            surahName = safeSurahName,
+            ayahNumber = boundedAyah.toLong(),
+            ayahSnippet = safeSnippet,
+            reciterId = safeReciterId,
+            reciterName = safeReciterName,
+            translationLanguage = language.code,
+            bookmarkType = RecitationBookmark.TYPE_SAVED,
+            createdAt = existingCreated,
+            updatedAt = Timestamp(nowSeconds, 0),
+          )
+        (listOf(item) + localBookmarksState.value.filterNot { it.id == docId })
+          .sortedByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
+      } else {
+        localBookmarksState.value.filterNot { it.id == docId }
+      }
+    localBookmarksState.value = updated
+    persistLocalBookmarksToPrefs(updated)
+  }
+
+  fun saveLocalResumeBookmark(
+    surah: SurahInfo,
+    ayahNumber: Int,
+    ayahSnippet: String,
+    reciter: Reciter,
+    language: TranslationLanguage,
+  ) {
+    val boundedAyah = ayahNumber.coerceIn(1, surah.ayahCount.coerceIn(1, 286))
+    val docId = RecitationBookmark.RESUME_DOC_ID
+    val nowSeconds = System.currentTimeMillis() / 1000L
+    val safeSurahName = surah.nameArabic.trim().take(120).ifBlank { "سورة ${surah.number}" }
+    val safeSnippet = ayahSnippet.trim().take(280).ifBlank { "$safeSurahName • آيت $boundedAyah" }
+    val safeReciterId =
+      reciter.id.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(64).ifBlank { "qari" }
+    val safeReciterName = reciter.name.trim().take(120).ifBlank { "قاري" }
+    val existingCreated =
+      localBookmarksState.value.firstOrNull { it.id == docId }?.createdAt
+        ?: Timestamp(nowSeconds, 0)
+    val item =
+      RecitationBookmark(
+        id = docId,
+        userId = "local",
+        surahNumber = surah.number.toLong(),
+        surahName = safeSurahName,
+        ayahNumber = boundedAyah.toLong(),
+        ayahSnippet = safeSnippet,
+        reciterId = safeReciterId,
+        reciterName = safeReciterName,
+        translationLanguage = language.code,
+        bookmarkType = RecitationBookmark.TYPE_RESUME,
+        createdAt = existingCreated,
+        updatedAt = Timestamp(nowSeconds, 0),
+      )
+    val updated =
+      (listOf(item) + localBookmarksState.value.filterNot { it.id == docId })
+        .sortedByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
+    localBookmarksState.value = updated
+    persistLocalBookmarksToPrefs(updated)
+  }
+
+  fun removeLocalBookmark(bookmarkId: String) {
+    val updated = localBookmarksState.value.filterNot { it.id == bookmarkId }
+    localBookmarksState.value = updated
+    persistLocalBookmarksToPrefs(updated)
+  }
+
+  private fun loadLocalFavoritesFromPrefs(): List<FavoriteRecitation> {
+    val raw = prefs.getString("local_favorites_v1", null) ?: return emptyList()
+    return runCatching {
+      val arr = JSONArray(raw)
+      buildList {
+        for (i in 0 until arr.length()) {
+          val obj = arr.optJSONObject(i) ?: continue
+          val id = obj.optString("id").trim()
+          if (id.isBlank()) continue
+          val sec = obj.optLong("createdAtSec", 0L)
+          add(
+            FavoriteRecitation(
+              id = id,
+              userId = obj.optString("userId", "local"),
+              reciterId = obj.optString("reciterId"),
+              reciterName = obj.optString("reciterName"),
+              surahNumber = obj.optLong("surahNumber", 1L),
+              surahName = obj.optString("surahName"),
+              translationLanguage =
+                obj.optString("translationLanguage", TranslationLanguage.SINDHI.code),
+              audioUrl = obj.optString("audioUrl"),
+              createdAt = if (sec > 0L) Timestamp(sec, 0) else null,
+            )
+          )
+        }
+      }.sortedByDescending { it.createdAt?.seconds ?: 0L }
+    }.getOrDefault(emptyList())
+  }
+
+  private fun persistLocalFavoritesToPrefs(items: List<FavoriteRecitation>) {
+    val arr = JSONArray()
+    items.forEach { fav ->
+      arr.put(
+        JSONObject().apply {
+          put("id", fav.id)
+          put("userId", fav.userId)
+          put("reciterId", fav.reciterId)
+          put("reciterName", fav.reciterName)
+          put("surahNumber", fav.surahNumber)
+          put("surahName", fav.surahName)
+          put("translationLanguage", fav.translationLanguage)
+          put("audioUrl", fav.audioUrl)
+          put("createdAtSec", fav.createdAt?.seconds ?: 0L)
+        }
+      )
+    }
+    prefs.edit().putString("local_favorites_v1", arr.toString()).apply()
+  }
+
+  private fun loadLocalBookmarksFromPrefs(): List<RecitationBookmark> {
+    val raw = prefs.getString("local_bookmarks_v1", null) ?: return emptyList()
+    return runCatching {
+      val arr = JSONArray(raw)
+      buildList {
+        for (i in 0 until arr.length()) {
+          val obj = arr.optJSONObject(i) ?: continue
+          val id = obj.optString("id").trim()
+          if (id.isBlank()) continue
+          val createdSec = obj.optLong("createdAtSec", 0L)
+          val updatedSec = obj.optLong("updatedAtSec", createdSec)
+          add(
+            RecitationBookmark(
+              id = id,
+              userId = obj.optString("userId", "local"),
+              surahNumber = obj.optLong("surahNumber", 1L),
+              surahName = obj.optString("surahName"),
+              ayahNumber = obj.optLong("ayahNumber", 1L),
+              ayahSnippet = obj.optString("ayahSnippet"),
+              reciterId = obj.optString("reciterId"),
+              reciterName = obj.optString("reciterName"),
+              translationLanguage =
+                obj.optString("translationLanguage", TranslationLanguage.SINDHI.code),
+              bookmarkType = obj.optString("bookmarkType", RecitationBookmark.TYPE_SAVED),
+              note = obj.optString("note").takeIf { it.isNotBlank() },
+              createdAt = if (createdSec > 0L) Timestamp(createdSec, 0) else null,
+              updatedAt = if (updatedSec > 0L) Timestamp(updatedSec, 0) else null,
+            )
+          )
+        }
+      }.sortedByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
+    }.getOrDefault(emptyList())
+  }
+
+  private fun persistLocalBookmarksToPrefs(items: List<RecitationBookmark>) {
+    val arr = JSONArray()
+    items.forEach { bm ->
+      arr.put(
+        JSONObject().apply {
+          put("id", bm.id)
+          put("userId", bm.userId)
+          put("surahNumber", bm.surahNumber)
+          put("surahName", bm.surahName)
+          put("ayahNumber", bm.ayahNumber)
+          put("ayahSnippet", bm.ayahSnippet)
+          put("reciterId", bm.reciterId)
+          put("reciterName", bm.reciterName)
+          put("translationLanguage", bm.translationLanguage)
+          put("bookmarkType", bm.bookmarkType)
+          put("note", bm.note.orEmpty())
+          put("createdAtSec", bm.createdAt?.seconds ?: 0L)
+          put("updatedAtSec", bm.updatedAt?.seconds ?: 0L)
+        }
+      )
+    }
+    prefs.edit().putString("local_bookmarks_v1", arr.toString()).apply()
+  }
 }

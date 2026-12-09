@@ -29,7 +29,7 @@ service cloud.firestore {
     }
 
     function isValidTranslationLanguage(lang) {
-      return lang in ['NONE', 'SINDHI', 'URDU'];
+      return lang in ['NONE', 'SINDHI', 'URDU', 'ENGLISH'];
     }
 
     function isValidFavorite(data, userId) {

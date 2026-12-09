@@ -36,10 +36,12 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -220,33 +222,42 @@ class QuranViewModel(
     private var lastSavedResumeKey: String? = null
 
     val bookmarksState: StateFlow<UiState<List<RecitationBookmark>>> =
-        (
-            favoritesRepository
-                ?.observeBookmarks(currentUserId)
-                ?.map<List<RecitationBookmark>, UiState<List<RecitationBookmark>>> {
-                    UiState.Success(it)
-                }
-                ?.catch { error ->
-                    val firestoreError =
-                        generateSequence(error) { it.cause }
-                            .filterIsInstance<FirebaseFirestoreException>()
-                            .firstOrNull()
+        run {
+            val localFlow = quranRepository.observeLocalBookmarks()
+            val cloudFlow =
+                favoritesRepository
+                    ?.observeBookmarks(currentUserId)
+                    ?.map<List<RecitationBookmark>, List<RecitationBookmark>?> { it }
+                    ?.catch { error ->
+                        val firestoreError =
+                            generateSequence(error) { it.cause }
+                                .filterIsInstance<FirebaseFirestoreException>()
+                                .firstOrNull()
 
-                    if (firestoreError == null &&
-                        error is CancellationException
-                    ) throw error
+                        if (firestoreError == null &&
+                            error is CancellationException
+                        ) throw error
 
-                    val rootError = firestoreError ?: error
+                        Log.w("QuranViewModel", "Cloud bookmarks stream fallback to local", error)
+                        emit(null)
+                    }
+                    ?.onStart { emit(null) }
+                    ?: flowOf(null)
 
-                    emit(
-                        UiState.Error(
-                            rootError.localizedMessage
-                                ?: "نشانيون لوڊ ڪرڻ ۾ مسئلو آيو"
-                        )
-                    )
-                }
-                ?: flowOf(UiState.Success(emptyList()))
-            )
+            combine(localFlow, cloudFlow) { localList, cloudList ->
+                val merged =
+                    if (cloudList == null) {
+                        localList
+                    } else {
+                        (cloudList + localList)
+                            .distinctBy { it.id }
+                            .sortedByDescending {
+                                it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L
+                            }
+                    }
+                UiState.Success(merged)
+            }
+        }
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
@@ -270,33 +281,40 @@ class QuranViewModel(
             )
 
     val favoritesState: StateFlow<UiState<List<FavoriteRecitation>>> =
-        (
-            favoritesRepository
-                ?.observeFavorites(currentUserId)
-                ?.map<List<FavoriteRecitation>, UiState<List<FavoriteRecitation>>> {
-                    UiState.Success(it)
-                }
-                ?.catch { error ->
-                    val firestoreError =
-                        generateSequence(error) { it.cause }
-                            .filterIsInstance<FirebaseFirestoreException>()
-                            .firstOrNull()
+        run {
+            val localFlow = quranRepository.observeLocalFavorites()
+            val cloudFlow =
+                favoritesRepository
+                    ?.observeFavorites(currentUserId)
+                    ?.map<List<FavoriteRecitation>, List<FavoriteRecitation>?> { it }
+                    ?.catch { error ->
+                        val firestoreError =
+                            generateSequence(error) { it.cause }
+                                .filterIsInstance<FirebaseFirestoreException>()
+                                .firstOrNull()
 
-                    if (firestoreError == null &&
-                        error is CancellationException
-                    ) throw error
+                        if (firestoreError == null &&
+                            error is CancellationException
+                        ) throw error
 
-                    val rootError = firestoreError ?: error
+                        Log.w("QuranViewModel", "Cloud favorites stream fallback to local", error)
+                        emit(null)
+                    }
+                    ?.onStart { emit(null) }
+                    ?: flowOf(null)
 
-                    emit(
-                        UiState.Error(
-                            rootError.localizedMessage
-                                ?: "پسنديده تلاوتون لوڊ ڪرڻ ۾ مسئلو آيو"
-                        )
-                    )
-                }
-                ?: flowOf(UiState.Success(emptyList()))
-            )
+            combine(localFlow, cloudFlow) { localList, cloudList ->
+                val merged =
+                    if (cloudList == null) {
+                        localList
+                    } else {
+                        (cloudList + localList)
+                            .distinctBy { it.id }
+                            .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                    }
+                UiState.Success(merged)
+            }
+        }
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
@@ -313,7 +331,6 @@ class QuranViewModel(
 
     @OptIn(FlowPreview::class)
     private fun observePlaybackPositionForBookmark() {
-        val repo = favoritesRepository ?: return
 
         viewModelScope.launch {
             playbackState
@@ -341,7 +358,7 @@ class QuranViewModel(
                         val snippet = findAyahSnippet(surah.number, ayahNum)
 
                         saveResumeBookmarkInternal(
-                            repo = repo,
+                            repo = favoritesRepository,
                             surah = surah,
                             ayahNumber = ayahNum,
                             ayahSnippet = snippet,
@@ -1179,8 +1196,6 @@ class QuranViewModel(
         ayahNumber: Int,
         ayahSnippet: String
     ) {
-        val repo = favoritesRepository ?: return
-
         debouncedResumeSaveJob?.cancel()
 
         debouncedResumeSaveJob =
@@ -1188,7 +1203,7 @@ class QuranViewModel(
                 delay(1200L)
 
                 saveResumeBookmarkInternal(
-                    repo = repo,
+                    repo = favoritesRepository,
                     surah = surah,
                     ayahNumber = ayahNumber,
                     ayahSnippet = ayahSnippet,
@@ -1204,22 +1219,12 @@ class QuranViewModel(
         ayahSnippet: String,
         showConfirmation: Boolean = true,
     ) {
-        val repo = favoritesRepository
-
-        if (repo == null) {
-            if (showConfirmation) {
-                _statusMessage.value =
-                    "ڪلائوڊ نشاني لاءِ Google سائن اِن ضروري آهي"
-            }
-            return
-        }
-
         debouncedResumeSaveJob?.cancel()
 
         viewModelScope.launch {
             val result =
                 saveResumeBookmarkInternal(
-                    repo = repo,
+                    repo = favoritesRepository,
                     surah = surah,
                     ayahNumber = ayahNumber,
                     ayahSnippet = ayahSnippet,
@@ -1233,10 +1238,9 @@ class QuranViewModel(
                         _statusMessage.value =
                             "تلاوت جي جاءِ (${surah.nameArabic} : آيت $ayahNumber) محفوظ ٿي وئي"
                     }
-                    .onFailure { err ->
+                    .onFailure {
                         _statusMessage.value =
-                            err.localizedMessage
-                                ?: "نشاني محفوظ ڪرڻ ۾ مسئلو آيو"
+                            "تلاوت جي جاءِ (${surah.nameArabic} : آيت $ayahNumber) فون ۾ محفوظ ٿي وئي"
                     }
             }
         }
@@ -1246,68 +1250,66 @@ class QuranViewModel(
         surah: SurahInfo,
         ayah: AyahItem
     ) {
-        val repo = favoritesRepository
+        val snippet = ayah.arabicText.take(200)
+        val reciter = _selectedReciter.value
+        val language = _selectedLanguage.value
+        val docId = quranRepository.ayahBookmarkDocId(surah.number, ayah.numberInSurah)
+        val currentlySaved =
+            ((bookmarksState.value as? UiState.Success)?.data.orEmpty())
+                .any { it.id == docId }
+        val targetBookmarked = !currentlySaved
 
-        if (repo == null) {
-            _statusMessage.value =
-                "ڪلائوڊ نشاني لاءِ Google سائن اِن ضروري آهي"
-            return
-        }
+        quranRepository.setLocalAyahBookmarkState(
+            surah = surah,
+            ayahNumber = ayah.numberInSurah,
+            ayahSnippet = snippet,
+            reciter = reciter,
+            language = language,
+            isBookmarked = targetBookmarked,
+        )
+
+        _statusMessage.value =
+            if (targetBookmarked) {
+                "آيت ${ayah.numberInSurah} نشاني طور محفوظ ٿي وئي"
+            } else {
+                "آيت ${ayah.numberInSurah} جي نشاني هٽائي وئي"
+            }
 
         viewModelScope.launch {
-            val snippet = ayah.arabicText.take(200)
+            if (targetBookmarked) {
+                saveResumeBookmarkInternal(
+                    repo = favoritesRepository,
+                    surah = surah,
+                    ayahNumber = ayah.numberInSurah,
+                    ayahSnippet = snippet,
+                    reciter = reciter,
+                    language = language,
+                )
+            }
 
-            val result =
+            val repo = favoritesRepository ?: return@launch
+            if (targetBookmarked) {
                 repo.toggleAyahBookmark(
                     userId = currentUserId,
                     surah = surah,
                     ayahNumber = ayah.numberInSurah,
                     ayahSnippet = snippet,
-                    reciter = _selectedReciter.value,
-                    language = _selectedLanguage.value,
+                    reciter = reciter,
+                    language = language,
                 )
-
-            result
-                .onSuccess { added ->
-                    if (added) {
-                        saveResumeBookmarkInternal(
-                            repo = repo,
-                            surah = surah,
-                            ayahNumber = ayah.numberInSurah,
-                            ayahSnippet = snippet,
-                            reciter = _selectedReciter.value,
-                            language = _selectedLanguage.value,
-                        )
-
-                        _statusMessage.value =
-                            "آيت ${ayah.numberInSurah} نشاني طور محفوظ ٿي وئي"
-                    } else {
-                        _statusMessage.value =
-                            "آيت ${ayah.numberInSurah} جي نشاني هٽائي وئي"
-                    }
-                }
-                .onFailure { err ->
-                    _statusMessage.value =
-                        err.localizedMessage
-                            ?: "نشاني محفوظ ڪرڻ ۾ مسئلو آيو"
-                }
+            } else {
+                repo.removeBookmark(currentUserId, docId)
+            }
         }
     }
 
     fun removeBookmark(bookmarkId: String) {
-        val repo = favoritesRepository ?: return
+        quranRepository.removeLocalBookmark(bookmarkId)
+        _statusMessage.value = "نشاني ختم ڪئي وئي"
 
+        val repo = favoritesRepository ?: return
         viewModelScope.launch {
-            repo
-                .removeBookmark(currentUserId, bookmarkId)
-                .onSuccess {
-                    _statusMessage.value = "نشاني ختم ڪئي وئي"
-                }
-                .onFailure { err ->
-                    _statusMessage.value =
-                        err.localizedMessage
-                            ?: "نشاني هٽائڻ ۾ مسئلو آيو"
-                }
+            repo.removeBookmark(currentUserId, bookmarkId)
         }
     }
 
@@ -1352,7 +1354,6 @@ class QuranViewModel(
     }
 
     private fun flushActivePlaybackResumePosition() {
-        val repo = favoritesRepository ?: return
         val current = playbackState.value
         val surah = current.surah ?: return
         val ayahNum = current.currentAyahNumber ?: return
@@ -1361,7 +1362,7 @@ class QuranViewModel(
 
         viewModelScope.launch {
             saveResumeBookmarkInternal(
-                repo = repo,
+                repo = favoritesRepository,
                 surah = surah,
                 ayahNumber = ayahNum,
                 ayahSnippet = snippet,
@@ -1372,7 +1373,7 @@ class QuranViewModel(
     }
 
     private suspend fun saveResumeBookmarkInternal(
-        repo: FavoritesRepository,
+        repo: FavoritesRepository?,
         surah: SurahInfo,
         ayahNumber: Int,
         ayahSnippet: String,
@@ -1386,17 +1387,29 @@ class QuranViewModel(
             return Result.success(Unit)
         }
 
-        val result =
-            repo.saveResumeBookmark(
-                userId = currentUserId,
-                surah = surah,
-                ayahNumber = ayahNumber,
-                ayahSnippet = ayahSnippet,
-                reciter = reciter,
-                language = language,
-            )
+        quranRepository.saveLocalResumeBookmark(
+            surah = surah,
+            ayahNumber = ayahNumber,
+            ayahSnippet = ayahSnippet,
+            reciter = reciter,
+            language = language,
+        )
 
-        if (result.isSuccess) {
+        val result =
+            if (repo != null) {
+                repo.saveResumeBookmark(
+                    userId = currentUserId,
+                    surah = surah,
+                    ayahNumber = ayahNumber,
+                    ayahSnippet = ayahSnippet,
+                    reciter = reciter,
+                    language = language,
+                )
+            } else {
+                Result.success(Unit)
+            }
+
+        if (result.isSuccess || repo == null) {
             lastSavedResumeKey = key
         }
 
@@ -1426,54 +1439,47 @@ class QuranViewModel(
         surah: SurahInfo = _selectedSurah.value,
         language: TranslationLanguage = _selectedLanguage.value,
     ) {
-        val repo = favoritesRepository
+        val docId = quranRepository.favoriteDocId(reciter.id, surah.number, language)
+        val currentlyFav =
+            ((favoritesState.value as? UiState.Success)?.data.orEmpty())
+                .any { it.id == docId }
+        val targetFav = !currentlyFav
 
-        if (repo == null) {
-            _statusMessage.value =
-                "ڪلائوڊ پسنديده لاءِ Firebase سيٽ اپ موجود ناهي"
-            return
-        }
+        quranRepository.setLocalFavoriteState(
+            reciter = reciter,
+            surah = surah,
+            language = language,
+            isFavorite = targetFav,
+        )
+        _statusMessage.value =
+            if (targetFav) {
+                "پسنديده تلاوتن ۾ محفوظ ٿي وئي"
+            } else {
+                "پسنديده مان هٽائي وئي"
+            }
 
+        val repo = favoritesRepository ?: return
         viewModelScope.launch {
-            val result =
+            if (targetFav) {
                 repo.toggleFavorite(
                     currentUserId,
                     reciter,
                     surah,
-                    language
+                    language,
                 )
-
-            result
-                .onSuccess { added ->
-                    _statusMessage.value =
-                        if (added) {
-                            "پسنديده تلاوتن ۾ محفوظ ٿي وئي"
-                        } else {
-                            "پسنديده مان هٽائي وئي"
-                        }
-                }
-                .onFailure { err ->
-                    _statusMessage.value =
-                        err.localizedMessage
-                            ?: "پسنديده محفوظ ڪرڻ ۾ مسئلو آيو"
-                }
+            } else {
+                repo.removeFavorite(currentUserId, docId)
+            }
         }
     }
 
     fun removeFavorite(favoriteId: String) {
-        val repo = favoritesRepository ?: return
+        quranRepository.removeLocalFavorite(favoriteId)
+        _statusMessage.value = "پسنديده مان هٽائي وئي"
 
+        val repo = favoritesRepository ?: return
         viewModelScope.launch {
-            repo
-                .removeFavorite(currentUserId, favoriteId)
-                .onSuccess {
-                    _statusMessage.value = "پسنديده مان هٽائي وئي"
-                }
-                .onFailure { err ->
-                    _statusMessage.value =
-                        err.localizedMessage
-                            ?: "هٽائڻ ۾ مسئلو آيو"
-                }
+            repo.removeFavorite(currentUserId, favoriteId)
         }
     }
 
