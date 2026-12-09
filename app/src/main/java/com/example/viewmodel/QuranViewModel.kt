@@ -1763,10 +1763,17 @@ class QuranViewModel(
                     Log.e(TAG, "Gemini generation failed", e)
                     val rawMsg = e.localizedMessage.orEmpty()
                     val friendlyMsg =
-                        if (rawMsg.contains("FirebaseApp is not initialized", ignoreCase = true)) {
-                            "هن APK ۾ Firebase سيٽ اپ (google-services.json) فعال ناهي — مهرباني ڪري تازي بلڊ انسٽال ڪريو."
-                        } else {
-                            rawMsg.ifBlank { "Gemini کان جواب وٺڻ ۾ مسئلو آيو" }
+                        when {
+                            rawMsg.contains("FirebaseApp is not initialized", ignoreCase = true) ->
+                                "هن APK ۾ Firebase سيٽ اپ (google-services.json) فعال ناهي — مهرباني ڪري تازي بلڊ انسٽال ڪريو."
+                            rawMsg.contains("app check", ignoreCase = true) ||
+                                Regex("\\b403\\b").containsMatchIn(rawMsg) ->
+                                "App Check تصديق ناڪام ٿي (403) — مهرباني ڪري تازي رليز بلڊ يا AI Studio پريويو تان هلايو."
+                            rawMsg.contains("unable to resolve host", ignoreCase = true) ||
+                                rawMsg.contains("failed to connect", ignoreCase = true) ||
+                                rawMsg.contains("network", ignoreCase = true) ->
+                                "انٽرنيٽ ڪنيڪشن نه مليو — مهرباني ڪري نيٽ ورڪ چيڪ ڪري ٻيهر ڪوشش ڪريو."
+                            else -> rawMsg.ifBlank { "Gemini کان جواب وٺڻ ۾ مسئلو آيو" }
                         }
                     _geminiState.value = GeminiUiState.Error(friendlyMsg)
                 }

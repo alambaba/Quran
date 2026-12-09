@@ -66,9 +66,14 @@ class QuranAiAssistant(context: Context) {
 
   private fun ensureFirebaseReady() {
     if (runCatching { FirebaseApp.getInstance() }.isFailure) {
-      runCatching { FirebaseApp.initializeApp(appContext) }
+      val initResult = runCatching { FirebaseApp.initializeApp(appContext) }
+      initResult.exceptionOrNull()?.let { err ->
+        Log.e(TAG, "FirebaseApp.initializeApp failed", err)
+      }
     }
-    if (runCatching { FirebaseApp.getInstance() }.isFailure) {
+    val instanceCheck = runCatching { FirebaseApp.getInstance() }
+    if (instanceCheck.isFailure) {
+      Log.e(TAG, "FirebaseApp.getInstance() unavailable", instanceCheck.exceptionOrNull())
       throw IllegalStateException(
         "هن APK ۾ Firebase سيٽ اپ (google-services.json) فعال ناهي — مهرباني ڪري نئين بلڊ انسٽال ڪريو."
       )
@@ -144,16 +149,38 @@ class QuranAiAssistant(context: Context) {
     return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallbackModel) }
   }
 
+  private fun buildAlternatingSdkHistory(history: List<GeminiChatMessage>): List<Content> {
+    val cleaned = mutableListOf<GeminiChatMessage>()
+    for (msg in history) {
+      if (msg.text.isBlank()) continue
+      if (cleaned.isEmpty()) {
+        if (msg.isUser) cleaned.add(msg)
+      } else {
+        val last = cleaned.last()
+        if (last.isUser != msg.isUser) {
+          cleaned.add(msg)
+        } else if (msg.isUser) {
+          // Replace unanswered user turn with latest user turn before a model turn
+          cleaned[cleaned.lastIndex] = msg
+        }
+      }
+    }
+    // History passed to startChat() must end on a "model" turn before sendMessageStream() sends "user"
+    if (cleaned.lastOrNull()?.isUser == true) {
+      cleaned.removeAt(cleaned.lastIndex)
+    }
+    return cleaned.map { msg ->
+      content(role = if (msg.isUser) "user" else "model") { text(msg.text) }
+    }
+  }
+
   suspend fun streamChatTurn(
     history: List<GeminiChatMessage>,
     userPrompt: String,
     onDelta: (accumulatedText: String) -> Unit,
   ): String {
     ensureFirebaseReady()
-    val sdkHistory =
-      history.map { msg ->
-        content(role = if (msg.isUser) "user" else "model") { text(msg.text) }
-      }
+    val sdkHistory = buildAlternatingSdkHistory(history)
     return runWithFallback { model ->
       val chat = model.startChat(history = sdkHistory)
       val accumulated = StringBuilder()
