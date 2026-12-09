@@ -28,11 +28,8 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -68,7 +65,6 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.example.R
-import com.example.data.SurahCatalog
 import com.example.model.UiState
 import com.example.viewmodel.HomeTab
 import com.example.viewmodel.QuranViewModel
@@ -320,54 +316,6 @@ fun QuranAppNavigation(
                         }
                       }
                     }
-                  }
-                }
-
-                // Always-visible Surah Number & Name Wheel Selector Bar (with Up/Down steppers + Wheel Picker)
-                Row(
-                  modifier =
-                    Modifier.fillMaxWidth()
-                      .padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                  FilledTonalIconButton(
-                    onClick = {
-                      if (selectedSurah.number > 1) {
-                        viewModel.selectSurah(SurahCatalog.findSurah(selectedSurah.number - 1))
-                      }
-                    },
-                    enabled = selectedSurah.number > 1,
-                    modifier = Modifier.size(48.dp).testTag("top_bar_surah_prev_button"),
-                  ) {
-                    Icon(
-                      imageVector = Icons.Rounded.KeyboardArrowUp,
-                      contentDescription = "پويون سورة",
-                      modifier = Modifier.size(26.dp),
-                    )
-                  }
-
-                  SurahSelectionDropdownButton(
-                    selectedSurah = selectedSurah,
-                    onSelectSurah = viewModel::selectSurah,
-                    modifier = Modifier.weight(1f),
-                    testTag = "main_surah_dropdown_button",
-                  )
-
-                  FilledTonalIconButton(
-                    onClick = {
-                      if (selectedSurah.number < 114) {
-                        viewModel.selectSurah(SurahCatalog.findSurah(selectedSurah.number + 1))
-                      }
-                    },
-                    enabled = selectedSurah.number < 114,
-                    modifier = Modifier.size(48.dp).testTag("top_bar_surah_next_button"),
-                  ) {
-                    Icon(
-                      imageVector = Icons.Rounded.KeyboardArrowDown,
-                      contentDescription = "اڳيون سورة",
-                      modifier = Modifier.size(26.dp),
-                    )
                   }
                 }
               }

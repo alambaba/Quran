@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,6 +36,7 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Favorite
@@ -43,7 +47,6 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -51,19 +54,23 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -128,6 +135,13 @@ fun DiscoverTabContent(
     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp),
   ) {
+    item(key = "surah_horizontal_slide") {
+      SurahHorizontalSlideCarousel(
+        selectedSurah = selectedSurah,
+        onSelectSurah = onSelectSurah,
+      )
+    }
+
     if (resumeBookmark != null) {
       item(key = "resume_recitation_card") {
         Card(
@@ -1542,17 +1556,204 @@ private fun EmptyStateCard(
 }
 
 @Composable
+private fun SurahHorizontalSlideCarousel(
+  selectedSurah: SurahInfo,
+  onSelectSurah: (SurahInfo) -> Unit,
+) {
+  val surahs = SurahCatalog.allSurahs
+  val rowState = rememberLazyListState()
+  var showFullSearch by remember { mutableStateOf(false) }
+
+  LaunchedEffect(selectedSurah.number) {
+    val targetIdx = (selectedSurah.number - 1).coerceIn(0, surahs.lastIndex)
+    rowState.animateScrollToItem(targetIdx)
+  }
+
+  Column(
+    modifier = Modifier.fillMaxWidth().testTag("surah_horizontal_slide_section"),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.weight(1f),
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.AutoAwesome,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.secondary,
+          modifier = Modifier.size(20.dp),
+        )
+        Text(
+          text = "پڙهڻ لاءِ سورة چونڊيو • کاٻي ساڄي سلائيڊ",
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.Bold,
+          color = MaterialTheme.colorScheme.primary,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+
+      Surface(
+        onClick = { showFullSearch = true },
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier =
+          Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 40.dp)
+            .testTag("surah_slide_search_button"),
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.Search,
+            contentDescription = "سورة ڳوليو",
+            modifier = Modifier.size(16.dp),
+          )
+          Text(
+            text = "${selectedSurah.number}/114",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+          )
+        }
+      }
+    }
+
+    LazyRow(
+      state = rowState,
+      flingBehavior = rememberSnapFlingBehavior(lazyListState = rowState),
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+      modifier = Modifier.fillMaxWidth().testTag("surah_horizontal_slide_row"),
+    ) {
+      itemsIndexed(surahs, key = { _, item -> item.number }) { _, surah ->
+        val isSelected = surah.number == selectedSurah.number
+        Card(
+          onClick = { onSelectSurah(surah) },
+          shape = RoundedCornerShape(18.dp),
+          border =
+            if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.secondary)
+            else BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 4.dp else 1.dp),
+          modifier =
+            Modifier.width(216.dp)
+              .height(104.dp)
+              .testTag("surah_slide_card_${surah.number}"),
+        ) {
+          Box(modifier = Modifier.fillMaxSize()) {
+            Image(
+              painter = painterResource(id = R.drawable.img_mushaf_hero_1796262422868),
+              contentDescription = "${surah.nameArabic} سورة نمبر ${surah.number}",
+              contentScale = ContentScale.Crop,
+              modifier = Modifier.fillMaxSize(),
+            )
+            Box(
+              modifier =
+                Modifier.fillMaxSize()
+                  .background(
+                    Brush.verticalGradient(
+                      colors =
+                        if (isSelected) {
+                          listOf(
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.62f),
+                            Color(0xFF0E3524).copy(alpha = 0.94f),
+                          )
+                        } else {
+                          listOf(
+                            Color(0xFF14452F).copy(alpha = 0.58f),
+                            Color(0xFF0F2D1F).copy(alpha = 0.90f),
+                          )
+                        }
+                    )
+                  )
+                  .padding(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+              Surface(
+                color =
+                  if (isSelected) MaterialTheme.colorScheme.secondary
+                  else Color.Black.copy(alpha = 0.32f),
+                contentColor = if (isSelected) Color.White else Color(0xFFF6E9C9),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.align(Alignment.TopEnd),
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                  if (isSelected) {
+                    Icon(
+                      imageVector = Icons.Rounded.Check,
+                      contentDescription = null,
+                      modifier = Modifier.size(13.dp),
+                    )
+                  }
+                  Text(
+                    text = if (isSelected) "منتخب" else surah.revelationPlaceSindhi,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                  )
+                }
+              }
+
+              Column(
+                modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+              ) {
+                Text(
+                  text = surah.nameArabic,
+                  fontFamily = AmiriFontFamily,
+                  fontSize = 22.sp,
+                  fontWeight = FontWeight.Bold,
+                  color = Color.White,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                  text = "سورة نمبر ${surah.number} | آيتون ${surah.ayahCount}",
+                  style = MaterialTheme.typography.bodySmall,
+                  fontWeight = FontWeight.SemiBold,
+                  color = Color(0xFFF6E9C9),
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (showFullSearch) {
+    SurahSearchPickerDialog(
+      selectedSurah = selectedSurah,
+      onSelectSurah = onSelectSurah,
+      onDismiss = { showFullSearch = false },
+    )
+  }
+}
+
+@Composable
 fun SurahSelectionDropdownButton(
   selectedSurah: SurahInfo,
   onSelectSurah: (SurahInfo) -> Unit,
   modifier: Modifier = Modifier,
   testTag: String = "surah_dropdown_button",
 ) {
-  var showWheelPicker by remember { mutableStateOf(false) }
+  var showSurahPicker by remember { mutableStateOf(false) }
 
   Box(modifier = modifier) {
     FilledTonalButton(
-      onClick = { showWheelPicker = true },
+      onClick = { showSurahPicker = true },
       shape = RoundedCornerShape(14.dp),
       contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
       colors =
@@ -1571,7 +1772,7 @@ fun SurahSelectionDropdownButton(
         shape = RoundedCornerShape(10.dp),
       ) {
         Text(
-          text = selectedSurah.number.toString().padStart(3, '0'),
+          text = selectedSurah.number.toString(),
           style = MaterialTheme.typography.labelLarge,
           fontWeight = FontWeight.ExtraBold,
           modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
@@ -1587,37 +1788,158 @@ fun SurahSelectionDropdownButton(
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.weight(1f),
       )
-      Surface(
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        shape = RoundedCornerShape(10.dp),
-      ) {
-        Row(
-          modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-          Icon(
-            imageVector = Icons.Rounded.UnfoldMore,
-            contentDescription = "سورة ويل کوليو",
-            modifier = Modifier.size(18.dp),
-          )
-          Text(
-            text = "ويل",
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-          )
-        }
-      }
+      Icon(
+        imageVector = Icons.Rounded.ArrowDropDown,
+        contentDescription = "سورة تبديل ڪريو",
+        modifier = Modifier.size(24.dp),
+      )
     }
   }
 
-  if (showWheelPicker) {
-    SurahWheelPickerDialog(
+  if (showSurahPicker) {
+    SurahSearchPickerDialog(
       selectedSurah = selectedSurah,
       onSelectSurah = onSelectSurah,
-      onDismiss = { showWheelPicker = false },
+      onDismiss = { showSurahPicker = false },
     )
+  }
+}
+
+@Composable
+private fun SurahSearchPickerDialog(
+  selectedSurah: SurahInfo,
+  onSelectSurah: (SurahInfo) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  var query by remember { mutableStateOf("") }
+  val filtered =
+    remember(query) {
+      val q = query.trim().lowercase(Locale.ROOT)
+      if (q.isEmpty()) {
+        SurahCatalog.allSurahs
+      } else {
+        SurahCatalog.allSurahs.filter { s ->
+          s.number.toString() == q ||
+            s.nameArabic.contains(query.trim()) ||
+            s.englishName.lowercase(Locale.ROOT).contains(q)
+        }
+      }
+    }
+
+  Dialog(onDismissRequest = onDismiss) {
+    Card(
+      shape = RoundedCornerShape(22.dp),
+      colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+      border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.secondary),
+      modifier = Modifier.fillMaxWidth().heightIn(max = 540.dp).testTag("surah_picker_dialog"),
+    ) {
+      Column(
+        modifier = Modifier.fillMaxWidth().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text(
+            text = "سورة جو نالو يا نمبر چونڊيو",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+          )
+          IconButton(
+            onClick = onDismiss,
+            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+          ) {
+            Icon(Icons.Rounded.Close, contentDescription = "بند ڪريو")
+          }
+        }
+
+        OutlinedTextField(
+          value = query,
+          onValueChange = { query = it },
+          singleLine = true,
+          placeholder = { Text("نالو يا سورة نمبر (1-114)...") },
+          leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+          trailingIcon = {
+            if (query.isNotEmpty()) {
+              IconButton(onClick = { query = "" }) {
+                Icon(Icons.Rounded.Clear, contentDescription = "صاف ڪريو")
+              }
+            }
+          },
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier.fillMaxWidth().testTag("surah_picker_search_input"),
+        )
+
+        LazyColumn(
+          modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          items(filtered, key = { it.number }) { surah ->
+            val isSelected = surah.number == selectedSurah.number
+            Surface(
+              onClick = {
+                onSelectSurah(surah)
+                onDismiss()
+              },
+              shape = RoundedCornerShape(12.dp),
+              color =
+                if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                else MaterialTheme.colorScheme.background,
+              border =
+                if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                else BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+              modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                Surface(
+                  color =
+                    if (isSelected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.secondaryContainer,
+                  contentColor =
+                    if (isSelected) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.onSecondaryContainer,
+                  shape = RoundedCornerShape(8.dp),
+                ) {
+                  Text(
+                    text = surah.number.toString(),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                  )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = surah.nameArabic,
+                    fontFamily = AmiriFontFamily,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                  )
+                  Text(
+                    text = "سورة نمبر ${surah.number} • آيتون ${surah.ayahCount} • ${surah.revelationPlaceSindhi}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+                if (isSelected) {
+                  Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = "منتخب",
+                    tint = MaterialTheme.colorScheme.primary,
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+    }
   }
 }
