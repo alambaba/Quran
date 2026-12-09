@@ -5,6 +5,12 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -26,11 +32,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -46,7 +50,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -56,9 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -67,7 +68,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import com.example.R
 import com.example.model.UiState
 import com.example.viewmodel.HomeTab
 import com.example.viewmodel.QuranViewModel
@@ -153,13 +153,21 @@ fun QuranAppNavigation(
   var isArabicQariSheetOpen by remember { mutableStateOf(false) }
   var isGeminiSheetOpen by remember { mutableStateOf(false) }
   var isMoreOptionsSheetOpen by remember { mutableStateOf(false) }
-  var homeVisibleAyahNumber by remember(selectedSurah.number) { mutableIntStateOf(1) }
-  var localToastMessage by remember { mutableStateOf<String?>(null) }
 
   val activeVoiceLabel =
     remember(elevenLabsVoices, selectedElevenLabsVoiceId) {
       elevenLabsVoices.firstOrNull { it.voiceId == selectedElevenLabsVoiceId }?.name
         ?: selectedElevenLabsVoiceId.take(8)
+    }
+
+  val savedResume = resumeBookmark
+  val activeAyahForHome =
+    if (playbackState.isVisible && playbackState.surah?.number == selectedSurah.number && playbackState.currentAyahNumber != null) {
+      playbackState.currentAyahNumber ?: 1
+    } else if (savedResume != null && savedResume.surahNumber.toInt() == selectedSurah.number) {
+      savedResume.ayahNumber.toInt().coerceIn(1, selectedSurah.ayahCount)
+    } else {
+      1
     }
 
   val snackbarHostState = remember { SnackbarHostState() }
@@ -168,13 +176,6 @@ fun QuranAppNavigation(
     if (msg != null) {
       snackbarHostState.showSnackbar(msg)
       viewModel.clearStatusMessage()
-    }
-  }
-  LaunchedEffect(localToastMessage) {
-    val msg = localToastMessage
-    if (msg != null) {
-      snackbarHostState.showSnackbar(msg)
-      localToastMessage = null
     }
   }
 
@@ -215,137 +216,89 @@ fun QuranAppNavigation(
           contentWindowInsets = WindowInsets(0, 0, 0, 0),
           snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
           topBar = {
-            Surface(
-              color = MaterialTheme.colorScheme.surface,
-              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-              shadowElevation = 2.dp,
-              modifier = Modifier.fillMaxWidth().statusBarsPadding(),
-            ) {
-              Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                  modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
+            if (activeTab != HomeTab.DISCOVER) {
+              Surface(
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                shadowElevation = 2.dp,
+                modifier = Modifier.fillMaxWidth().statusBarsPadding(),
+              ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                   Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f),
                   ) {
-                    if (activeTab != HomeTab.DISCOVER) {
-                      IconButton(
-                        onClick = { viewModel.setActiveTab(HomeTab.DISCOVER) },
-                        modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp),
-                      ) {
-                        Icon(
-                          imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                          contentDescription = "واپسي",
-                          tint = MaterialTheme.colorScheme.primary,
-                        )
-                      }
-                    } else {
-                      Icon(
-                        imageVector = Icons.Rounded.MenuBook,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp),
-                      )
-                    }
-                    Column {
-                      Text(
-                        text = "قرآن پاڪ تلاوت",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                      )
-                      Text(
-                        text = stringResource(R.string.developer_credits),
-                        style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
-                        color = MaterialTheme.colorScheme.secondary,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("developer_credits_header"),
-                      )
-                    }
-                  }
-
-                  if (userEmail != null) {
                     IconButton(
-                      onClick = {
-                        viewModel.closePlayer()
-                        signOutUser(
-                          credentialManager = credentialManager,
-                          scope = scope,
-                          onSignOutComplete = onSignedOut,
-                        )
-                      },
-                      modifier =
-                        Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
-                          .testTag("sign_out_button"),
+                      onClick = { viewModel.setActiveTab(HomeTab.DISCOVER) },
+                      modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                     ) {
                       Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Logout,
-                        contentDescription = "لاگ آئوٽ",
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "واپسي",
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp),
                       )
                     }
+                    Text(
+                      text = activeTab.titleSindhi,
+                      style = MaterialTheme.typography.titleMedium,
+                      fontWeight = FontWeight.Bold,
+                      color = MaterialTheme.colorScheme.primary,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
                   }
-                }
 
-                // Show Navigation tabs only when user opened Search / Favorites / Downloads from the More sheet
-                if (!isExpandedScreen && activeTab != HomeTab.DISCOVER) {
-                  Row(
-                    modifier =
-                      Modifier.fillMaxWidth()
-                        .padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                  ) {
-                    listOf(
-                      HomeTab.DISCOVER to Icons.Rounded.Home,
-                      HomeTab.SEARCH to Icons.Rounded.Search,
-                      HomeTab.FAVORITES to Icons.Rounded.Favorite,
-                      HomeTab.DOWNLOADS to Icons.Rounded.DownloadForOffline,
-                    ).forEach { (tab, icon) ->
-                      val isSelected = activeTab == tab
-                      Surface(
-                        onClick = { viewModel.setActiveTab(tab) },
-                        shape = RoundedCornerShape(12.dp),
-                        color =
-                          if (isSelected) MaterialTheme.colorScheme.primary
-                          else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                        contentColor =
-                          if (isSelected) MaterialTheme.colorScheme.onPrimary
-                          else MaterialTheme.colorScheme.onSurface,
-                        border =
-                          if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.secondary)
-                          else null,
-                        modifier =
-                          Modifier.weight(1f)
-                            .defaultMinSize(minHeight = 44.dp)
-                            .testTag("top_tab_${tab.name.lowercase()}"),
-                      ) {
-                        Row(
-                          modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
-                          verticalAlignment = Alignment.CenterVertically,
-                          horizontalArrangement = Arrangement.Center,
+                  if (!isExpandedScreen) {
+                    Row(
+                      modifier =
+                        Modifier.fillMaxWidth()
+                          .padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
+                      horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                      listOf(
+                        HomeTab.DISCOVER to Icons.Rounded.Home,
+                        HomeTab.SEARCH to Icons.Rounded.Search,
+                        HomeTab.FAVORITES to Icons.Rounded.Favorite,
+                        HomeTab.DOWNLOADS to Icons.Rounded.DownloadForOffline,
+                      ).forEach { (tab, icon) ->
+                        val isSelected = activeTab == tab
+                        Surface(
+                          onClick = { viewModel.setActiveTab(tab) },
+                          shape = RoundedCornerShape(12.dp),
+                          color =
+                            if (isSelected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                          contentColor =
+                            if (isSelected) MaterialTheme.colorScheme.onPrimary
+                            else MaterialTheme.colorScheme.onSurface,
+                          border =
+                            if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.secondary)
+                            else null,
+                          modifier =
+                            Modifier.weight(1f)
+                              .defaultMinSize(minHeight = 44.dp)
+                              .testTag("top_tab_${tab.name.lowercase()}"),
                         ) {
-                          Icon(
-                            imageVector = icon,
-                            contentDescription = tab.titleSindhi,
-                            modifier = Modifier.size(17.dp),
-                          )
-                          Spacer(Modifier.width(4.dp))
-                          Text(
-                            text = tab.titleSindhi,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                          )
+                          Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                          ) {
+                            Icon(
+                              imageVector = icon,
+                              contentDescription = tab.titleSindhi,
+                              modifier = Modifier.size(17.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                              text = tab.titleSindhi,
+                              fontSize = 13.sp,
+                              fontWeight = FontWeight.Bold,
+                              maxLines = 1,
+                              overflow = TextOverflow.Ellipsis,
+                            )
+                          }
                         }
                       }
                     }
@@ -364,7 +317,7 @@ fun QuranAppNavigation(
                   } else if (playbackState.isVisible && !playbackState.isStopped) {
                     viewModel.resumePlayback()
                   } else {
-                    viewModel.playFromAyah(homeVisibleAyahNumber)
+                    viewModel.playFromAyah(activeAyahForHome)
                   }
                 },
                 onStop = viewModel::stopPlayback,
@@ -373,7 +326,7 @@ fun QuranAppNavigation(
                 onSeekTo = viewModel::seekTo,
                 onToggleExpand = { viewModel.setPlayerExpanded(!playbackState.isExpanded) },
                 onClose = viewModel::closePlayer,
-                onOpenFullScreenReader = { openFullScreenReaderForPlay(homeVisibleAyahNumber) },
+                onOpenFullScreenReader = { openFullScreenReaderForPlay(activeAyahForHome) },
               )
 
               SimpleMainFooterBar(
@@ -387,13 +340,13 @@ fun QuranAppNavigation(
                   ) {
                     viewModel.resumePlayback()
                   } else {
-                    viewModel.playFromAyah(homeVisibleAyahNumber)
+                    viewModel.playFromAyah(activeAyahForHome)
                   }
                 },
                 onStop = viewModel::stopPlayback,
                 onReverse = viewModel::reversePlayback,
                 onForward = viewModel::forwardPlayback,
-                onToggleScreenSize = { openFullScreenReaderForPlay(homeVisibleAyahNumber) },
+                onToggleScreenSize = { openFullScreenReaderForPlay(activeAyahForHome) },
                 onOpenOptions = { viewModel.openTranslationSheet(true) },
                 onOpenElevenLabsMore = { isMoreOptionsSheetOpen = true },
               )
@@ -441,41 +394,14 @@ fun QuranAppNavigation(
                       selectedLanguage = selectedLanguage,
                       audioMode = audioMode,
                       displayMode = readerDisplayMode,
-                      wordByWordEnabled = wordByWordEnabled,
-                      autoFitFontEnabled = autoFitFontEnabled,
-                      autoPhaseFullScreenEnabled = autoPhaseFullScreenEnabled,
                       isAudioMuted = isAudioMuted,
-                      fontSizeSp = readerFontSizeSp,
-                      ayahsState = ayahsState,
                       playback = playbackState,
-                      bookmarks = bookmarksList,
-                      favorites = favoritesList,
-                      pendingTargetAyah = pendingTargetAyah,
-                      onConsumePendingTargetAyah = viewModel::consumePendingTargetAyah,
+                      activeAyahPreview = activeAyahForHome,
                       onSelectReciter = viewModel::selectReciter,
                       onSelectSurah = viewModel::selectSurah,
                       onCombinedModeClick = viewModel::setAudioAndTextCombinedMode,
                       onToggleAudioMute = viewModel::toggleAudioMute,
-                      onToggleAyahBookmark = { ayah -> viewModel.toggleAyahBookmark(selectedSurah, ayah) },
-                      onToggleFavoriteSelection = { viewModel.toggleFavorite() },
-                      onOpenFullScreenAtAyah = { ayahNum -> openFullScreenReaderForPlay(ayahNum) },
-                      onPlayFromAyah = viewModel::playFromAyah,
-                      onPausePlayback = viewModel::pausePlayback,
-                      onResumePlayback = viewModel::resumePlayback,
-                      onAskGeminiAboutAyah = { ayah ->
-                        viewModel.setGeminiTargetAyah(ayah)
-                        isGeminiSheetOpen = true
-                      },
-                      onUpdateReadingPosition = { ayah ->
-                        viewModel.updateReadingPosition(
-                          surah = selectedSurah,
-                          ayahNumber = ayah.numberInSurah,
-                          ayahSnippet = ayah.arabicText.take(200),
-                        )
-                      },
-                      onRetryLoad = { viewModel.loadSurahAyahs(selectedSurah.number) },
-                      onShowStatusMessage = { msg -> localToastMessage = msg },
-                      onVisibleAyahChanged = { ayahNum -> homeVisibleAyahNumber = ayahNum },
+                      onOpenOpenQuranFullScreen = { ayahNum -> openFullScreenReaderForPlay(ayahNum) },
                     )
 
                   HomeTab.SEARCH ->
@@ -556,7 +482,22 @@ fun QuranAppNavigation(
       }
     }
 
-    composable(ROUTE_FULLSCREEN_READER) {
+    composable(
+      route = ROUTE_FULLSCREEN_READER,
+      enterTransition = {
+        fadeIn(tween(380, easing = FastOutSlowInEasing)) +
+          scaleIn(initialScale = 0.92f, animationSpec = tween(420, easing = FastOutSlowInEasing))
+      },
+      exitTransition = {
+        fadeOut(tween(260)) +
+          scaleOut(targetScale = 0.95f, animationSpec = tween(260))
+      },
+      popEnterTransition = { fadeIn(tween(260)) },
+      popExitTransition = {
+        fadeOut(tween(280)) +
+          scaleOut(targetScale = 0.93f, animationSpec = tween(280))
+      },
+    ) {
       FullScreenSurahReaderScreen(
         surah = selectedSurah,
         selectedReciter = selectedReciter,
@@ -714,6 +655,7 @@ fun QuranAppNavigation(
 
   if (isMoreOptionsSheetOpen) {
     MoreOptionsAndElevenLabsSheet(
+      userEmail = userEmail,
       useElevenLabsForSindhi = useElevenLabsForSindhi,
       activeVoiceLabel = activeVoiceLabel,
       onOpenElevenLabsSettings = { isVoiceSheetOpen = true },
@@ -728,6 +670,14 @@ fun QuranAppNavigation(
           navController.popBackStack()
         }
         viewModel.setActiveTab(tab)
+      },
+      onSignOut = {
+        viewModel.closePlayer()
+        signOutUser(
+          credentialManager = credentialManager,
+          scope = scope,
+          onSignOutComplete = onSignedOut,
+        )
       },
       onDismiss = { isMoreOptionsSheetOpen = false },
     )
