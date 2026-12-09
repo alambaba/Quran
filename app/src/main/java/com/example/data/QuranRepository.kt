@@ -2,6 +2,7 @@ package com.example.data
 
 import android.content.Context
 import com.example.BuildConfig
+import com.example.ai.QuranSindhiWordTranslator
 import com.example.data.local.CachedAyahEntity
 import com.example.data.local.DownloadedSurahEntity
 import com.example.data.local.QuranDao
@@ -74,7 +75,12 @@ class QuranRepository(
     MutableStateFlow(loadLocalBookmarksFromPrefs())
   }
 
+  private val sindhiWordTranslator by lazy {
+    QuranSindhiWordTranslator(context.applicationContext)
+  }
+
   init {
+    ArabicSindhiDictionary.init(context.applicationContext)
     val customIds = getCustomElevenLabsVoices().map { it.voiceId }.toSet()
     if (!prefs.getBoolean("user_clone_voice_removed_v1", false)) {
       val editor = prefs.edit().putBoolean("user_clone_voice_removed_v1", true)
@@ -589,6 +595,86 @@ class QuranRepository(
           Result.success(cachedFallback.map { it.toModel() })
         } else {
           Result.failure(e)
+        }
+      }
+    }
+
+  suspend fun enrichSurahWordsWithAi(
+    surahNumber: Int,
+    ayahs: List<AyahItem>,
+    priorityAyah: Int = 1,
+    onBatchUpdated: (List<AyahItem>) -> Unit,
+  ) =
+    withContext(Dispatchers.IO) {
+      if (ayahs.isEmpty()) return@withContext
+      val cachedByNum = dao.getCachedAyahs(surahNumber).associateBy { it.numberInSurah }
+      val pendingAyahs =
+        ayahs.filter { ayah ->
+          ayah.words.isNotEmpty() &&
+            !WordAlignmentHelper.isAiVerifiedWordsJson(cachedByNum[ayah.numberInSurah]?.wordsJson)
+        }
+      if (pendingAyahs.isEmpty()) return@withContext
+
+      // Prioritize Ayahs from priorityAyah onwards first, then earlier Ayahs
+      val orderedPending =
+        pendingAyahs.filter { it.numberInSurah >= priorityAyah } +
+          pendingAyahs.filter { it.numberInSurah < priorityAyah }
+
+      val currentMap = ayahs.associateBy { it.numberInSurah }.toMutableMap()
+      var consecutiveEmpty = 0
+      for (batch in orderedPending.chunked(5)) {
+        val translatedMap = sindhiWordTranslator.translateBatch(surahNumber, batch)
+        if (translatedMap.isEmpty()) {
+          consecutiveEmpty++
+          if (consecutiveEmpty >= 2) break
+          continue
+        }
+        consecutiveEmpty = 0
+
+        val updatedEntities = mutableListOf<CachedAyahEntity>()
+        batch.forEach { ayah ->
+          val wordTranslations = translatedMap[ayah.numberInSurah] ?: return@forEach
+          val updatedWords =
+            ayah.words.map { word ->
+              val aiSindhi = wordTranslations[word.position]?.takeIf { it.isNotBlank() }
+              if (aiSindhi != null) {
+                word.copy(sindhiTranslation = aiSindhi)
+              } else {
+                word
+              }
+            }
+          val updatedAyah = ayah.copy(words = updatedWords)
+          currentMap[ayah.numberInSurah] = updatedAyah
+
+          updatedEntities.add(
+            CachedAyahEntity(
+              id = "${surahNumber}_${ayah.numberInSurah}",
+              surahNumber = surahNumber,
+              numberInSurah = ayah.numberInSurah,
+              globalNumber = ayah.globalNumber,
+              arabicText = ayah.arabicText,
+              sindhiText = ayah.sindhiText,
+              urduText = ayah.urduText,
+              englishText = ayah.englishText,
+              urduAudioUrl = ayah.urduAudioUrl,
+              juz = ayah.juz,
+              page = ayah.page,
+              ruku = ayah.ruku,
+              manzil = ayah.manzil,
+              hizbQuarter = ayah.hizbQuarter,
+              wordsJson =
+                WordAlignmentHelper.encodeWordsJson(
+                  updatedWords,
+                  aiVerified = true,
+                ),
+            )
+          )
+        }
+
+        if (updatedEntities.isNotEmpty()) {
+          dao.upsertAyahs(updatedEntities)
+          val emittedList = ayahs.map { currentMap[it.numberInSurah] ?: it }
+          onBatchUpdated(emittedList)
         }
       }
     }

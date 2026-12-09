@@ -429,17 +429,40 @@ fun SingleAyahWordBody(
                 color = spotlightSwatch.borderColor,
               )
               CompositionLocalProvider(LocalLayoutDirection provides translationLayoutDirection) {
-                Text(
-                  text = selectedMeaning,
-                  style = TextStyle(textDirection = translationDirection),
-                  fontFamily = translationFamily,
-                  fontSize = 17.sp,
-                  lineHeight = (17f * translationLineHeightFactor).sp,
-                  fontWeight = FontWeight.Bold,
-                  color = spotlightSwatch.accentInk,
-                  textAlign = TextAlign.Center,
+                Column(
                   modifier = Modifier.weight(1f),
-                )
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                  Text(
+                    text = selectedMeaning,
+                    style = TextStyle(textDirection = translationDirection),
+                    fontFamily = translationFamily,
+                    fontSize = 17.sp,
+                    lineHeight = (17f * translationLineHeightFactor).sp,
+                    fontWeight = FontWeight.Bold,
+                    color = spotlightSwatch.accentInk,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                  )
+                  val dictDef = highlightedWord.dictionaryMeaning?.takeIf {
+                    it.isNotBlank() &&
+                      it != selectedMeaning &&
+                      (effectiveTranslationLang == TranslationLanguage.SINDHI ||
+                        effectiveTranslationLang == TranslationLanguage.NONE)
+                  }
+                  if (dictDef != null) {
+                    Text(
+                      text = "لغت: $dictDef",
+                      style = TextStyle(textDirection = TextDirection.Rtl),
+                      fontFamily = NotoSindhiFontFamily,
+                      fontSize = 12.sp,
+                      lineHeight = 17.sp,
+                      color = spotlightSwatch.accentInk.copy(alpha = 0.85f),
+                      textAlign = TextAlign.Center,
+                      modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                    )
+                  }
+                }
               }
               if (selectedWordPosition != null) {
                 IconButton(
@@ -1092,6 +1115,21 @@ fun AyahDetailsBottomSheet(
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = swatch.accentInk,
+                        modifier = Modifier.fillMaxWidth(),
+                      )
+                    }
+                  }
+                  word.dictionaryMeaning?.takeIf {
+                    it.isNotBlank() && it != word.sindhiTranslation
+                  }?.let { dict ->
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                      Text(
+                        text = "عربي-سنڌي لغت: $dict",
+                        style = TextStyle(textDirection = TextDirection.Rtl),
+                        fontFamily = NotoSindhiFontFamily,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        color = swatch.accentInk.copy(alpha = 0.8f),
                         modifier = Modifier.fillMaxWidth(),
                       )
                     }

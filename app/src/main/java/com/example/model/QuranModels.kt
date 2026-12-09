@@ -106,6 +106,7 @@ data class AyahWordItem(
   val urduTranslation: String? = null,
   val sindhiTranslation: String? = null,
   val englishTranslation: String? = null,
+  val dictionaryMeaning: String? = null,
 )
 
 data class AyahItem(

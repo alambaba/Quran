@@ -221,6 +221,8 @@ class QuranViewModel(
     private var debouncedResumeSaveJob: Job? = null
     private var lastSavedResumeKey: String? = null
     private var hasManualSurahSelectionThisSession: Boolean = false
+    private var loadSurahJob: Job? = null
+    private var wordEnrichmentJob: Job? = null
 
     val bookmarksState: StateFlow<UiState<List<RecitationBookmark>>> =
         run {
@@ -423,7 +425,9 @@ class QuranViewModel(
     }
 
     fun loadSurahAyahs(surahNumber: Int) {
-        viewModelScope.launch {
+        loadSurahJob?.cancel()
+        wordEnrichmentJob?.cancel()
+        loadSurahJob = viewModelScope.launch {
             _ayahsState.value = UiState.Loading
 
             val result = quranRepository.fetchSurahAyahs(surahNumber)
@@ -431,6 +435,22 @@ class QuranViewModel(
             result
                 .onSuccess { ayahs ->
                     _ayahsState.value = UiState.Success(ayahs)
+                    val priorityAyah =
+                        _pendingTargetAyah.value
+                            ?: playbackState.value.takeIf { it.surah?.number == surahNumber }?.currentAyahNumber
+                            ?: 1
+                    wordEnrichmentJob = viewModelScope.launch {
+                        quranRepository.enrichSurahWordsWithAi(
+                            surahNumber = surahNumber,
+                            ayahs = ayahs,
+                            priorityAyah = priorityAyah,
+                            onBatchUpdated = { updatedList ->
+                                if (_selectedSurah.value.number == surahNumber) {
+                                    _ayahsState.value = UiState.Success(updatedList)
+                                }
+                            },
+                        )
+                    }
                 }
                 .onFailure { err ->
                     _ayahsState.value =
