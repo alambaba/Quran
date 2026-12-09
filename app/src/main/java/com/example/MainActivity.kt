@@ -25,6 +25,7 @@ import com.example.player.QuranPlaybackController
 import com.example.ui.AuthScreen
 import com.example.ui.QuranAppNavigation
 import com.example.ui.attemptAutoSignIn
+import com.example.ui.theme.GoldenAppFrame
 import com.example.ui.theme.QuranTilawatTheme
 import com.example.viewmodel.QuranViewModel
 import com.google.firebase.Firebase
@@ -40,7 +41,9 @@ class MainActivity : ComponentActivity() {
     enableEdgeToEdge()
     setContent {
       QuranTilawatTheme(forceRtl = true) {
-        AppRootContent()
+        GoldenAppFrame {
+          AppRootContent()
+        }
       }
     }
   }

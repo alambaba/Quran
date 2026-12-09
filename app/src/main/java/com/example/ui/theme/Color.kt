@@ -14,6 +14,8 @@ val OnEmeraldContainer = Color(0xFF0A291B)
 
 val AntiqueGold = Color(0xFFB8860B)
 val SoftGoldContainer = Color(0xFFF6E9C9)
+val LightGoldenBorder = Color(0xFFE2C275)
+val LightGoldenPaddingBg = Color(0xFFFAF1DA)
 val OnGoldContainer = Color(0xFF473200)
 
 val DeepSepiaInk = Color(0xFF231B12)
