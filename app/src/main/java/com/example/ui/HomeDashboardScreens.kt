@@ -43,13 +43,12 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -1556,27 +1555,38 @@ fun SurahSelectionDropdownButton(
   modifier: Modifier = Modifier,
   testTag: String = "surah_dropdown_button",
 ) {
-  var expanded by remember { mutableStateOf(false) }
+  var showWheelPicker by remember { mutableStateOf(false) }
 
   Box(modifier = modifier) {
     FilledTonalButton(
-      onClick = { expanded = true },
+      onClick = { showWheelPicker = true },
       shape = RoundedCornerShape(14.dp),
+      contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
       colors =
         ButtonDefaults.filledTonalButtonColors(
           containerColor = MaterialTheme.colorScheme.primaryContainer,
           contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         ),
-      modifier = Modifier.fillMaxWidth().defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag(testTag),
+      modifier =
+        Modifier.fillMaxWidth()
+          .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+          .testTag(testTag),
     ) {
-      Icon(
-        imageVector = Icons.Rounded.MenuBook,
-        contentDescription = "سورة چونڊيو",
-        modifier = Modifier.size(20.dp),
-      )
+      Surface(
+        color = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        shape = RoundedCornerShape(10.dp),
+      ) {
+        Text(
+          text = "${selectedSurah.number}",
+          style = MaterialTheme.typography.labelLarge,
+          fontWeight = FontWeight.Bold,
+          modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+        )
+      }
       Spacer(Modifier.width(8.dp))
       Text(
-        text = "سورة: ${selectedSurah.number}. ${selectedSurah.nameArabic}",
+        text = selectedSurah.nameArabic,
         fontFamily = AmiriFontFamily,
         style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.Bold,
@@ -1585,50 +1595,18 @@ fun SurahSelectionDropdownButton(
         modifier = Modifier.weight(1f),
       )
       Icon(
-        imageVector = Icons.Rounded.ArrowDropDown,
-        contentDescription = "سورتون کوليو",
-        modifier = Modifier.size(24.dp),
+        imageVector = Icons.Rounded.UnfoldMore,
+        contentDescription = "سورة نمبر ۽ نالو چونڊيو",
+        modifier = Modifier.size(22.dp),
       )
     }
+  }
 
-    DropdownMenu(
-      expanded = expanded,
-      onDismissRequest = { expanded = false },
-      modifier = Modifier.heightIn(max = 360.dp),
-    ) {
-      SurahCatalog.allSurahs.forEach { surah ->
-        val isCurrent = surah.number == selectedSurah.number
-        DropdownMenuItem(
-          text = {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              Text(
-                text = "${surah.number}. ${surah.nameArabic}",
-                fontFamily = AmiriFontFamily,
-                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                color =
-                  if (isCurrent) MaterialTheme.colorScheme.primary
-                  else MaterialTheme.colorScheme.onSurface,
-              )
-            }
-          },
-          trailingIcon = {
-            if (isCurrent) {
-              Icon(
-                imageVector = Icons.Rounded.Check,
-                contentDescription = "چونڊيل",
-                tint = MaterialTheme.colorScheme.primary,
-              )
-            }
-          },
-          onClick = {
-            expanded = false
-            onSelectSurah(surah)
-          },
-        )
-      }
-    }
+  if (showWheelPicker) {
+    SurahWheelPickerDialog(
+      selectedSurah = selectedSurah,
+      onSelectSurah = onSelectSurah,
+      onDismiss = { showWheelPicker = false },
+    )
   }
 }
