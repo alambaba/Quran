@@ -306,13 +306,6 @@ fun DiscoverTabContent(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
           ) {
-            SurahSelectionDropdownButton(
-              selectedSurah = selectedSurah,
-              onSelectSurah = onSelectSurah,
-              modifier = Modifier.fillMaxWidth(),
-              testTag = "main_surah_dropdown_button",
-            )
-
             if (currentDlState is DownloadState.Downloading) {
               LinearProgressIndicator(
                 progress = { currentDlState.progress },
@@ -1578,9 +1571,9 @@ fun SurahSelectionDropdownButton(
         shape = RoundedCornerShape(10.dp),
       ) {
         Text(
-          text = "${selectedSurah.number}",
+          text = selectedSurah.number.toString().padStart(3, '0'),
           style = MaterialTheme.typography.labelLarge,
-          fontWeight = FontWeight.Bold,
+          fontWeight = FontWeight.ExtraBold,
           modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
         )
       }
@@ -1594,11 +1587,29 @@ fun SurahSelectionDropdownButton(
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.weight(1f),
       )
-      Icon(
-        imageVector = Icons.Rounded.UnfoldMore,
-        contentDescription = "سورة نمبر ۽ نالو چونڊيو",
-        modifier = Modifier.size(22.dp),
-      )
+      Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        shape = RoundedCornerShape(10.dp),
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.UnfoldMore,
+            contentDescription = "سورة ويل کوليو",
+            modifier = Modifier.size(18.dp),
+          )
+          Text(
+            text = "ويل",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+          )
+        }
+      }
     }
   }
 
