@@ -64,19 +64,39 @@ class QuranAiAssistant(context: Context) {
 
   private val appContext: Context = context.applicationContext
 
+  @Suppress("DiscouragedApi")
   private fun ensureFirebaseReady() {
+    var initException: Throwable? = null
     if (runCatching { FirebaseApp.getInstance() }.isFailure) {
       val initResult = runCatching { FirebaseApp.initializeApp(appContext) }
-      initResult.exceptionOrNull()?.let { err ->
-        Log.e(TAG, "FirebaseApp.initializeApp failed", err)
+      initException = initResult.exceptionOrNull()
+      if (initException != null) {
+        Log.e(TAG, "FirebaseApp.initializeApp failed", initException)
       }
     }
     val instanceCheck = runCatching { FirebaseApp.getInstance() }
     if (instanceCheck.isFailure) {
-      Log.e(TAG, "FirebaseApp.getInstance() unavailable", instanceCheck.exceptionOrNull())
-      throw IllegalStateException(
-        "هن APK ۾ Firebase سيٽ اپ (google-services.json) فعال ناهي — مهرباني ڪري نئين بلڊ انسٽال ڪريو."
+      val appIdResId =
+        appContext.resources.getIdentifier("google_app_id", "string", appContext.packageName)
+      val hasGoogleAppId =
+        appIdResId != 0 && runCatching { appContext.getString(appIdResId).isNotBlank() }.getOrDefault(false)
+      Log.e(
+        TAG,
+        "FirebaseApp.getInstance() unavailable (hasGoogleAppId=$hasGoogleAppId)",
+        instanceCheck.exceptionOrNull() ?: initException,
       )
+      val reason =
+        if (!hasGoogleAppId) {
+          "هن APK جي بلڊ ۾ google-services.json شامل نه هئي. جيڪڏهن توهان GitHub تان APK ٺاهيو آهي ته Secrets ۾ GOOGLE_SERVICES_JSON شامل ڪريو، يا AI Studio مان نئين APK ڊائون لوڊ ڪريو."
+        } else {
+          val detail = initException?.localizedMessage ?: instanceCheck.exceptionOrNull()?.localizedMessage
+          if (!detail.isNullOrBlank()) {
+            "Firebase شروع نه ٿي سگهيو: $detail"
+          } else {
+            "Firebase شروع نه ٿي سگهيو — مهرباني ڪري ايپ ٻيهر شروع ڪريو."
+          }
+        }
+      throw IllegalStateException(reason)
     }
   }
 

@@ -47,6 +47,9 @@ jobs:
           if [ -n "$GOOGLE_SERVICES_JSON" ] && [ ! -f app/google-services.json ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
           fi
+          if [ ! -f app/google-services.json ]; then
+            echo "::warning::app/google-services.json not found and GOOGLE_SERVICES_JSON secret is empty; Firebase Auth, Firestore Sync, and Gemini AI will be disabled in this APK."
+          fi
 
           if [ -f debug.keystore.base64 ] && [ ! -f debug.keystore ]; then
             base64 --decode debug.keystore.base64 > debug.keystore || rm -f debug.keystore

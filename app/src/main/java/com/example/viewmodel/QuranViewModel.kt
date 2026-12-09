@@ -1765,7 +1765,7 @@ class QuranViewModel(
                     val friendlyMsg =
                         when {
                             rawMsg.contains("FirebaseApp is not initialized", ignoreCase = true) ->
-                                "هن APK ۾ Firebase سيٽ اپ (google-services.json) فعال ناهي — مهرباني ڪري تازي بلڊ انسٽال ڪريو."
+                                "هن APK جي بلڊ ۾ google-services.json شامل نه هئي. جيڪڏهن توهان GitHub تان APK ٺاهيو آهي ته Secrets ۾ GOOGLE_SERVICES_JSON شامل ڪريو، يا AI Studio مان سڌي APK ڊائون لوڊ ڪريو."
                             rawMsg.contains("app check", ignoreCase = true) ||
                                 Regex("\\b403\\b").containsMatchIn(rawMsg) ->
                                 "App Check تصديق ناڪام ٿي (403) — مهرباني ڪري تازي رليز بلڊ يا AI Studio پريويو تان هلايو."
