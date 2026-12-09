@@ -220,6 +220,7 @@ class QuranViewModel(
 
     private var debouncedResumeSaveJob: Job? = null
     private var lastSavedResumeKey: String? = null
+    private var hasManualSurahSelectionThisSession: Boolean = false
 
     val bookmarksState: StateFlow<UiState<List<RecitationBookmark>>> =
         run {
@@ -469,6 +470,7 @@ class QuranViewModel(
     }
 
     fun selectSurah(surah: SurahInfo) {
+        hasManualSurahSelectionThisSession = true
         _selectedSurah.value = surah
         loadSurahAyahs(surah.number)
         persistPreferences()
@@ -1140,14 +1142,46 @@ class QuranViewModel(
     }
 
     fun togglePlayPause() {
-        if (playbackState.value.isPlaying) {
+        togglePlayPauseAndReportStarted()
+    }
+
+    fun togglePlayPauseAndReportStarted(): Boolean {
+        val current = playbackState.value
+        if (current.isPlaying) {
             flushActivePlaybackResumePosition()
             playbackController.togglePlayPause()
-        } else if (playbackState.value.isVisible) {
-            playbackController.togglePlayPause()
-        } else {
-            playCurrentSelection()
+            return false
         }
+        if (current.isVisible && !current.isStopped) {
+            playbackController.resumePlayback()
+            return true
+        }
+        if (current.isVisible && current.isStopped && current.surah != null) {
+            val s = current.surah
+            val r = current.reciter ?: _selectedReciter.value
+            val l = current.translationLanguage
+            val a = (current.currentAyahNumber ?: 1).coerceIn(1, s.ayahCount)
+            playSpecific(
+                reciter = r,
+                surah = s,
+                language = l,
+                startAyahNumber = a,
+            )
+            return true
+        }
+        val bm = resumeBookmark.value ?: quranRepository.getLocalResumeBookmark()
+        if (!hasManualSurahSelectionThisSession && bm != null) {
+            resumeFromBookmark(bm, startAudio = true)
+        } else if (bm != null && bm.surahNumber.toInt() == _selectedSurah.value.number) {
+            playCurrentSelection(
+                startAyahNumber = bm.ayahNumber.toInt().coerceIn(1, _selectedSurah.value.ayahCount)
+            )
+        } else {
+            playCurrentSelection(
+                startAyahNumber = (_pendingTargetAyah.value ?: 1).coerceIn(1, _selectedSurah.value.ayahCount)
+            )
+        }
+        return true
     }
 
     fun stopPlayback() {
@@ -1155,18 +1189,53 @@ class QuranViewModel(
         playbackController.stopPlayback()
     }
 
+    fun forwardPlayback() {
+        val current = playbackState.value
+
+        if (current.isVisible && !current.isStopped) {
+            playbackController.forwardOrNext()
+        } else if (current.isVisible && current.isStopped && current.surah != null) {
+            val s = current.surah
+            val nextAyah = ((current.currentAyahNumber ?: 1) + 1).coerceIn(1, s.ayahCount)
+            playSpecific(
+                reciter = current.reciter ?: _selectedReciter.value,
+                surah = s,
+                language = current.translationLanguage,
+                startAyahNumber = nextAyah,
+            )
+        } else {
+            val bm = resumeBookmark.value ?: quranRepository.getLocalResumeBookmark()
+            val baseAyah =
+                _pendingTargetAyah.value
+                    ?: bm?.takeIf { it.surahNumber.toInt() == _selectedSurah.value.number }?.ayahNumber?.toInt()
+                    ?: 1
+            val targetAyah = (baseAyah + 1).coerceIn(1, _selectedSurah.value.ayahCount)
+            playCurrentSelection(startAyahNumber = targetAyah)
+        }
+    }
+
     fun reversePlayback() {
         val current = playbackState.value
 
-        if (current.isVisible) {
+        if (current.isVisible && !current.isStopped) {
             playbackController.reverseOrPrevious()
-        } else {
-            val targetAyah =
-                (_pendingTargetAyah.value ?: 2) - 1
-
-            playCurrentSelection(
-                startAyahNumber = targetAyah.coerceAtLeast(1)
+        } else if (current.isVisible && current.isStopped && current.surah != null) {
+            val s = current.surah
+            val prevAyah = ((current.currentAyahNumber ?: 2) - 1).coerceIn(1, s.ayahCount)
+            playSpecific(
+                reciter = current.reciter ?: _selectedReciter.value,
+                surah = s,
+                language = current.translationLanguage,
+                startAyahNumber = prevAyah,
             )
+        } else {
+            val bm = resumeBookmark.value ?: quranRepository.getLocalResumeBookmark()
+            val baseAyah =
+                _pendingTargetAyah.value
+                    ?: bm?.takeIf { it.surahNumber.toInt() == _selectedSurah.value.number }?.ayahNumber?.toInt()
+                    ?: 2
+            val targetAyah = (baseAyah - 1).coerceAtLeast(1)
+            playCurrentSelection(startAyahNumber = targetAyah)
         }
     }
 
@@ -1185,6 +1254,10 @@ class QuranViewModel(
     fun closePlayer() {
         flushActivePlaybackResumePosition()
         playbackController.closePlayer()
+    }
+
+    fun setPendingTargetAyah(ayahNumber: Int?) {
+        _pendingTargetAyah.value = ayahNumber
     }
 
     fun consumePendingTargetAyah() {
@@ -1337,6 +1410,7 @@ class QuranViewModel(
         _selectedReciter.value = reciter
         _selectedLanguage.value = lang
         _pendingTargetAyah.value = ayahNum
+        hasManualSurahSelectionThisSession = false
 
         if (_selectedSurah.value.number != surah.number) {
             _selectedSurah.value = surah

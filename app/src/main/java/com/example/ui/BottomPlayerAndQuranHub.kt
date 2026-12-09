@@ -52,17 +52,23 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.PlaybackUiState
+import com.example.ui.theme.PlayButtonGreen
+import com.example.ui.theme.StopButtonRed
 import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -259,8 +265,8 @@ fun BottomAudioPlayerBar(
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
             colors =
               ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
+                containerColor = PlayButtonGreen,
+                contentColor = Color.White,
               ),
             modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag("player_play_pause_button"),
           ) {
@@ -276,10 +282,15 @@ fun BottomAudioPlayerBar(
             )
           }
 
-          FilledTonalButton(
+          Button(
             onClick = onStop,
             shape = RoundedCornerShape(14.dp),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+            colors =
+              ButtonDefaults.buttonColors(
+                containerColor = StopButtonRed,
+                contentColor = Color.White,
+              ),
             modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag("player_stop_button"),
           ) {
             Icon(
@@ -368,6 +379,7 @@ fun SimpleMainFooterBar(
   onPlayPause: () -> Unit,
   onStop: () -> Unit,
   onReverse: () -> Unit,
+  onForward: () -> Unit,
   onToggleScreenSize: () -> Unit,
   onOpenOptions: () -> Unit,
   modifier: Modifier = Modifier,
@@ -378,59 +390,72 @@ fun SimpleMainFooterBar(
     shadowElevation = 10.dp,
     modifier = modifier.fillMaxWidth(),
   ) {
-    Row(
-      modifier =
-        Modifier.fillMaxWidth()
-          .navigationBarsPadding()
-          .padding(horizontal = 8.dp, vertical = 8.dp),
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      FooterBigButton(
-        icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-        label = if (isPlaying) "روڪيو" else "پلي",
-        containerColor = MaterialTheme.colorScheme.primary,
-        contentColor = MaterialTheme.colorScheme.onPrimary,
-        testTag = "footer_play_button",
-        modifier = Modifier.weight(1f),
-        onClick = onPlayPause,
-      )
-      FooterBigButton(
-        icon = Icons.Rounded.Stop,
-        label = "اسٽاپ",
-        containerColor = MaterialTheme.colorScheme.errorContainer,
-        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-        testTag = "footer_stop_button",
-        modifier = Modifier.weight(1f),
-        onClick = onStop,
-      )
-      FooterBigButton(
-        icon = Icons.Rounded.FastRewind,
-        label = "پوئتي",
-        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        testTag = "footer_reverse_button",
-        modifier = Modifier.weight(1f),
-        onClick = onReverse,
-      )
-      FooterBigButton(
-        icon = if (isFullScreenActive) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-        label = if (isFullScreenActive) "نارمل" else "فل",
-        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        testTag = "footer_screen_size_button",
-        modifier = Modifier.weight(1f),
-        onClick = onToggleScreenSize,
-      )
-      FooterBigButton(
-        icon = Icons.Rounded.Tune,
-        label = "آپشن",
-        containerColor = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        testTag = "footer_options_button",
-        modifier = Modifier.weight(1f),
-        onClick = onOpenOptions,
-      )
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+      Row(
+        modifier =
+          Modifier.fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 6.dp, vertical = 7.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        FooterBigButton(
+          icon = Icons.Rounded.Tune,
+          label = "آپشن",
+          containerColor = MaterialTheme.colorScheme.primaryContainer,
+          contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+          testTag = "footer_options_button",
+          modifier = Modifier.weight(0.95f),
+          onClick = onOpenOptions,
+        )
+        FooterBigButton(
+          icon = Icons.Rounded.FastRewind,
+          label = "پوئتي",
+          containerColor = MaterialTheme.colorScheme.surfaceVariant,
+          contentColor = MaterialTheme.colorScheme.onSurface,
+          testTag = "footer_reverse_button",
+          modifier = Modifier.weight(1.0f),
+          onClick = onReverse,
+        )
+        FooterBigButton(
+          icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+          label = if (isPlaying) "روڪيو" else "پلي",
+          containerColor = PlayButtonGreen,
+          contentColor = Color.White,
+          testTag = "footer_play_button",
+          iconSize = 25.dp,
+          modifier = Modifier.weight(1.25f),
+          onClick = onPlayPause,
+        )
+        FooterBigButton(
+          icon = Icons.Rounded.Stop,
+          label = "اسٽاپ",
+          containerColor = StopButtonRed,
+          contentColor = Color.White,
+          testTag = "footer_stop_button",
+          iconSize = 24.dp,
+          modifier = Modifier.weight(1.05f),
+          onClick = onStop,
+        )
+        FooterBigButton(
+          icon = Icons.Rounded.FastForward,
+          label = "اڳتي",
+          containerColor = MaterialTheme.colorScheme.surfaceVariant,
+          contentColor = MaterialTheme.colorScheme.onSurface,
+          testTag = "footer_forward_button",
+          modifier = Modifier.weight(1.0f),
+          onClick = onForward,
+        )
+        FooterBigButton(
+          icon = if (isFullScreenActive) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+          label = if (isFullScreenActive) "نارمل" else "فل",
+          containerColor = MaterialTheme.colorScheme.secondaryContainer,
+          contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+          testTag = "footer_screen_size_button",
+          modifier = Modifier.weight(0.95f),
+          onClick = onToggleScreenSize,
+        )
+      }
     }
   }
 }
@@ -443,32 +468,34 @@ private fun FooterBigButton(
   contentColor: Color,
   testTag: String,
   modifier: Modifier = Modifier,
+  iconSize: Dp = 22.dp,
   onClick: () -> Unit,
 ) {
   Surface(
     onClick = onClick,
-    shape = RoundedCornerShape(16.dp),
+    shape = RoundedCornerShape(14.dp),
     color = containerColor,
     contentColor = contentColor,
-    border = BorderStroke(1.dp, contentColor.copy(alpha = 0.18f)),
+    border = BorderStroke(1.dp, contentColor.copy(alpha = 0.22f)),
     shadowElevation = 2.dp,
-    modifier = modifier.defaultMinSize(minWidth = 48.dp, minHeight = 58.dp).testTag(testTag),
+    modifier = modifier.defaultMinSize(minWidth = 48.dp, minHeight = 56.dp).testTag(testTag),
   ) {
     Column(
-      modifier = Modifier.padding(horizontal = 4.dp, vertical = 7.dp),
+      modifier = Modifier.padding(horizontal = 2.dp, vertical = 6.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
       Icon(
         imageVector = icon,
         contentDescription = label,
-        modifier = Modifier.size(26.dp),
+        modifier = Modifier.size(iconSize),
       )
       Text(
         text = label,
-        fontSize = 14.sp,
+        fontSize = 11.5.sp,
         fontWeight = FontWeight.Bold,
         maxLines = 1,
+        softWrap = false,
         overflow = TextOverflow.Ellipsis,
       )
     }

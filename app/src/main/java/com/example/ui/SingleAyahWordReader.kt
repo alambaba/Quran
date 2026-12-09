@@ -6,9 +6,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -135,6 +136,9 @@ fun SingleAyahWordBody(
   playbackPositionMs: Long = 0L,
   playbackDurationMs: Long = 0L,
   playbackPhase: PlaybackPhase = PlaybackPhase.ARABIC,
+  isImmersiveFullScreen: Boolean = false,
+  onFullScreenTouch: (() -> Unit)? = null,
+  onLongPressReturnCurrent: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   val textMeasurer = rememberTextMeasurer()
@@ -336,9 +340,14 @@ fun SingleAyahWordBody(
                   underlined = underlineWordsEnabled,
                   isSelected = isSelected,
                   onClick = {
-                    selectedWordPosition =
-                      if (selectedWordPosition == word.position) null else word.position
+                    if (isImmersiveFullScreen && onFullScreenTouch != null) {
+                      onFullScreenTouch()
+                    } else {
+                      selectedWordPosition =
+                        if (selectedWordPosition == word.position) null else word.position
+                    }
                   },
+                  onLongClick = onLongPressReturnCurrent,
                   modifier = Modifier.testTag("arabic_word_${ayah.numberInSurah}_${word.position}"),
                 )
               }
@@ -478,9 +487,14 @@ fun SingleAyahWordBody(
                   underlined = underlineWordsEnabled,
                   isSelected = isSelected,
                   onClick = {
-                    selectedWordPosition =
-                      if (selectedWordPosition == word.position) null else word.position
+                    if (isImmersiveFullScreen && onFullScreenTouch != null) {
+                      onFullScreenTouch()
+                    } else {
+                      selectedWordPosition =
+                        if (selectedWordPosition == word.position) null else word.position
+                    }
                   },
+                  onLongClick = onLongPressReturnCurrent,
                   modifier =
                     Modifier.testTag("translation_word_${ayah.numberInSurah}_${word.position}"),
                 )
@@ -527,6 +541,7 @@ fun SingleAyahWordBody(
   }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HighlightedWordToken(
   position: Int,
@@ -538,6 +553,7 @@ private fun HighlightedWordToken(
   underlined: Boolean,
   isSelected: Boolean,
   onClick: () -> Unit,
+  onLongClick: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   val swatch = wordHighlighterForPosition(position)
@@ -558,7 +574,10 @@ private fun HighlightedWordToken(
       modifier
         .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
         .clip(RoundedCornerShape(12.dp))
-        .clickable(onClick = onClick),
+        .combinedClickable(
+          onClick = onClick,
+          onLongClick = onLongClick,
+        ),
   ) {
     Box(
       contentAlignment = Alignment.Center,

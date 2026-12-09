@@ -822,6 +822,12 @@ class QuranRepository(
 
   fun observeLocalBookmarks(): Flow<List<RecitationBookmark>> = localBookmarksState.asStateFlow()
 
+  fun getLocalResumeBookmark(): RecitationBookmark? =
+    localBookmarksState.value.firstOrNull {
+      it.id == RecitationBookmark.RESUME_DOC_ID ||
+        it.bookmarkType == RecitationBookmark.TYPE_RESUME
+    } ?: localBookmarksState.value.firstOrNull()
+
   fun setLocalFavoriteState(
     reciter: Reciter,
     surah: SurahInfo,

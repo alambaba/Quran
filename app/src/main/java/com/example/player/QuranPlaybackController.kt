@@ -435,6 +435,7 @@ class QuranPlaybackController(
       it.copy(
         isVisible = true,
         isExpanded = true,
+        isStopped = false,
         isBuffering = true,
         reciter = reciter,
         surah = surah,
@@ -613,6 +614,7 @@ class QuranPlaybackController(
       it.copy(
         currentAyahNumber = ayah.numberInSurah,
         currentPhase = PlaybackPhase.ARABIC,
+        isStopped = false,
         isBuffering = true,
         isPlaying = true,
         positionMs = 0L,
@@ -861,6 +863,7 @@ class QuranPlaybackController(
   }
 
   fun jumpToAyah(ayahNumber: Int) {
+    _state.update { it.copy(isStopped = false) }
     if (isSindhiInterleavedActive && sindhiQueue.isNotEmpty()) {
       val idx =
         sindhiQueue.indexOfFirst { it.numberInSurah >= ayahNumber }.let { if (it < 0) 0 else it }
@@ -888,7 +891,32 @@ class QuranPlaybackController(
     }
   }
 
+  fun forwardOrNext() {
+    _state.update { it.copy(isStopped = false) }
+    if (isSindhiInterleavedActive && sindhiQueue.isNotEmpty()) {
+      val nextIdx = (sindhiQueueIndex + 1).coerceAtMost(sindhiQueue.lastIndex)
+      playSindhiQueueIndex(nextIdx)
+      return
+    }
+    val currentAyah = _state.value.currentAyahNumber
+    val totalAyahs = _state.value.surah?.ayahCount ?: Int.MAX_VALUE
+    if (currentAyah != null && currentAyah < totalAyahs && !_state.value.isOfflineSource) {
+      jumpToAyah(currentAyah + 1)
+      return
+    }
+    withController { player ->
+      val dur = player.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
+      val newPos = (player.currentPosition + 10_000L).coerceAtMost(dur)
+      player.seekTo(newPos)
+      _state.update { it.copy(positionMs = newPos) }
+      if (!player.isPlaying) {
+        player.play()
+      }
+    }
+  }
+
   fun reverseOrPrevious() {
+    _state.update { it.copy(isStopped = false) }
     if (isSindhiInterleavedActive && sindhiQueue.isNotEmpty()) {
       val prevIdx = (sindhiQueueIndex - 1).coerceAtLeast(0)
       playSindhiQueueIndex(prevIdx)
@@ -923,6 +951,7 @@ class QuranPlaybackController(
   }
 
   fun resumePlayback() {
+    _state.update { it.copy(isStopped = false) }
     if (isSindhiInterleavedActive && isPausedDuringTts) {
       isPausedDuringTts = false
       onArabicAyahFinishedInSindhiMode()
@@ -934,8 +963,13 @@ class QuranPlaybackController(
           playSindhiQueueIndex(sindhiQueueIndex)
           return@withController
         }
-        player.seekTo(0L)
         player.prepare()
+        val savedAyah = _state.value.currentAyahNumber
+        if (savedAyah != null && !_state.value.isOfflineSource) {
+          jumpToAyah(savedAyah)
+          return@withController
+        }
+        player.seekTo(0L)
       }
       player.play()
     }
@@ -966,6 +1000,7 @@ class QuranPlaybackController(
     _state.update {
       it.copy(
         isPlaying = false,
+        isStopped = true,
         isBuffering = false,
         positionMs = 0L,
         durationMs = 0L,

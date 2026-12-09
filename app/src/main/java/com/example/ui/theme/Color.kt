@@ -22,6 +22,8 @@ val ParchmentBorder = Color(0xFFE2D5BE)
 
 val CrimsonTerracotta = Color(0xFFB3261E)
 val CrimsonContainer = Color(0xFFF9DEDC)
+val PlayButtonGreen = Color(0xFF15803D)
+val StopButtonRed = Color(0xFFDC2626)
 
 data class WordHighlightSwatch(
   val idleContainer: Color,

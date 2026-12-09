@@ -166,6 +166,13 @@ fun QuranAppNavigation(
   val favoritesList = (favoritesState as? UiState.Success)?.data.orEmpty()
   val bookmarksList = (bookmarksState as? UiState.Success)?.data.orEmpty()
 
+  fun openFullScreenReaderForPlay() {
+    viewModel.setImmersiveFullScreen(true)
+    if (navController.currentDestination?.route != ROUTE_FULLSCREEN_READER) {
+      navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
+    }
+  }
+
   NavHost(
     navController = navController,
     startDestination = ROUTE_DASHBOARD,
@@ -318,29 +325,32 @@ fun QuranAppNavigation(
             Column(modifier = Modifier.fillMaxWidth()) {
               BottomAudioPlayerBar(
                 playback = playbackState,
-                onTogglePlayPause = viewModel::togglePlayPause,
+                onTogglePlayPause = {
+                  if (viewModel.togglePlayPauseAndReportStarted()) {
+                    openFullScreenReaderForPlay()
+                  }
+                },
                 onStop = viewModel::stopPlayback,
                 onSpeedSlow = viewModel::stepSpeedSlower,
                 onSpeedFast = viewModel::stepSpeedFaster,
                 onSeekTo = viewModel::seekTo,
                 onToggleExpand = { viewModel.setPlayerExpanded(!playbackState.isExpanded) },
                 onClose = viewModel::closePlayer,
-                onOpenFullScreenReader = {
-                  viewModel.setImmersiveFullScreen(true)
-                  navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
-                },
+                onOpenFullScreenReader = { openFullScreenReaderForPlay() },
               )
 
               SimpleMainFooterBar(
                 isPlaying = playbackState.isPlaying,
                 isFullScreenActive = false,
-                onPlayPause = viewModel::togglePlayPause,
+                onPlayPause = {
+                  if (viewModel.togglePlayPauseAndReportStarted()) {
+                    openFullScreenReaderForPlay()
+                  }
+                },
                 onStop = viewModel::stopPlayback,
                 onReverse = viewModel::reversePlayback,
-                onToggleScreenSize = {
-                  viewModel.setImmersiveFullScreen(true)
-                  navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
-                },
+                onForward = viewModel::forwardPlayback,
+                onToggleScreenSize = { openFullScreenReaderForPlay() },
                 onOpenOptions = { viewModel.openTranslationSheet(true) },
               )
             }
@@ -410,6 +420,7 @@ fun QuranAppNavigation(
                       },
                       onPlaySelection = { reciter, surah, lang ->
                         viewModel.playSpecific(reciter, surah, lang)
+                        openFullScreenReaderForPlay()
                       },
                       onOpenFullScreenReader = { surah ->
                         viewModel.selectSurah(surah)
@@ -439,6 +450,7 @@ fun QuranAppNavigation(
                       onSelectSurah = viewModel::selectSurah,
                       onPlaySelection = { reciter, surah, lang ->
                         viewModel.playSpecific(reciter, surah, lang)
+                        openFullScreenReaderForPlay()
                       },
                       onOpenFullScreenReader = { surah ->
                         viewModel.selectSurah(surah)
@@ -463,11 +475,14 @@ fun QuranAppNavigation(
                       onToggleCurrentFavorite = { viewModel.toggleFavorite() },
                       onResumeBookmark = { bookmark, startAudio ->
                         viewModel.resumeFromBookmark(bookmark, startAudio = startAudio)
-                        viewModel.setImmersiveFullScreen(false)
+                        viewModel.setImmersiveFullScreen(startAudio)
                         navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
                       },
                       onRemoveBookmark = viewModel::removeBookmark,
-                      onPlayFavorite = viewModel::playFavorite,
+                      onPlayFavorite = { fav ->
+                        viewModel.playFavorite(fav)
+                        openFullScreenReaderForPlay()
+                      },
                       onOpenFullScreenSurah = { surah ->
                         viewModel.selectSurah(surah)
                         viewModel.setImmersiveFullScreen(false)
@@ -479,7 +494,10 @@ fun QuranAppNavigation(
                   HomeTab.DOWNLOADS ->
                     DownloadsTabContent(
                       downloads = downloads,
-                      onPlayOffline = viewModel::playOfflineEntity,
+                      onPlayOffline = { entity ->
+                        viewModel.playOfflineEntity(entity)
+                        openFullScreenReaderForPlay()
+                      },
                       onOpenFullScreenSurah = { surah ->
                         viewModel.selectSurah(surah)
                         viewModel.setImmersiveFullScreen(false)
@@ -512,7 +530,9 @@ fun QuranAppNavigation(
         fontSizeSp = readerFontSizeSp,
         playback = playbackState,
         bookmarks = bookmarksList,
+        resumeBookmark = resumeBookmark,
         pendingTargetAyah = pendingTargetAyah,
+        onSetPendingTargetAyah = viewModel::setPendingTargetAyah,
         onConsumePendingTargetAyah = viewModel::consumePendingTargetAyah,
         onToggleBookmark = { ayah -> viewModel.toggleAyahBookmark(selectedSurah, ayah) },
         onSaveResumePositionNow = { ayah ->
@@ -549,8 +569,10 @@ fun QuranAppNavigation(
         onPausePlayback = viewModel::pausePlayback,
         onResumePlayback = viewModel::resumePlayback,
         onTogglePlayPause = viewModel::togglePlayPause,
+        onTogglePlayPauseAndReportStarted = viewModel::togglePlayPauseAndReportStarted,
         onStopPlayback = viewModel::stopPlayback,
         onReversePlayback = viewModel::reversePlayback,
+        onForwardPlayback = viewModel::forwardPlayback,
         onRetryLoad = { viewModel.loadSurahAyahs(selectedSurah.number) },
       )
     }
@@ -594,7 +616,12 @@ fun QuranAppNavigation(
         viewModel.setGeminiTargetAyah(null)
         isGeminiSheetOpen = true
       },
-      onPlayNow = { viewModel.playCurrentSelection() },
+      onPlayNow = {
+        if (!playbackState.isPlaying) {
+          viewModel.togglePlayPauseAndReportStarted()
+        }
+        openFullScreenReaderForPlay()
+      },
       onOpenReader = {
         navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
       },

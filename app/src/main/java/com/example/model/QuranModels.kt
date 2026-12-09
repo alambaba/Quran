@@ -191,6 +191,7 @@ data class PlaybackUiState(
   val isVisible: Boolean = false,
   val isExpanded: Boolean = false,
   val isPlaying: Boolean = false,
+  val isStopped: Boolean = false,
   val isBuffering: Boolean = false,
   val reciter: Reciter? = null,
   val surah: SurahInfo? = null,
