@@ -199,6 +199,7 @@ fun OpenQuranFirstPageContent(
   onSelectReciter: (Reciter) -> Unit,
   onSelectSurah: (SurahInfo) -> Unit,
   onSelectSurahAndAyah: (SurahInfo, Int) -> Unit,
+  onOpenSurahAndAyahReader: (SurahInfo, Int) -> Unit,
   onCombinedModeClick: (ReaderDisplayMode, TranslationLanguage, AudioTranslationMode) -> Unit,
   onToggleAudioMute: () -> Unit,
   onOpenOpenQuranFullScreen: (Int) -> Unit,
@@ -230,6 +231,7 @@ fun OpenQuranFirstPageContent(
       selectedAyahNumber = currentAyahNum,
       onSelectSurah = onSelectSurah,
       onSelectSurahAndAyah = onSelectSurahAndAyah,
+      onOpenSurahAndAyahReader = onOpenSurahAndAyahReader,
     )
 
     // 3. Full-Width Single-Card Famous Qari Horizontal Carousel (Exact same size as Surah card, lighter tint, shows country)
@@ -373,13 +375,60 @@ private fun SurahCardsHorizontalStrip(
   selectedAyahNumber: Int,
   onSelectSurah: (SurahInfo) -> Unit,
   onSelectSurahAndAyah: (SurahInfo, Int) -> Unit,
+  onOpenSurahAndAyahReader: (SurahInfo, Int) -> Unit,
 ) {
   val surahs = SurahCatalog.allSurahs
-  val rowState = rememberLazyListState()
+  val initialRowIdx = (selectedSurah.number - 1).coerceIn(0, surahs.lastIndex)
+  val rowState = rememberLazyListState(initialFirstVisibleItemIndex = initialRowIdx)
+  val latestSelectedSurah by rememberUpdatedState(selectedSurah)
+  val latestOnSelectSurah by rememberUpdatedState(onSelectSurah)
+  var pendingRowUserDrag by remember { mutableStateOf(false) }
+
+  LaunchedEffect(rowState) {
+    rowState.interactionSource.interactions.collect { interaction ->
+      if (interaction is DragInteraction.Start) {
+        pendingRowUserDrag = true
+      }
+    }
+  }
+
+  LaunchedEffect(rowState) {
+    snapshotFlow {
+      val layoutInfo = rowState.layoutInfo
+      val viewportCenter =
+        (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2
+      val centeredItem =
+        layoutInfo.visibleItemsInfo.minByOrNull { item ->
+          val itemCenter = item.offset + item.size / 2
+          (itemCenter - viewportCenter).absoluteValue
+        }
+      val idx = (centeredItem?.index ?: rowState.firstVisibleItemIndex).coerceIn(0, surahs.lastIndex)
+      Triple(rowState.isScrollInProgress, pendingRowUserDrag, idx)
+    }
+      .distinctUntilChanged()
+      .filter { (scrolling, dragged, _) -> !scrolling && dragged }
+      .collect { (_, _, settledIdx) ->
+        pendingRowUserDrag = false
+        val targetSurah = surahs[settledIdx]
+        if (targetSurah.number != latestSelectedSurah.number) {
+          latestOnSelectSurah(targetSurah)
+        }
+      }
+  }
 
   LaunchedEffect(selectedSurah.number) {
-    val targetIdx = (selectedSurah.number - 1).coerceIn(0, surahs.lastIndex)
-    rowState.animateScrollToItem(targetIdx)
+    if (!rowState.isScrollInProgress && !pendingRowUserDrag) {
+      val targetIdx = (selectedSurah.number - 1).coerceIn(0, surahs.lastIndex)
+      val visibleCenter =
+        rowState.layoutInfo.visibleItemsInfo.minByOrNull { item ->
+          val viewportCenter =
+            (rowState.layoutInfo.viewportStartOffset + rowState.layoutInfo.viewportEndOffset) / 2
+          ((item.offset + item.size / 2) - viewportCenter).absoluteValue
+        }?.index
+      if (visibleCenter != targetIdx) {
+        rowState.animateScrollToItem(targetIdx)
+      }
+    }
   }
 
   BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -442,6 +491,7 @@ private fun SurahCardsHorizontalStrip(
                       fontSize = 11.5.sp,
                       fontWeight = FontWeight.ExtraBold,
                       color = if (isSelected) DeepForestEmerald else OnGoldContainer,
+                      maxLines = 1,
                       modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                     )
                   }
@@ -457,6 +507,7 @@ private fun SurahCardsHorizontalStrip(
                       fontSize = 11.5.sp,
                       fontWeight = FontWeight.Bold,
                       color = if (isSelected) Color(0xFFF6E9C9) else MaterialTheme.colorScheme.primary,
+                      maxLines = 1,
                       modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                     )
                   }
@@ -481,6 +532,7 @@ private fun SurahCardsHorizontalStrip(
                     color =
                       if (isSelected) Color(0xFFF6E9C9)
                       else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
                   )
                 }
               }
@@ -508,6 +560,7 @@ private fun SurahCardsHorizontalStrip(
                   color =
                     if (isSelected) Color(0xFFF6E9C9)
                     else MaterialTheme.colorScheme.primary,
+                  maxLines = 1,
                 )
               }
             }
@@ -517,6 +570,7 @@ private fun SurahCardsHorizontalStrip(
               isSurahSelected = isSelected,
               externalAyahNumber = cardInitialAyah,
               onAyahSelected = { chosenAyah -> onSelectSurahAndAyah(surah, chosenAyah) },
+              onOpenChosenAyah = { chosenAyah -> onOpenSurahAndAyahReader(surah, chosenAyah) },
             )
           }
         }
@@ -531,53 +585,17 @@ private fun SurahCardAyahWheel(
   isSurahSelected: Boolean,
   externalAyahNumber: Int,
   onAyahSelected: (Int) -> Unit,
+  onOpenChosenAyah: (Int) -> Unit,
 ) {
   val totalAyahs = surah.ayahCount.coerceAtLeast(1)
   val clampedExternal = externalAyahNumber.coerceIn(1, totalAyahs)
   val wheelState = rememberLazyListState(initialFirstVisibleItemIndex = clampedExternal - 1)
   val scope = rememberCoroutineScope()
   val latestExternal by rememberUpdatedState(clampedExternal)
+  val latestSelected by rememberUpdatedState(isSurahSelected)
   val latestCallback by rememberUpdatedState(onAyahSelected)
+  val latestOpenCallback by rememberUpdatedState(onOpenChosenAyah)
   var pendingUserDrag by remember(surah.number) { mutableStateOf(false) }
-
-  LaunchedEffect(wheelState) {
-    wheelState.interactionSource.interactions.collect { interaction ->
-      if (interaction is DragInteraction.Start) {
-        pendingUserDrag = true
-      }
-    }
-  }
-
-  LaunchedEffect(wheelState, totalAyahs) {
-    snapshotFlow {
-      val layoutInfo = wheelState.layoutInfo
-      val viewportCenter =
-        (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2
-      val centeredItem =
-        layoutInfo.visibleItemsInfo.minByOrNull { item ->
-          val itemCenter = item.offset + item.size / 2
-          (itemCenter - viewportCenter).absoluteValue
-        }
-      val centeredIdx = centeredItem?.index ?: wheelState.firstVisibleItemIndex
-      Triple(wheelState.isScrollInProgress, pendingUserDrag, (centeredIdx + 1).coerceIn(1, totalAyahs))
-    }
-      .distinctUntilChanged()
-      .filter { (scrolling, userDragged, _) -> !scrolling && userDragged }
-      .collect { (_, _, settledAyah) ->
-        pendingUserDrag = false
-        latestCallback(settledAyah)
-      }
-  }
-
-  LaunchedEffect(isSurahSelected, clampedExternal) {
-    if (isSurahSelected && !wheelState.isScrollInProgress && !pendingUserDrag) {
-      val currentCenterIdx = wheelState.firstVisibleItemIndex
-      val targetIdx = clampedExternal - 1
-      if (currentCenterIdx != targetIdx) {
-        wheelState.animateScrollToItem(targetIdx)
-      }
-    }
-  }
 
   val centeredIndex by remember(wheelState, totalAyahs) {
     derivedStateOf {
@@ -590,6 +608,35 @@ private fun SurahCardAyahWheel(
           (itemCenter - viewportCenter).absoluteValue
         }
       (centeredItem?.index ?: wheelState.firstVisibleItemIndex).coerceIn(0, totalAyahs - 1)
+    }
+  }
+
+  LaunchedEffect(wheelState) {
+    wheelState.interactionSource.interactions.collect { interaction ->
+      if (interaction is DragInteraction.Start) {
+        pendingUserDrag = true
+      }
+    }
+  }
+
+  LaunchedEffect(wheelState, totalAyahs) {
+    snapshotFlow {
+      Triple(wheelState.isScrollInProgress, pendingUserDrag, centeredIndex + 1)
+    }
+      .distinctUntilChanged()
+      .filter { (scrolling, userDragged, _) -> !scrolling && userDragged }
+      .collect { (_, _, settledAyah) ->
+        pendingUserDrag = false
+        latestCallback(settledAyah.coerceIn(1, totalAyahs))
+      }
+  }
+
+  LaunchedEffect(isSurahSelected, clampedExternal) {
+    if (isSurahSelected && !wheelState.isScrollInProgress && !pendingUserDrag) {
+      val targetIdx = clampedExternal - 1
+      if (centeredIndex != targetIdx) {
+        wheelState.animateScrollToItem(targetIdx)
+      }
     }
   }
 
@@ -624,8 +671,10 @@ private fun SurahCardAyahWheel(
                 .height(25.dp)
                 .clickable {
                   pendingUserDrag = false
-                  scope.launch { wheelState.animateScrollToItem(index) }
-                  if (latestExternal != ayahNum || !isSurahSelected) {
+                  if (isCenter && latestSelected && latestExternal == ayahNum) {
+                    latestOpenCallback(ayahNum)
+                  } else {
+                    scope.launch { wheelState.animateScrollToItem(index) }
                     latestCallback(ayahNum)
                   }
                 }

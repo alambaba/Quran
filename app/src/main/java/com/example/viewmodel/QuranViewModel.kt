@@ -1054,6 +1054,7 @@ class QuranViewModel(
 
         if (
             current.isVisible &&
+            !current.isStopped &&
             current.surah?.number == _selectedSurah.value.number &&
             current.reciter?.id == _selectedReciter.value.id &&
             current.audioMode == _audioMode.value &&

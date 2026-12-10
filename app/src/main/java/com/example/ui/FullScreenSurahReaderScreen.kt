@@ -69,6 +69,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -259,6 +260,8 @@ fun FullScreenSurahReaderScreen(
     }
   }
 
+  var lastResetSurahNumber by remember { mutableIntStateOf(surah.number) }
+
   LaunchedEffect(pendingTargetAyah, surah.number, ayahsList.size) {
     val target = pendingTargetAyah
     if (target != null && ayahsList.isNotEmpty()) {
@@ -267,6 +270,7 @@ fun FullScreenSurahReaderScreen(
         if (pagerState.currentPage != idx) {
           pagerState.scrollToPage(idx)
         }
+        lastResetSurahNumber = surah.number
         onConsumePendingTargetAyah()
       }
     }
@@ -274,11 +278,13 @@ fun FullScreenSurahReaderScreen(
 
   LaunchedEffect(surah.number, ayahsList.size) {
     if (
-      ayahsList.isNotEmpty() &&
+      surah.number != lastResetSurahNumber &&
+        ayahsList.isNotEmpty() &&
         activeAyahNum == null &&
         pendingTargetAyah == null &&
         pagerState.currentPage != 0
     ) {
+      lastResetSurahNumber = surah.number
       pagerState.scrollToPage(0)
     }
   }

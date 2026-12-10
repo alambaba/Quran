@@ -407,8 +407,10 @@ fun QuranAppNavigation(
                       activeAyahPreview = activeAyahForHome,
                       onSelectReciter = viewModel::selectReciter,
                       onSelectSurah = { surah ->
-                        viewModel.setPendingTargetAyah(null)
-                        viewModel.selectSurah(surah)
+                        if (surah.number != selectedSurah.number) {
+                          viewModel.setPendingTargetAyah(null)
+                          viewModel.selectSurah(surah)
+                        }
                       },
                       onSelectSurahAndAyah = { surah, ayahNum ->
                         if (surah.number != selectedSurah.number) {
@@ -419,6 +421,12 @@ fun QuranAppNavigation(
                         } else {
                           viewModel.setPendingTargetAyah(ayahNum)
                         }
+                      },
+                      onOpenSurahAndAyahReader = { surah, ayahNum ->
+                        if (surah.number != selectedSurah.number) {
+                          viewModel.selectSurah(surah)
+                        }
+                        openFullScreenReaderForPlay(ayahNum)
                       },
                       onCombinedModeClick = viewModel::setAudioAndTextCombinedMode,
                       onToggleAudioMute = viewModel::toggleAudioMute,
