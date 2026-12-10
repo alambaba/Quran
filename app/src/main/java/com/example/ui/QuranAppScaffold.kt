@@ -160,12 +160,15 @@ fun QuranAppNavigation(
         ?: selectedElevenLabsVoiceId.take(8)
     }
 
+  val currentReaderAyah by viewModel.currentReaderAyah.collectAsStateWithLifecycle()
   val savedResume = resumeBookmark
   val activeAyahForHome =
     if (playbackState.isPlaying && playbackState.surah?.number == selectedSurah.number && playbackState.currentAyahNumber != null) {
       playbackState.currentAyahNumber ?: 1
     } else if (pendingTargetAyah != null) {
       (pendingTargetAyah ?: 1).coerceIn(1, selectedSurah.ayahCount)
+    } else if (navController.currentDestination?.route == ROUTE_FULLSCREEN_READER) {
+      currentReaderAyah.coerceIn(1, selectedSurah.ayahCount)
     } else if (playbackState.isVisible && playbackState.surah?.number == selectedSurah.number && playbackState.currentAyahNumber != null) {
       playbackState.currentAyahNumber ?: 1
     } else if (savedResume != null && savedResume.surahNumber.toInt() == selectedSurah.number) {
@@ -316,11 +319,17 @@ fun QuranAppNavigation(
               BottomAudioPlayerBar(
                 playback = playbackState,
                 onTogglePlayPause = {
+                  val sameContext =
+                    playbackState.isVisible &&
+                      !playbackState.isStopped &&
+                      playbackState.surah?.number == selectedSurah.number &&
+                      playbackState.reciter?.id == selectedReciter.id &&
+                      playbackState.audioMode == audioMode &&
+                      pendingTargetAyah == null &&
+                      playbackState.currentAyahNumber == activeAyahForHome
                   if (playbackState.isPlaying) {
                     viewModel.pausePlayback()
-                  } else if (pendingTargetAyah != null) {
-                    viewModel.playFromAyah(activeAyahForHome)
-                  } else if (playbackState.isVisible && !playbackState.isStopped) {
+                  } else if (sameContext) {
                     viewModel.resumePlayback()
                   } else {
                     viewModel.playFromAyah(activeAyahForHome)
@@ -336,16 +345,23 @@ fun QuranAppNavigation(
               )
 
               SimpleMainFooterBar(
-                isPlaying = playbackState.isPlaying,
+                isPlaying =
+                  playbackState.isPlaying &&
+                    playbackState.surah?.number == selectedSurah.number &&
+                    playbackState.reciter?.id == selectedReciter.id,
                 isFullScreenActive = false,
                 onPlayPause = {
-                  if (playbackState.isPlaying) {
+                  val sameContext =
+                    playbackState.isVisible &&
+                      !playbackState.isStopped &&
+                      playbackState.surah?.number == selectedSurah.number &&
+                      playbackState.reciter?.id == selectedReciter.id &&
+                      playbackState.audioMode == audioMode &&
+                      pendingTargetAyah == null &&
+                      playbackState.currentAyahNumber == activeAyahForHome
+                  if (playbackState.isPlaying && sameContext) {
                     viewModel.pausePlayback()
-                  } else if (pendingTargetAyah != null) {
-                    viewModel.playFromAyah(activeAyahForHome)
-                  } else if (playbackState.isVisible && !playbackState.isStopped &&
-                    playbackState.surah?.number == selectedSurah.number
-                  ) {
+                  } else if (sameContext) {
                     viewModel.resumePlayback()
                   } else {
                     viewModel.playFromAyah(activeAyahForHome)
@@ -429,6 +445,7 @@ fun QuranAppNavigation(
                         openFullScreenReaderForPlay(ayahNum)
                       },
                       onCombinedModeClick = viewModel::setAudioAndTextCombinedMode,
+                      onSelectQuickLanguage = viewModel::switchQuickLanguage,
                       onToggleAudioMute = viewModel::toggleAudioMute,
                       onOpenOpenQuranFullScreen = { ayahNum -> openFullScreenReaderForPlay(ayahNum) },
                     )
@@ -566,6 +583,12 @@ fun QuranAppNavigation(
           )
         },
         onBack = { navController.popBackStack() },
+        onNavigateHome = {
+          viewModel.setImmersiveFullScreen(false)
+          viewModel.setActiveTab(HomeTab.DISCOVER)
+          navController.popBackStack(ROUTE_DASHBOARD, inclusive = false)
+        },
+        onSelectQuickLanguage = viewModel::switchQuickLanguage,
         onSelectSurah = viewModel::selectSurah,
         onOpenArabicQariPicker = { isArabicQariSheetOpen = true },
         onOpenVoiceSettings = { isVoiceSheetOpen = true },
@@ -650,7 +673,14 @@ fun QuranAppNavigation(
       reciters = reciters,
       selectedReciter = selectedReciter,
       onSelectReciter = viewModel::selectReciter,
-      onPlayReciter = { reciter -> viewModel.playSpecific(reciter, selectedSurah, selectedLanguage) },
+      onPlayReciter = { reciter ->
+        viewModel.playSpecific(
+          reciter = reciter,
+          surah = selectedSurah,
+          language = selectedLanguage,
+          startAyahNumber = activeAyahForHome,
+        )
+      },
       onDismiss = { isArabicQariSheetOpen = false },
     )
   }

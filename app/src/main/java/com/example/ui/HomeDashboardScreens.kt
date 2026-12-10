@@ -1755,7 +1755,7 @@ fun SurahSelectionDropdownButton(
     FilledTonalButton(
       onClick = { showSurahPicker = true },
       shape = RoundedCornerShape(14.dp),
-      contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+      contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
       colors =
         ButtonDefaults.filledTonalButtonColors(
           containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -1775,10 +1775,10 @@ fun SurahSelectionDropdownButton(
           text = selectedSurah.number.toString(),
           style = MaterialTheme.typography.labelLarge,
           fontWeight = FontWeight.ExtraBold,
-          modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+          modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
         )
       }
-      Spacer(Modifier.width(8.dp))
+      Spacer(Modifier.width(5.dp))
       Text(
         text = selectedSurah.nameArabic,
         fontFamily = AmiriFontFamily,
@@ -1791,7 +1791,7 @@ fun SurahSelectionDropdownButton(
       Icon(
         imageVector = Icons.Rounded.ArrowDropDown,
         contentDescription = "سورة تبديل ڪريو",
-        modifier = Modifier.size(24.dp),
+        modifier = Modifier.size(22.dp),
       )
     }
   }

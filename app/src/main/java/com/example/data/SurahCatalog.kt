@@ -58,7 +58,7 @@ object SurahCatalog {
       name = "ياسر الدوسري",
       riwayat = "حفص عن عاصم — مرتل",
       serverUrl = "https://server11.mp3quran.net/yasser/",
-      ayahEditionId = "ar.alafasy",
+      ayahEditionId = null,
       countrySindhi = "سعودي عرب",
     ),
     Reciter(
@@ -191,7 +191,7 @@ object SurahCatalog {
   fun findSurah(number: Int): SurahInfo =
     allSurahs.firstOrNull { it.number == number } ?: allSurahs.first()
 
-  fun resolveAyahEdition(reciter: Reciter): String {
+  fun resolveAyahEdition(reciter: Reciter): String? {
     reciter.ayahEditionId?.let { return it }
     val name = reciter.name
     return when {
@@ -205,7 +205,36 @@ object SurahCatalog {
       name.contains("الحذيفي") -> "ar.hudhaify"
       name.contains("الشاطري") -> "ar.shaatree"
       name.contains("بصفر") -> "ar.abdullahbasfar"
-      else -> "ar.alafasy"
+      name.contains("العجمي") -> "ar.ahmedajamy"
+      name.contains("محمد أيوب") || name.contains("ايوب") -> "ar.muhammadayyoub"
+      else -> null
+    }
+  }
+
+  fun resolveEveryAyahFolder(reciter: Reciter): String? {
+    val name = reciter.name
+    val id = reciter.id
+    return when {
+      id == "afs" || name.contains("العفاسي") -> "Alafasy_128kbps"
+      id == "basit" || name.contains("عبد الباسط") || name.contains("عبدالباسط") ->
+        "Abdul_Basit_Murattal_192kbps"
+      id == "sds" || name.contains("السديس") -> "Abdurrahmaan_As-Sudais_192kbps"
+      id == "husr" || name.contains("الحصري") -> "Husary_128kbps"
+      id == "minsh" || name.contains("المنشاوي") -> "Minshawy_Murattal_128kbps"
+      id == "maher" || name.contains("المعيقلي") -> "MaherAlMuaiqly128kbps"
+      id == "yasser" || name.contains("ياسر الدوسري") || name.contains("الدوسري") ->
+        "Yasser_Ad-Dussary_128kbps"
+      id == "shur" || name.contains("الشريم") -> "Saood_ash-Shuraym_128kbps"
+      name.contains("الحذيفي") -> "Hudhaify_128kbps"
+      name.contains("الشاطري") -> "Abu_Bakr_Ash-Shaatree_128kbps"
+      name.contains("العجمي") -> "Ahmed_ibn_Ali_al-Ajamy_128kbps_ketaballah.net"
+      name.contains("بصفر") -> "Abdullah_Basfar_192kbps"
+      name.contains("فارس عباد") -> "Fares_Abbad_64kbps"
+      name.contains("القطامي") -> "Nasser_Alqatami_128kbps"
+      name.contains("الرفاعي") -> "Hani_Rifai_192kbps"
+      name.contains("محمد جبريل") || name.contains("جبريل") -> "Muhammad_Jibreel_128kbps"
+      name.contains("محمد أيوب") || name.contains("ايوب") -> "Muhammad_Ayyoub_128kbps"
+      else -> null
     }
   }
 }

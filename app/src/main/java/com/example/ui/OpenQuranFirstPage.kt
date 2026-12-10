@@ -36,6 +36,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Favorite
@@ -53,6 +54,8 @@ import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -201,6 +204,7 @@ fun OpenQuranFirstPageContent(
   onSelectSurahAndAyah: (SurahInfo, Int) -> Unit,
   onOpenSurahAndAyahReader: (SurahInfo, Int) -> Unit,
   onCombinedModeClick: (ReaderDisplayMode, TranslationLanguage, AudioTranslationMode) -> Unit,
+  onSelectQuickLanguage: (TranslationLanguage) -> Unit,
   onToggleAudioMute: () -> Unit,
   onOpenOpenQuranFullScreen: (Int) -> Unit,
 ) {
@@ -221,6 +225,8 @@ fun OpenQuranFirstPageContent(
     OpenQuranHeroPictureCard(
       selectedSurah = selectedSurah,
       currentAyahNumber = currentAyahNum,
+      selectedLanguage = selectedLanguage,
+      onSelectQuickLanguage = onSelectQuickLanguage,
       onOpenQuranReader = { onOpenOpenQuranFullScreen(currentAyahNum) },
       modifier = Modifier.fillMaxWidth().weight(1f),
     )
@@ -257,9 +263,13 @@ fun OpenQuranFirstPageContent(
 private fun OpenQuranHeroPictureCard(
   selectedSurah: SurahInfo,
   currentAyahNumber: Int,
+  selectedLanguage: TranslationLanguage,
+  onSelectQuickLanguage: (TranslationLanguage) -> Unit,
   onOpenQuranReader: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  var showLanguageMenu by remember { mutableStateOf(false) }
+
   Card(
     onClick = onOpenQuranReader,
     shape = RoundedCornerShape(18.dp),
@@ -289,6 +299,82 @@ private fun OpenQuranHeroPictureCard(
             )
       )
 
+      // Top-Start Globe Icon Button for Quick Language Selection
+      Box(
+        modifier =
+          Modifier.align(Alignment.TopStart)
+            .padding(10.dp),
+      ) {
+        Surface(
+          onClick = { showLanguageMenu = true },
+          color = Color(0xCC0F3524),
+          shape = RoundedCornerShape(12.dp),
+          border = BorderStroke(1.dp, LightGoldenBorder),
+          modifier =
+            Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 40.dp)
+              .testTag("home_language_globe_button"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Public,
+              contentDescription = "زبان چونڊيو",
+              tint = Color(0xFFF6E9C9),
+              modifier = Modifier.size(19.dp),
+            )
+            Text(
+              text =
+                when (selectedLanguage) {
+                  TranslationLanguage.SINDHI -> "سنڌي"
+                  TranslationLanguage.URDU -> "اردو"
+                  TranslationLanguage.ENGLISH -> "English"
+                  TranslationLanguage.NONE -> "عربي"
+                },
+              fontSize = 12.sp,
+              fontWeight = FontWeight.Bold,
+              color = Color.White,
+            )
+          }
+        }
+
+        DropdownMenu(
+          expanded = showLanguageMenu,
+          onDismissRequest = { showLanguageMenu = false },
+        ) {
+          listOf(
+            TranslationLanguage.SINDHI to "سنڌي ترجمو",
+            TranslationLanguage.URDU to "اردو ترجمو",
+            TranslationLanguage.ENGLISH to "English Translation",
+            TranslationLanguage.NONE to "خالي عربي (صرف تلاوت)",
+          ).forEach { (lang, label) ->
+            DropdownMenuItem(
+              text = {
+                Text(
+                  text = label,
+                  fontWeight = if (selectedLanguage == lang) FontWeight.Bold else FontWeight.Medium,
+                )
+              },
+              leadingIcon = {
+                if (selectedLanguage == lang) {
+                  Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                  )
+                }
+              },
+              onClick = {
+                showLanguageMenu = false
+                onSelectQuickLanguage(lang)
+              },
+            )
+          }
+        }
+      }
+
       // Top corner Open/Fullscreen pill
       Surface(
         onClick = onOpenQuranReader,
@@ -298,7 +384,7 @@ private fun OpenQuranHeroPictureCard(
         modifier =
           Modifier.align(Alignment.TopEnd)
             .padding(10.dp)
-            .defaultMinSize(minHeight = 36.dp)
+            .defaultMinSize(minHeight = 40.dp)
             .testTag("home_corner_fullscreen_button"),
       ) {
         Row(
@@ -715,13 +801,63 @@ private fun QariCardsHorizontalStrip(
   selectedReciter: Reciter,
   onSelectReciter: (Reciter) -> Unit,
 ) {
-  val list = reciters.take(24)
-  val rowState = rememberLazyListState()
+  val list =
+    remember(reciters, selectedReciter.id) {
+      val top = reciters.take(24)
+      if (top.any { it.id == selectedReciter.id }) top else listOf(selectedReciter) + top
+    }
+  val initialIdx = list.indexOfFirst { it.id == selectedReciter.id }.coerceAtLeast(0)
+  val rowState = rememberLazyListState(initialFirstVisibleItemIndex = initialIdx)
+  val latestSelectedReciter by rememberUpdatedState(selectedReciter)
+  val latestOnSelectReciter by rememberUpdatedState(onSelectReciter)
+  var pendingRowUserDrag by remember { mutableStateOf(false) }
+
+  LaunchedEffect(rowState) {
+    rowState.interactionSource.interactions.collect { interaction ->
+      if (interaction is DragInteraction.Start) {
+        pendingRowUserDrag = true
+      }
+    }
+  }
+
+  LaunchedEffect(rowState, list) {
+    snapshotFlow {
+      val layoutInfo = rowState.layoutInfo
+      val viewportCenter =
+        (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2
+      val centeredItem =
+        layoutInfo.visibleItemsInfo.minByOrNull { item ->
+          val itemCenter = item.offset + item.size / 2
+          (itemCenter - viewportCenter).absoluteValue
+        }
+      val idx = (centeredItem?.index ?: rowState.firstVisibleItemIndex).coerceIn(0, (list.lastIndex).coerceAtLeast(0))
+      Triple(rowState.isScrollInProgress, pendingRowUserDrag, idx)
+    }
+      .distinctUntilChanged()
+      .filter { (scrolling, dragged, _) -> !scrolling && dragged }
+      .collect { (_, _, settledIdx) ->
+        pendingRowUserDrag = false
+        val targetReciter = list.getOrNull(settledIdx) ?: return@collect
+        if (targetReciter.id != latestSelectedReciter.id) {
+          latestOnSelectReciter(targetReciter)
+        }
+      }
+  }
 
   LaunchedEffect(selectedReciter.id, list.size) {
-    val idx = list.indexOfFirst { it.id == selectedReciter.id }
-    if (idx >= 0) {
-      rowState.animateScrollToItem(idx)
+    if (!rowState.isScrollInProgress && !pendingRowUserDrag) {
+      val idx = list.indexOfFirst { it.id == selectedReciter.id }
+      if (idx >= 0) {
+        val visibleCenter =
+          rowState.layoutInfo.visibleItemsInfo.minByOrNull { item ->
+            val viewportCenter =
+              (rowState.layoutInfo.viewportStartOffset + rowState.layoutInfo.viewportEndOffset) / 2
+            ((item.offset + item.size / 2) - viewportCenter).absoluteValue
+          }?.index
+        if (visibleCenter != idx) {
+          rowState.animateScrollToItem(idx)
+        }
+      }
     }
   }
 
@@ -923,12 +1059,26 @@ private fun UnifiedModeAndMuteCard(
         }
       }
 
-      FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+      val chipRowState = rememberLazyListState()
+      LaunchedEffect(displayMode, selectedLanguage, audioMode) {
+        val selectedIdx =
+          COMBINED_MODE_OPTIONS.indexOfFirst { option ->
+            displayMode == option.displayMode &&
+              selectedLanguage == option.language &&
+              audioMode == option.audioMode
+          }
+        if (selectedIdx >= 0) {
+          chipRowState.animateScrollToItem(selectedIdx)
+        }
+      }
+
+      LazyRow(
+        state = chipRowState,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(horizontal = 2.dp),
+        modifier = Modifier.fillMaxWidth().testTag("unified_mode_horizontal_slider"),
       ) {
-        COMBINED_MODE_OPTIONS.forEach { option ->
+        items(COMBINED_MODE_OPTIONS, key = { it.audioMode.code }) { option ->
           val isSelected =
             displayMode == option.displayMode &&
               selectedLanguage == option.language &&
@@ -949,13 +1099,13 @@ private fun UnifiedModeAndMuteCard(
                   else SilverBorder,
               ),
             modifier =
-              Modifier.defaultMinSize(minHeight = 38.dp)
+              Modifier.defaultMinSize(minHeight = 42.dp)
                 .testTag("mode_chip_${option.audioMode.code.lowercase()}"),
           ) {
             Row(
-              modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
               verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(4.dp),
+              horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
               Icon(
                 imageVector =
@@ -965,11 +1115,11 @@ private fun UnifiedModeAndMuteCard(
                 tint =
                   if (isSelected) MaterialTheme.colorScheme.primary
                   else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(15.dp),
+                modifier = Modifier.size(16.dp),
               )
               Text(
                 text = option.label,
-                fontSize = 12.5.sp,
+                fontSize = 13.sp,
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                 color =
                   if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer

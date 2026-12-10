@@ -91,6 +91,8 @@ class QuranPlaybackController(
   private var activeSurah: SurahInfo? = null
   private var activeAudioMode: AudioTranslationMode = AudioTranslationMode.ARABIC_ONLY
   private var activeOfflineSurahAyahCount: Int = 0
+  private var pendingInitialSeekAyah: Int = 0
+  private var pendingInitialSeekTotalAyahs: Int = 0
   private var activeUseElevenLabs: Boolean = false
   private var activeElevenLabsVoiceId: String = ""
   private var activeElevenLabsVoiceName: String = ""
@@ -254,11 +256,30 @@ class QuranPlaybackController(
         val player = mediaController
         if (playbackState == Player.STATE_READY) {
           hasAttemptedCodecRecovery = false
-          syncAyahFromMediaItem(
-            mediaItem = player?.currentMediaItem,
-            player = player,
-            allowPhaseSwitch = true,
-          )
+          val seekAyah = pendingInitialSeekAyah
+          val totalAyahs = pendingInitialSeekTotalAyahs
+          if (seekAyah > 1 && totalAyahs > 1 && player != null && player.duration > 0L) {
+            pendingInitialSeekAyah = 0
+            val dur = player.duration
+            val targetMs =
+              (((seekAyah - 1).toDouble() / totalAyahs.toDouble()) * dur)
+                .toLong()
+                .coerceIn(0L, (dur - 1000L).coerceAtLeast(0L))
+            player.seekTo(targetMs)
+            _state.update {
+              it.copy(
+                currentAyahNumber = seekAyah,
+                positionMs = targetMs,
+                durationMs = dur,
+              )
+            }
+          } else {
+            syncAyahFromMediaItem(
+              mediaItem = player?.currentMediaItem,
+              player = player,
+              allowPhaseSwitch = true,
+            )
+          }
         }
         val buffering = playbackState == Player.STATE_BUFFERING
         val ended = playbackState == Player.STATE_ENDED
@@ -445,14 +466,18 @@ class QuranPlaybackController(
 
     val speed = _state.value.playbackSpeed
     val hasLocalFile = localAudioPath != null && File(localAudioPath).exists()
-    val useSyncedAyahs =
-      ayahs.isNotEmpty() &&
-        (audioMode != AudioTranslationMode.ARABIC_ONLY || !hasLocalFile)
-
     val isTranslationOnlyMode =
       audioMode == AudioTranslationMode.SINDHI_ONLY ||
         audioMode == AudioTranslationMode.URDU_ONLY ||
         audioMode == AudioTranslationMode.ENGLISH_ONLY
+    val hasArabicVerseUrls = arabicAyahAudioMap.isNotEmpty()
+    val useFullSurahReciterStream =
+      !isTranslationOnlyMode && !hasArabicVerseUrls && reciter.serverUrl.isNotBlank()
+    val useSyncedAyahs =
+      ayahs.isNotEmpty() &&
+        (isTranslationOnlyMode || hasArabicVerseUrls) &&
+        (audioMode != AudioTranslationMode.ARABIC_ONLY || !hasLocalFile) &&
+        !useFullSurahReciterStream
 
     val shouldUseTranslationQueue =
       useSyncedAyahs &&
@@ -469,6 +494,10 @@ class QuranPlaybackController(
     isSindhiOnlyActive = useSyncedAyahs && isTranslationOnlyMode
     isSindhiInterleavedActive = shouldUseTranslationQueue
     val isOffline = hasLocalFile && !useSyncedAyahs
+    val clampedStartAyah = startAyahNumber.coerceIn(1, surah.ayahCount)
+    pendingInitialSeekAyah =
+      if (!useSyncedAyahs && clampedStartAyah > 1) clampedStartAyah else 0
+    pendingInitialSeekTotalAyahs = surah.ayahCount
 
     _state.update {
       it.copy(
@@ -486,8 +515,7 @@ class QuranPlaybackController(
         useElevenLabsForSindhi = activeUseElevenLabs && isSindhiInterleavedActive,
         activeVoiceName =
           if (activeUseElevenLabs && isSindhiInterleavedActive) elevenLabsVoiceName else null,
-        currentAyahNumber =
-          if (useSyncedAyahs) startAyahNumber.coerceIn(1, surah.ayahCount) else 1,
+        currentAyahNumber = clampedStartAyah,
         currentPhase =
           if (isTranslationOnlyMode) {
             PlaybackPhase.TRANSLATION
@@ -506,7 +534,7 @@ class QuranPlaybackController(
       sindhiQueue = ayahs
       sindhiArabicAudioUrls = arabicAyahAudioMap
       val startIdx =
-        ayahs.indexOfFirst { it.numberInSurah >= startAyahNumber }.let { if (it < 0) 0 else it }
+        ayahs.indexOfFirst { it.numberInSurah >= clampedStartAyah }.let { if (it < 0) 0 else it }
       sindhiQueueIndex = startIdx
       playSindhiQueueIndex(startIdx)
       return
@@ -515,7 +543,7 @@ class QuranPlaybackController(
     withController { player ->
       if (useSyncedAyahs) {
         val items = buildSyncedPlaylist(reciter, surah, audioMode, ayahs, arabicAyahAudioMap)
-        val targetPrefix = "ayah:${startAyahNumber.coerceIn(1, surah.ayahCount)}:"
+        val targetPrefix = "ayah:$clampedStartAyah:"
         val startIndex =
           items.indexOfFirst { it.mediaId.startsWith(targetPrefix) }.let { if (it < 0) 0 else it }
         player.setMediaItems(items, startIndex, 0L)
@@ -929,6 +957,14 @@ class QuranPlaybackController(
           player.seekTo(matchIdx, 0L)
           syncAyahFromMediaItem(player.getMediaItemAt(matchIdx))
           player.play()
+        } else if (activeOfflineSurahAyahCount > 1 && player.duration > 0L) {
+          val targetMs =
+            (((ayahNumber - 1).toDouble() / activeOfflineSurahAyahCount.toDouble()) * player.duration)
+              .toLong()
+              .coerceIn(0L, (player.duration - 1000L).coerceAtLeast(0L))
+          player.seekTo(targetMs)
+          _state.update { it.copy(currentAyahNumber = ayahNumber, positionMs = targetMs) }
+          player.play()
         }
       }
     }
@@ -941,9 +977,11 @@ class QuranPlaybackController(
       playSindhiQueueIndex(nextIdx)
       return
     }
+    val hasAyahPlaylist =
+      mediaController?.currentMediaItem?.mediaId?.startsWith("ayah:") == true
     val currentAyah = _state.value.currentAyahNumber
     val totalAyahs = _state.value.surah?.ayahCount ?: Int.MAX_VALUE
-    if (currentAyah != null && currentAyah < totalAyahs && !_state.value.isOfflineSource) {
+    if (hasAyahPlaylist && currentAyah != null && currentAyah < totalAyahs && !_state.value.isOfflineSource) {
       jumpToAyah(currentAyah + 1)
       return
     }
@@ -965,8 +1003,10 @@ class QuranPlaybackController(
       playSindhiQueueIndex(prevIdx)
       return
     }
+    val hasAyahPlaylist =
+      mediaController?.currentMediaItem?.mediaId?.startsWith("ayah:") == true
     val currentAyah = _state.value.currentAyahNumber
-    if (currentAyah != null && currentAyah > 1 && !_state.value.isOfflineSource) {
+    if (hasAyahPlaylist && currentAyah != null && currentAyah > 1 && !_state.value.isOfflineSource) {
       jumpToAyah(currentAyah - 1)
       return
     }
@@ -1046,6 +1086,7 @@ class QuranPlaybackController(
     isPlayingElevenLabsMp3 = false
     isPausedDuringTts = false
     hasAttemptedCodecRecovery = false
+    pendingInitialSeekAyah = 0
     elevenLabsSynthesisJob?.cancel()
     releaseTranslationWakeLock()
     stopTtsOnly()

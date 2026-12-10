@@ -716,30 +716,47 @@ class QuranRepository(
     withContext(Dispatchers.IO) {
       val edition = SurahCatalog.resolveAyahEdition(reciter)
       val remoteMap =
-        try {
-          QuranNetworkClients.alQuranCloudApi
-            .getSurahByEdition(surahNumber, edition)
-            .data
-            ?.ayahs
-            ?.mapNotNull { dto ->
-              val url = dto.audio?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-              dto.numberInSurah to url
-            }
-            ?.toMap()
-            ?: emptyMap()
-        } catch (e: CancellationException) {
-          throw e
-        } catch (_: Exception) {
+        if (!edition.isNullOrBlank()) {
+          try {
+            QuranNetworkClients.alQuranCloudApi
+              .getSurahByEdition(surahNumber, edition)
+              .data
+              ?.ayahs
+              ?.mapNotNull { dto ->
+                val url = dto.audio?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                dto.numberInSurah to url
+              }
+              ?.toMap()
+              ?: emptyMap()
+          } catch (e: CancellationException) {
+            throw e
+          } catch (_: Exception) {
+            emptyMap()
+          }
+        } else {
           emptyMap()
         }
 
       if (remoteMap.isNotEmpty()) {
-        remoteMap
-      } else {
+        return@withContext remoteMap
+      }
+
+      val everyAyahFolder = SurahCatalog.resolveEveryAyahFolder(reciter)
+      if (!everyAyahFolder.isNullOrBlank()) {
+        val surahPadded = surahNumber.toString().padStart(3, '0')
+        return@withContext ayahs.associate { ayah ->
+          val ayahPadded = ayah.numberInSurah.toString().padStart(3, '0')
+          ayah.numberInSurah to "https://everyayah.com/data/$everyAyahFolder/${surahPadded}${ayahPadded}.mp3"
+        }
+      }
+
+      if (reciter.id == "afs" || reciter.serverUrl.isBlank()) {
         ayahs.associate { ayah ->
           ayah.numberInSurah to
             "https://cdn.islamic.network/quran/audio/128/ar.alafasy/${ayah.globalNumber}.mp3"
         }
+      } else {
+        emptyMap()
       }
     }
 
