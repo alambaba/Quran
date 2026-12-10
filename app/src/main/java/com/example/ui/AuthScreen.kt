@@ -7,7 +7,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -43,6 +44,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,6 +68,8 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.example.ui.theme.AmiriFontFamily
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
@@ -145,12 +149,14 @@ fun onGoogleSignInClicked(
   onAuthCancelled: () -> Unit = {},
 ) {
   if (FirebaseApp.getApps(context).isEmpty()) {
-    onAuthError("گوگل سائن ان جي سيٽنگ موجود ناهي")
+    onAuthError("Firebase سيٽ اپ (google-services.json) موجود ناهي")
     return
   }
   val clientId = resolveDefaultWebClientId(context)
   if (clientId == null) {
-    onAuthError("گوگل سائن ان جي سيٽنگ موجود ناهي")
+    onAuthError(
+      "google-services.json ۾ گوگل سائن ان (default_web_client_id) موجود ناهي — Firebase Console ۾ Authentication > Google فعال ڪريو (SHA-1 سميت) يا AI Studio واري google-services.json استعمال ڪريو"
+    )
     return
   }
   val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
@@ -173,6 +179,21 @@ fun onGoogleSignInClicked(
     } catch (e: GetCredentialCancellationException) {
       Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
       onAuthCancelled()
+    } catch (e: NoCredentialException) {
+      Log.w("Auth", "No Google credential available: ${e.message}", e)
+      onAuthError("فون تي گوگل اڪائونٽ نه مليو يا Firebase ۾ SHA-1 سرٽيفڪيٽ ميچ نٿو ڪري")
+    } catch (e: GetCredentialException) {
+      Log.e("Auth", "CredentialManager error: ${e.message}", e)
+      val lower = e.message?.lowercase().orEmpty()
+      val msg =
+        when {
+          "developer" in lower || "10:" in lower || "sha" in lower || "caller" in lower ->
+            "گوگل سائن ان پيڪيج نالي يا SHA-1 سرٽيفڪيٽ جي غلطي — Firebase Console ۾ SHA-1 شامل ڪريو"
+          "network" in lower || "timeout" in lower || "unavailable" in lower ->
+            "انٽرنيٽ ڪنيڪشن چيڪ ڪريو ۽ ٻيهر ڪوشش ڪريو"
+          else -> e.localizedMessage ?: "گوگل سائن ان ناڪام ٿيو"
+        }
+      onAuthError(msg)
     } catch (e: Exception) {
       Log.e("Auth", "Google Sign-In failed", e)
       onAuthError(e.localizedMessage ?: "گوگل سائن ان ناڪام ٿيو")
@@ -210,7 +231,15 @@ fun AuthScreen(
   var isLoading by remember { mutableStateOf(false) }
   var errorMessage by remember { mutableStateOf<String?>(null) }
 
-  Box(
+  val scrollState = rememberScrollState()
+
+  LaunchedEffect(errorMessage) {
+    if (errorMessage != null) {
+      scrollState.animateScrollTo(scrollState.maxValue)
+    }
+  }
+
+  BoxWithConstraints(
     modifier =
       Modifier.fillMaxSize()
         .background(
@@ -224,19 +253,21 @@ fun AuthScreen(
         )
         .statusBarsPadding()
         .navigationBarsPadding()
-        .padding(horizontal = 20.dp, vertical = 24.dp),
-    contentAlignment = Alignment.Center,
+        .padding(horizontal = 16.dp, vertical = 12.dp),
+    contentAlignment = Alignment.TopCenter,
   ) {
+    val viewportHeight = maxHeight
     Column(
       modifier =
         Modifier.widthIn(max = 520.dp)
           .fillMaxWidth()
-          .verticalScroll(rememberScrollState()),
+          .heightIn(min = viewportHeight)
+          .verticalScroll(scrollState),
       horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(20.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
     ) {
       Card(
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
@@ -249,19 +280,19 @@ fun AuthScreen(
             contentScale = ContentScale.Crop,
             modifier =
               Modifier.fillMaxWidth()
-                .height(210.dp)
-                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)),
+                .height(150.dp)
+                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)),
           )
 
           Column(
-            modifier = Modifier.padding(24.dp),
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             Text(
               text = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ",
               fontFamily = AmiriFontFamily,
-              style = MaterialTheme.typography.headlineMedium,
+              style = MaterialTheme.typography.headlineSmall,
               color = MaterialTheme.colorScheme.primary,
               textAlign = TextAlign.Center,
             )
@@ -283,8 +314,8 @@ fun AuthScreen(
             )
 
             FlowRow(
-              horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-              verticalArrangement = Arrangement.spacedBy(8.dp),
+              horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+              verticalArrangement = Arrangement.spacedBy(2.dp),
               modifier = Modifier.fillMaxWidth(),
             ) {
               FeatureBadge(icon = Icons.Rounded.MenuBook, label = "مشهور قاري")
@@ -300,14 +331,14 @@ fun AuthScreen(
         Surface(
           color = MaterialTheme.colorScheme.errorContainer,
           shape = RoundedCornerShape(16.dp),
-          modifier = Modifier.fillMaxWidth(),
+          modifier = Modifier.fillMaxWidth().testTag("auth_error_banner"),
         ) {
           Text(
             text = errorMessage ?: "",
             color = MaterialTheme.colorScheme.onErrorContainer,
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
           )
         }
       }
@@ -340,7 +371,7 @@ fun AuthScreen(
           ),
         modifier =
           Modifier.fillMaxWidth()
-            .height(56.dp)
+            .height(52.dp)
             .testTag("google_sign_in_button"),
       ) {
         if (isLoading) {
@@ -371,7 +402,7 @@ fun AuthScreen(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         fontWeight = FontWeight.SemiBold,
         textAlign = TextAlign.Center,
-        modifier = Modifier.padding(top = 6.dp).testTag("developer_credits_auth"),
+        modifier = Modifier.padding(top = 2.dp, bottom = 4.dp).testTag("developer_credits_auth"),
       )
     }
   }
