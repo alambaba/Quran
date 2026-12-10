@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.PowerManager
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -78,6 +79,7 @@ class QuranPlaybackController(
   private var isPausedDuringTts: Boolean = false
   private var activeUtteranceId: String = ""
   private var utteranceCounter: Long = 0L
+  private var hasAttemptedCodecRecovery: Boolean = false
   private var ttsProgressJob: Job? = null
   private var hasReceivedTtsRange: Boolean = false
   private var activeTtsTextLength: Int = 0
@@ -251,6 +253,7 @@ class QuranPlaybackController(
         }
         val player = mediaController
         if (playbackState == Player.STATE_READY) {
+          hasAttemptedCodecRecovery = false
           syncAyahFromMediaItem(
             mediaItem = player?.currentMediaItem,
             player = player,
@@ -282,6 +285,32 @@ class QuranPlaybackController(
       }
 
       override fun onPlayerError(error: PlaybackException) {
+        val player = mediaController
+        val isCodecOrResourceError =
+          error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+            error.errorCode == PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED ||
+            error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+            error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
+            error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED ||
+            generateSequence<Throwable>(error) { it.cause }
+              .any { t ->
+                val msg = t.message?.lowercase().orEmpty()
+                "resource manager" in msg || "codec" in msg || "released" in msg
+              }
+
+        if (isCodecOrResourceError && !hasAttemptedCodecRecovery && player != null && player.mediaItemCount > 0) {
+          hasAttemptedCodecRecovery = true
+          val itemIndex = player.currentMediaItemIndex.coerceAtLeast(0)
+          val resumePos = player.currentPosition.coerceAtLeast(0L)
+          Log.w("QuranPlayback", "Recovering playback after MediaCodec release", error)
+          player.stop()
+          player.seekTo(itemIndex, resumePos)
+          player.prepare()
+          player.play()
+          return
+        }
+
+        Log.e("QuranPlayback", "Playback error (${error.errorCodeName})", error)
         if (isSindhiInterleavedActive) {
           if (isPlayingElevenLabsMp3) {
             isPlayingElevenLabsMp3 = false
@@ -398,6 +427,7 @@ class QuranPlaybackController(
     stopTtsOnly()
     elevenLabsSynthesisJob?.cancel()
     isPlayingElevenLabsMp3 = false
+    hasAttemptedCodecRecovery = false
     if (isMutedState) {
       isMutedState = false
       quranRepository.setAudioMuted(false)
@@ -519,6 +549,7 @@ class QuranPlaybackController(
 
   fun playSampleAudioFile(file: File, title: String, subtitle: String) {
     stopPlayback()
+    hasAttemptedCodecRecovery = false
     _state.update { it.copy(errorMessage = null, isBuffering = true) }
     withController { player ->
       val meta =
@@ -605,6 +636,7 @@ class QuranPlaybackController(
     stopTtsOnly()
     elevenLabsSynthesisJob?.cancel()
     releaseTranslationWakeLock()
+    hasAttemptedCodecRecovery = false
     sindhiQueueIndex = index
     isInTtsPhase = false
     isPlayingElevenLabsMp3 = false
@@ -690,6 +722,7 @@ class QuranPlaybackController(
       }
 
     if (activeUseElevenLabs && activeElevenLabsVoiceId.isNotBlank()) {
+      releaseIdleExoPlayerCodec()
       acquireTranslationWakeLock()
       isInTtsPhase = true
       isPausedDuringTts = false
@@ -783,6 +816,7 @@ class QuranPlaybackController(
     translationText: String,
     targetLang: TranslationLanguage = TranslationLanguage.SINDHI,
   ) {
+    releaseIdleExoPlayerCodec()
     val tts = textToSpeech
     if (tts == null || !isTtsReady) {
       releaseTranslationWakeLock()
@@ -1011,12 +1045,13 @@ class QuranPlaybackController(
     isInTtsPhase = false
     isPlayingElevenLabsMp3 = false
     isPausedDuringTts = false
+    hasAttemptedCodecRecovery = false
     elevenLabsSynthesisJob?.cancel()
     releaseTranslationWakeLock()
     stopTtsOnly()
     withController { player ->
       player.stop()
-      player.seekTo(0L)
+      player.clearMediaItems()
     }
     stopPositionPolling()
     _state.update {
@@ -1027,6 +1062,17 @@ class QuranPlaybackController(
         positionMs = 0L,
         durationMs = 0L,
       )
+    }
+  }
+
+  private fun releaseIdleExoPlayerCodec() {
+    mediaController?.let { player ->
+      if (!player.isPlaying) {
+        runCatching {
+          player.stop()
+          player.clearMediaItems()
+        }
+      }
     }
   }
 
@@ -1133,6 +1179,10 @@ class QuranPlaybackController(
     stopTtsOnly()
     runCatching { textToSpeech?.shutdown() }
     textToSpeech = null
+    runCatching {
+      mediaController?.stop()
+      mediaController?.clearMediaItems()
+    }
     mediaController?.removeListener(playerListener)
     controllerFuture?.let { MediaController.releaseFuture(it) }
     controllerFuture = null
