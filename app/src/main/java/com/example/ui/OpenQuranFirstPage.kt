@@ -3,22 +3,27 @@ package com.example.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -59,6 +64,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,9 +83,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.launch
 import com.example.R
 import com.example.data.SurahCatalog
 import com.example.model.AudioTranslationMode
@@ -180,13 +198,14 @@ fun OpenQuranFirstPageContent(
   activeAyahPreview: Int,
   onSelectReciter: (Reciter) -> Unit,
   onSelectSurah: (SurahInfo) -> Unit,
+  onSelectSurahAndAyah: (SurahInfo, Int) -> Unit,
   onCombinedModeClick: (ReaderDisplayMode, TranslationLanguage, AudioTranslationMode) -> Unit,
   onToggleAudioMute: () -> Unit,
   onOpenOpenQuranFullScreen: (Int) -> Unit,
 ) {
   val currentAyahNum =
-    if (playback.isVisible && playback.surah?.number == selectedSurah.number && playback.currentAyahNumber != null) {
-      playback.currentAyahNumber
+    if (playback.isPlaying && playback.surah?.number == selectedSurah.number && playback.currentAyahNumber != null) {
+      playback.currentAyahNumber ?: 1
     } else {
       activeAyahPreview.coerceIn(1, selectedSurah.ayahCount)
     }
@@ -208,7 +227,9 @@ fun OpenQuranFirstPageContent(
     // 2. Full-Width Single-Card Surah Horizontal Carousel (1 card visible at a time)
     SurahCardsHorizontalStrip(
       selectedSurah = selectedSurah,
+      selectedAyahNumber = currentAyahNum,
       onSelectSurah = onSelectSurah,
+      onSelectSurahAndAyah = onSelectSurahAndAyah,
     )
 
     // 3. Full-Width Single-Card Famous Qari Horizontal Carousel (Exact same size as Surah card, lighter tint, shows country)
@@ -349,7 +370,9 @@ private fun OpenQuranHeroPictureCard(
 @Composable
 private fun SurahCardsHorizontalStrip(
   selectedSurah: SurahInfo,
+  selectedAyahNumber: Int,
   onSelectSurah: (SurahInfo) -> Unit,
+  onSelectSurahAndAyah: (SurahInfo, Int) -> Unit,
 ) {
   val surahs = SurahCatalog.allSurahs
   val rowState = rememberLazyListState()
@@ -368,6 +391,8 @@ private fun SurahCardsHorizontalStrip(
     ) {
       itemsIndexed(surahs, key = { _, item -> item.number }) { _, surah ->
         val isSelected = surah.number == selectedSurah.number
+        val cardInitialAyah =
+          if (isSelected) selectedAyahNumber.coerceIn(1, surah.ayahCount) else 1
         Card(
           onClick = { onSelectSurah(surah) },
           shape = RoundedCornerShape(16.dp),
@@ -388,101 +413,249 @@ private fun SurahCardsHorizontalStrip(
               .height(92.dp)
               .testTag("surah_slide_card_${surah.number}"),
         ) {
-          Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 9.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
+          Row(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.SpaceBetween,
+            Column(
+              modifier = Modifier.weight(1f).fillMaxHeight(),
+              verticalArrangement = Arrangement.SpaceBetween,
             ) {
               Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
               ) {
-                Surface(
-                  color =
-                    if (isSelected) LightGoldenBorder
-                    else MaterialTheme.colorScheme.secondaryContainer,
-                  shape = RoundedCornerShape(8.dp),
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                  Text(
-                    text = "سورة نمبر ${surah.number}",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = if (isSelected) DeepForestEmerald else OnGoldContainer,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                  )
+                  Surface(
+                    color =
+                      if (isSelected) LightGoldenBorder
+                      else MaterialTheme.colorScheme.secondaryContainer,
+                    shape = RoundedCornerShape(8.dp),
+                  ) {
+                    Text(
+                      text = "سورة نمبر ${surah.number}",
+                      fontSize = 11.5.sp,
+                      fontWeight = FontWeight.ExtraBold,
+                      color = if (isSelected) DeepForestEmerald else OnGoldContainer,
+                      modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                  }
+
+                  Surface(
+                    color =
+                      if (isSelected) Color.White.copy(alpha = 0.16f)
+                      else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                    shape = RoundedCornerShape(8.dp),
+                  ) {
+                    Text(
+                      text = surah.revelationPlaceSindhi,
+                      fontSize = 11.5.sp,
+                      fontWeight = FontWeight.Bold,
+                      color = if (isSelected) Color(0xFFF6E9C9) else MaterialTheme.colorScheme.primary,
+                      modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                  }
                 }
 
-                Surface(
-                  color =
-                    if (isSelected) Color.White.copy(alpha = 0.16f)
-                    else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                  shape = RoundedCornerShape(8.dp),
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
+                  Icon(
+                    imageVector = Icons.Rounded.SwipeLeft,
+                    contentDescription = null,
+                    tint =
+                      if (isSelected) Color(0xFFF6E9C9).copy(alpha = 0.85f)
+                      else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(14.dp),
+                  )
                   Text(
-                    text = surah.revelationPlaceSindhi,
-                    fontSize = 12.sp,
+                    text = "${surah.number}/114",
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (isSelected) Color(0xFFF6E9C9) else MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    color =
+                      if (isSelected) Color(0xFFF6E9C9)
+                      else MaterialTheme.colorScheme.onSurfaceVariant,
                   )
                 }
               }
 
               Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
               ) {
-                Icon(
-                  imageVector = Icons.Rounded.SwipeLeft,
-                  contentDescription = null,
-                  tint =
-                    if (isSelected) Color(0xFFF6E9C9).copy(alpha = 0.85f)
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                  modifier = Modifier.size(15.dp),
-                )
                 Text(
-                  text = "${surah.number}/114",
-                  fontSize = 11.5.sp,
+                  text = surah.nameArabic,
+                  fontFamily = AmiriFontFamily,
+                  fontSize = 22.sp,
+                  fontWeight = FontWeight.Bold,
+                  color = if (isSelected) Color.White else DeepSepiaInk,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                  text = "آيتون ${surah.ayahCount}",
+                  fontSize = 12.sp,
                   fontWeight = FontWeight.Bold,
                   color =
                     if (isSelected) Color(0xFFF6E9C9)
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    else MaterialTheme.colorScheme.primary,
                 )
               }
             }
 
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-              Text(
-                text = surah.nameArabic,
-                fontFamily = AmiriFontFamily,
-                fontSize = 23.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (isSelected) Color.White else DeepSepiaInk,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-              )
-              Spacer(Modifier.width(8.dp))
-              Text(
-                text = "آيتون ${surah.ayahCount}",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                color =
-                  if (isSelected) Color(0xFFF6E9C9)
-                  else MaterialTheme.colorScheme.primary,
-              )
-            }
+            SurahCardAyahWheel(
+              surah = surah,
+              isSurahSelected = isSelected,
+              externalAyahNumber = cardInitialAyah,
+              onAyahSelected = { chosenAyah -> onSelectSurahAndAyah(surah, chosenAyah) },
+            )
           }
         }
       }
+    }
+  }
+}
+
+@Composable
+private fun SurahCardAyahWheel(
+  surah: SurahInfo,
+  isSurahSelected: Boolean,
+  externalAyahNumber: Int,
+  onAyahSelected: (Int) -> Unit,
+) {
+  val totalAyahs = surah.ayahCount.coerceAtLeast(1)
+  val clampedExternal = externalAyahNumber.coerceIn(1, totalAyahs)
+  val wheelState = rememberLazyListState(initialFirstVisibleItemIndex = clampedExternal - 1)
+  val scope = rememberCoroutineScope()
+  val latestExternal by rememberUpdatedState(clampedExternal)
+  val latestCallback by rememberUpdatedState(onAyahSelected)
+  var pendingUserDrag by remember(surah.number) { mutableStateOf(false) }
+
+  LaunchedEffect(wheelState) {
+    wheelState.interactionSource.interactions.collect { interaction ->
+      if (interaction is DragInteraction.Start) {
+        pendingUserDrag = true
+      }
+    }
+  }
+
+  LaunchedEffect(wheelState, totalAyahs) {
+    snapshotFlow {
+      val layoutInfo = wheelState.layoutInfo
+      val viewportCenter =
+        (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2
+      val centeredItem =
+        layoutInfo.visibleItemsInfo.minByOrNull { item ->
+          val itemCenter = item.offset + item.size / 2
+          (itemCenter - viewportCenter).absoluteValue
+        }
+      val centeredIdx = centeredItem?.index ?: wheelState.firstVisibleItemIndex
+      Triple(wheelState.isScrollInProgress, pendingUserDrag, (centeredIdx + 1).coerceIn(1, totalAyahs))
+    }
+      .distinctUntilChanged()
+      .filter { (scrolling, userDragged, _) -> !scrolling && userDragged }
+      .collect { (_, _, settledAyah) ->
+        pendingUserDrag = false
+        latestCallback(settledAyah)
+      }
+  }
+
+  LaunchedEffect(isSurahSelected, clampedExternal) {
+    if (isSurahSelected && !wheelState.isScrollInProgress && !pendingUserDrag) {
+      val currentCenterIdx = wheelState.firstVisibleItemIndex
+      val targetIdx = clampedExternal - 1
+      if (currentCenterIdx != targetIdx) {
+        wheelState.animateScrollToItem(targetIdx)
+      }
+    }
+  }
+
+  val centeredIndex by remember(wheelState, totalAyahs) {
+    derivedStateOf {
+      val layoutInfo = wheelState.layoutInfo
+      val viewportCenter =
+        (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2
+      val centeredItem =
+        layoutInfo.visibleItemsInfo.minByOrNull { item ->
+          val itemCenter = item.offset + item.size / 2
+          (itemCenter - viewportCenter).absoluteValue
+        }
+      (centeredItem?.index ?: wheelState.firstVisibleItemIndex).coerceIn(0, totalAyahs - 1)
+    }
+  }
+
+  val activeSilverColor = Color(0xFFE5EAF2)
+  val mutedSilverColor = SilverBorder.copy(alpha = 0.62f)
+  val containerBg =
+    if (isSurahSelected) Color(0xFF0C2E1E) else Color(0xFF1A3A2B)
+
+  Surface(
+    shape = RoundedCornerShape(12.dp),
+    color = containerBg,
+    border = BorderStroke(1.5.dp, LightGoldenBorder),
+    modifier =
+      Modifier.width(56.dp)
+        .height(75.dp)
+        .testTag("surah_ayah_wheel_${surah.number}"),
+  ) {
+    Box(modifier = Modifier.fillMaxSize()) {
+      LazyColumn(
+        state = wheelState,
+        flingBehavior = rememberSnapFlingBehavior(lazyListState = wheelState),
+        contentPadding = PaddingValues(vertical = 25.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.fillMaxSize(),
+      ) {
+        items(totalAyahs, key = { it + 1 }) { index ->
+          val ayahNum = index + 1
+          val isCenter = index == centeredIndex
+          Box(
+            modifier =
+              Modifier.fillMaxWidth()
+                .height(25.dp)
+                .clickable {
+                  pendingUserDrag = false
+                  scope.launch { wheelState.animateScrollToItem(index) }
+                  if (latestExternal != ayahNum || !isSurahSelected) {
+                    latestCallback(ayahNum)
+                  }
+                }
+                .testTag("surah_ayah_wheel_item_${surah.number}_$ayahNum"),
+            contentAlignment = Alignment.Center,
+          ) {
+            Text(
+              text = ayahNum.toString(),
+              fontSize = if (isCenter) 14.5.sp else 11.sp,
+              fontWeight = if (isCenter) FontWeight.ExtraBold else FontWeight.Medium,
+              color = if (isCenter) activeSilverColor else mutedSilverColor,
+              style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Ltr),
+              textAlign = TextAlign.Center,
+              maxLines = 1,
+            )
+          }
+        }
+      }
+
+      // Golden focus frame lines around the centered selected Ayah number
+      HorizontalDivider(
+        thickness = 1.dp,
+        color = LightGoldenBorder.copy(alpha = 0.72f),
+        modifier = Modifier.align(Alignment.TopCenter).padding(top = 25.dp, start = 6.dp, end = 6.dp),
+      )
+      HorizontalDivider(
+        thickness = 1.dp,
+        color = LightGoldenBorder.copy(alpha = 0.72f),
+        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 25.dp, start = 6.dp, end = 6.dp),
+      )
     }
   }
 }

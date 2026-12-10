@@ -162,7 +162,11 @@ fun QuranAppNavigation(
 
   val savedResume = resumeBookmark
   val activeAyahForHome =
-    if (playbackState.isVisible && playbackState.surah?.number == selectedSurah.number && playbackState.currentAyahNumber != null) {
+    if (playbackState.isPlaying && playbackState.surah?.number == selectedSurah.number && playbackState.currentAyahNumber != null) {
+      playbackState.currentAyahNumber ?: 1
+    } else if (pendingTargetAyah != null) {
+      (pendingTargetAyah ?: 1).coerceIn(1, selectedSurah.ayahCount)
+    } else if (playbackState.isVisible && playbackState.surah?.number == selectedSurah.number && playbackState.currentAyahNumber != null) {
       playbackState.currentAyahNumber ?: 1
     } else if (savedResume != null && savedResume.surahNumber.toInt() == selectedSurah.number) {
       savedResume.ayahNumber.toInt().coerceIn(1, selectedSurah.ayahCount)
@@ -314,6 +318,8 @@ fun QuranAppNavigation(
                 onTogglePlayPause = {
                   if (playbackState.isPlaying) {
                     viewModel.pausePlayback()
+                  } else if (pendingTargetAyah != null) {
+                    viewModel.playFromAyah(activeAyahForHome)
                   } else if (playbackState.isVisible && !playbackState.isStopped) {
                     viewModel.resumePlayback()
                   } else {
@@ -335,6 +341,8 @@ fun QuranAppNavigation(
                 onPlayPause = {
                   if (playbackState.isPlaying) {
                     viewModel.pausePlayback()
+                  } else if (pendingTargetAyah != null) {
+                    viewModel.playFromAyah(activeAyahForHome)
                   } else if (playbackState.isVisible && !playbackState.isStopped &&
                     playbackState.surah?.number == selectedSurah.number
                   ) {
@@ -398,7 +406,20 @@ fun QuranAppNavigation(
                       playback = playbackState,
                       activeAyahPreview = activeAyahForHome,
                       onSelectReciter = viewModel::selectReciter,
-                      onSelectSurah = viewModel::selectSurah,
+                      onSelectSurah = { surah ->
+                        viewModel.setPendingTargetAyah(null)
+                        viewModel.selectSurah(surah)
+                      },
+                      onSelectSurahAndAyah = { surah, ayahNum ->
+                        if (surah.number != selectedSurah.number) {
+                          viewModel.selectSurah(surah)
+                        }
+                        if (playbackState.isPlaying && playbackState.surah?.number == surah.number) {
+                          viewModel.playFromAyah(ayahNum)
+                        } else {
+                          viewModel.setPendingTargetAyah(ayahNum)
+                        }
+                      },
                       onCombinedModeClick = viewModel::setAudioAndTextCombinedMode,
                       onToggleAudioMute = viewModel::toggleAudioMute,
                       onOpenOpenQuranFullScreen = { ayahNum -> openFullScreenReaderForPlay(ayahNum) },
