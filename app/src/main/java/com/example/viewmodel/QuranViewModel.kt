@@ -15,6 +15,7 @@ import com.example.model.AyahItem
 import com.example.model.DownloadState
 import com.example.model.ElevenLabsModelOption
 import com.example.model.ElevenLabsVoice
+import com.example.model.FavoriteAyahQuickItem
 import com.example.model.FavoriteRecitation
 import com.example.model.PlaybackUiState
 import com.example.model.ReaderDisplayMode
@@ -352,12 +353,102 @@ class QuranViewModel(
                 initialValue = listOf(1, 18, 36, 55, 67, 112).map { SurahCatalog.findSurah(it) },
             )
 
+    private val resolvedAyahSnippets =
+        MutableStateFlow<Map<Pair<Int, Int>, FavoriteAyahQuickItem>>(emptyMap())
+
+    val favoriteAyahSlideItems: StateFlow<List<FavoriteAyahQuickItem>> =
+        combine(
+            quranRepository.observePinnedFavoriteAyahs(),
+            bookmarksState,
+            resolvedAyahSnippets,
+        ) { pinnedPairs, bookmarksUi, resolvedMap ->
+            val savedBookmarks =
+                (bookmarksUi as? UiState.Success)?.data.orEmpty()
+                    .filter {
+                        it.bookmarkType != RecitationBookmark.TYPE_RESUME &&
+                            it.id != RecitationBookmark.RESUME_DOC_ID
+                    }
+
+            val bookmarkMap =
+                savedBookmarks.associateBy {
+                    val sNum = it.surahNumber.toInt().coerceIn(1, 114)
+                    val maxAyah = SurahCatalog.findSurah(sNum).ayahCount
+                    val aNum = it.ayahNumber.toInt().coerceIn(1, maxAyah)
+                    sNum to aNum
+                }
+
+            val orderedKeys = (pinnedPairs + bookmarkMap.keys).distinct()
+            orderedKeys.map { key ->
+                val (sNum, aNum) = key
+                val surah = SurahCatalog.findSurah(sNum)
+                val bookmark = bookmarkMap[key]
+                val resolved = resolvedMap[key]
+                val starter = quranRepository.starterFavoriteAyahPreset(sNum, aNum)
+                FavoriteAyahQuickItem(
+                    surahNumber = sNum,
+                    ayahNumber = aNum,
+                    arabicSnippet =
+                        resolved?.arabicSnippet
+                            ?: starter?.arabicSnippet
+                            ?: bookmark?.ayahSnippet?.takeIf { it.isNotBlank() }
+                            ?: "${surah.nameArabic} • آيت $aNum",
+                    sindhiSnippet = resolved?.sindhiSnippet ?: starter?.sindhiSnippet,
+                    urduSnippet = resolved?.urduSnippet ?: starter?.urduSnippet,
+                    englishSnippet = resolved?.englishSnippet ?: starter?.englishSnippet,
+                    isFromBookmark = bookmark != null,
+                )
+            }
+        }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue =
+                    listOf(2 to 255, 1 to 1, 2 to 286, 55 to 13, 94 to 5, 112 to 1).map { (s, a) ->
+                        quranRepository.starterFavoriteAyahPreset(s, a)
+                            ?: FavoriteAyahQuickItem(
+                                surahNumber = s,
+                                ayahNumber = a,
+                                arabicSnippet = "${SurahCatalog.findSurah(s).nameArabic} • آيت $a",
+                            )
+                    },
+            )
+
     init {
         playbackController.connect()
         loadReciters()
         loadSurahAyahs(_selectedSurah.value.number)
         observeCloudPreferences()
         observePlaybackPositionForBookmark()
+        observeAndResolveFavoriteAyahSnippets()
+    }
+
+    private fun observeAndResolveFavoriteAyahSnippets() {
+        viewModelScope.launch {
+            favoriteAyahSlideItems.collect { items ->
+                items.forEach { item ->
+                    val key = item.surahNumber to item.ayahNumber
+                    val alreadyHasTranslations =
+                        resolvedAyahSnippets.value.containsKey(key) ||
+                            (!item.sindhiSnippet.isNullOrBlank() &&
+                                !item.urduSnippet.isNullOrBlank() &&
+                                !item.englishSnippet.isNullOrBlank())
+                    if (!alreadyHasTranslations) {
+                        launch {
+                            val resolved =
+                                quranRepository.resolveFavoriteAyahSnippet(
+                                    item.surahNumber,
+                                    item.ayahNumber,
+                                )
+                            if (resolved != null) {
+                                resolvedAyahSnippets.update { current ->
+                                    current + (key to resolved)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     @OptIn(FlowPreview::class)
@@ -1198,6 +1289,7 @@ class QuranViewModel(
 
             val ayahs =
                 (_ayahsState.value as? UiState.Success)?.data
+                    ?.takeIf { _selectedSurah.value.number == surah.number && it.size == surah.ayahCount }
                     ?: quranRepository.fetchSurahAyahs(surah.number)
                         .getOrNull().orEmpty()
 
@@ -1695,6 +1787,54 @@ class QuranViewModel(
             } else {
                 "${surah.nameArabic} پسنديده سورتن مان هٽائي وئي"
             }
+    }
+
+    fun togglePinnedFavoriteAyah(
+        surahNumber: Int,
+        ayahNumber: Int,
+    ) {
+        val surah = SurahCatalog.findSurah(surahNumber)
+        val cleanAyah = ayahNumber.coerceIn(1, surah.ayahCount)
+        val added = quranRepository.togglePinnedFavoriteAyah(surah.number, cleanAyah)
+        _statusMessage.value =
+            if (added) {
+                "${surah.nameArabic} آيت $cleanAyah پسنديده آيات ۾ شامل ٿي وئي"
+            } else {
+                "${surah.nameArabic} آيت $cleanAyah پسنديده آيات مان هٽائي وئي"
+            }
+    }
+
+    fun playFavoriteQuickAyah(item: FavoriteAyahQuickItem) {
+        val surah = SurahCatalog.findSurah(item.surahNumber)
+        val cleanAyah = item.ayahNumber.coerceIn(1, surah.ayahCount)
+        val current = playbackState.value
+        val activeReciter = _selectedReciter.value
+        val sameContext =
+            current.isVisible &&
+                !current.isStopped &&
+                current.surah?.number == surah.number &&
+                current.currentAyahNumber == cleanAyah &&
+                current.reciter?.id == activeReciter.id &&
+                current.audioMode == _audioMode.value
+        if (current.isPlaying && sameContext) {
+            pausePlayback()
+        } else if (sameContext) {
+            resumePlayback()
+        } else {
+            hasManualSurahSelectionThisSession = true
+            _pendingTargetAyah.value = cleanAyah
+            if (_selectedSurah.value.number != surah.number) {
+                _selectedSurah.value = surah
+                loadSurahAyahs(surah.number)
+            }
+            _currentReaderAyah.value = cleanAyah
+            playSpecific(
+                reciter = activeReciter,
+                surah = surah,
+                language = _selectedLanguage.value,
+                startAyahNumber = cleanAyah,
+            )
+        }
     }
 
     fun playFavoriteQuickSurah(surah: SurahInfo) {

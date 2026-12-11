@@ -101,6 +101,16 @@ data class SurahInfo(
   val revelationPlaceSindhi: String,
 )
 
+data class FavoriteAyahQuickItem(
+  val surahNumber: Int,
+  val ayahNumber: Int,
+  val arabicSnippet: String,
+  val sindhiSnippet: String? = null,
+  val urduSnippet: String? = null,
+  val englishSnippet: String? = null,
+  val isFromBookmark: Boolean = false,
+)
+
 data class AyahWordItem(
   val position: Int,
   val arabicWord: String,

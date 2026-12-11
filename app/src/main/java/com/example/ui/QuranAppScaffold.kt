@@ -132,7 +132,7 @@ fun QuranAppNavigation(
   val geminiMessages by viewModel.geminiMessages.collectAsStateWithLifecycle()
   val geminiState by viewModel.geminiState.collectAsStateWithLifecycle()
   val geminiTargetAyah by viewModel.geminiTargetAyah.collectAsStateWithLifecycle()
-  val favoriteQuickSurahs by viewModel.favoriteQuickSurahs.collectAsStateWithLifecycle()
+  val favoriteAyahSlideItems by viewModel.favoriteAyahSlideItems.collectAsStateWithLifecycle()
 
   // On-Screen Play keeps screen awake while playing; Off-Screen Play lets screen turn off automatically
   DisposableEffect(offScreenPlayEnabled, playbackState.isPlaying, view, activity) {
@@ -154,7 +154,7 @@ fun QuranAppNavigation(
   var isArabicQariSheetOpen by remember { mutableStateOf(false) }
   var isGeminiSheetOpen by remember { mutableStateOf(false) }
   var isMoreOptionsSheetOpen by remember { mutableStateOf(false) }
-  var isPickFavoriteSurahsSheetOpen by remember { mutableStateOf(false) }
+  var isPickFavoriteAyahsSheetOpen by remember { mutableStateOf(false) }
 
   val activeVoiceLabel =
     remember(elevenLabsVoices, selectedElevenLabsVoiceId) {
@@ -319,11 +319,12 @@ fun QuranAppNavigation(
           bottomBar = {
             Column(modifier = Modifier.fillMaxWidth()) {
               if (activeTab == HomeTab.DISCOVER) {
-                FavoriteSurahsQuickPlayBar(
-                  favoriteSurahs = favoriteQuickSurahs,
+                FavoriteAyahsQuickSlideBar(
+                  favoriteAyahs = favoriteAyahSlideItems,
+                  selectedLanguage = selectedLanguage,
                   playback = playbackState,
-                  onPlaySurah = viewModel::playFavoriteQuickSurah,
-                  onOpenPickFavoriteSurahs = { isPickFavoriteSurahsSheetOpen = true },
+                  onPlayAyah = viewModel::playFavoriteQuickAyah,
+                  onOpenPickFavoriteAyahs = { isPickFavoriteAyahsSheetOpen = true },
                 )
               }
 
@@ -740,11 +741,13 @@ fun QuranAppNavigation(
     )
   }
 
-  if (isPickFavoriteSurahsSheetOpen) {
-    PickFavoriteSurahsSheet(
-      favoriteSurahNumbers = favoriteQuickSurahs.map { it.number }.toSet(),
-      onToggleFavoriteSurah = viewModel::togglePinnedFavoriteSurah,
-      onDismiss = { isPickFavoriteSurahsSheetOpen = false },
+  if (isPickFavoriteAyahsSheetOpen) {
+    PickFavoriteAyahSheet(
+      favoriteAyahs = favoriteAyahSlideItems,
+      initialSurah = selectedSurah,
+      initialAyahNumber = activeAyahForHome,
+      onToggleFavoriteAyah = viewModel::togglePinnedFavoriteAyah,
+      onDismiss = { isPickFavoriteAyahsSheetOpen = false },
     )
   }
 }

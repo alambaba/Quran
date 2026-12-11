@@ -16,6 +16,7 @@ import com.example.model.AyahItem
 import com.example.model.AyahWordItem
 import com.example.model.ElevenLabsModelOption
 import com.example.model.ElevenLabsVoice
+import com.example.model.FavoriteAyahQuickItem
 import com.example.model.FavoriteRecitation
 import com.example.model.ReaderDisplayMode
 import com.example.model.RecitationBookmark
@@ -77,6 +78,10 @@ class QuranRepository(
 
   private val pinnedFavoriteSurahsState by lazy {
     MutableStateFlow(loadPinnedFavoriteSurahsFromPrefs())
+  }
+
+  private val pinnedFavoriteAyahsState by lazy {
+    MutableStateFlow(loadPinnedFavoriteAyahsFromPrefs())
   }
 
   private val sindhiWordTranslator by lazy {
@@ -1006,6 +1011,152 @@ class QuranRepository(
       .putBoolean("pinned_favorite_surahs_customized_v1", true)
       .putString("pinned_favorite_surahs_v1", numbers.joinToString(","))
       .apply()
+  }
+
+  fun observePinnedFavoriteAyahs(): Flow<List<Pair<Int, Int>>> =
+    pinnedFavoriteAyahsState.asStateFlow()
+
+  fun togglePinnedFavoriteAyah(surahNumber: Int, ayahNumber: Int): Boolean {
+    val surah = SurahCatalog.findSurah(surahNumber)
+    val cleanSurah = surah.number
+    val cleanAyah = ayahNumber.coerceIn(1, surah.ayahCount)
+    val key = cleanSurah to cleanAyah
+    val current = pinnedFavoriteAyahsState.value
+    val added = key !in current
+    val updated =
+      if (added) {
+        listOf(key) + current.filterNot { it == key }
+      } else {
+        current.filterNot { it == key }
+      }
+    pinnedFavoriteAyahsState.value = updated
+    persistPinnedFavoriteAyahsToPrefs(updated)
+    return added
+  }
+
+  fun starterFavoriteAyahPreset(surahNumber: Int, ayahNumber: Int): FavoriteAyahQuickItem? =
+    STARTER_FAVORITE_AYAHS[surahNumber to ayahNumber]
+
+  suspend fun resolveFavoriteAyahSnippet(
+    surahNumber: Int,
+    ayahNumber: Int,
+  ): FavoriteAyahQuickItem? =
+    withContext(Dispatchers.IO) {
+      val surah = SurahCatalog.findSurah(surahNumber)
+      val cleanAyah = ayahNumber.coerceIn(1, surah.ayahCount)
+      val cached = dao.getCachedAyahs(surah.number).firstOrNull { it.numberInSurah == cleanAyah }
+      if (cached != null) {
+        return@withContext FavoriteAyahQuickItem(
+          surahNumber = surah.number,
+          ayahNumber = cleanAyah,
+          arabicSnippet = cached.arabicText,
+          sindhiSnippet = cached.sindhiText,
+          urduSnippet = cached.urduText,
+          englishSnippet = cached.englishText,
+        )
+      }
+      val fetched = fetchSurahAyahs(surah.number).getOrNull()?.firstOrNull { it.numberInSurah == cleanAyah }
+      if (fetched != null) {
+        return@withContext FavoriteAyahQuickItem(
+          surahNumber = surah.number,
+          ayahNumber = cleanAyah,
+          arabicSnippet = fetched.arabicText,
+          sindhiSnippet = fetched.sindhiText,
+          urduSnippet = fetched.urduText,
+          englishSnippet = fetched.englishText,
+        )
+      }
+      STARTER_FAVORITE_AYAHS[surah.number to cleanAyah]
+    }
+
+  private fun loadPinnedFavoriteAyahsFromPrefs(): List<Pair<Int, Int>> {
+    val isCustomized = prefs.getBoolean("pinned_favorite_ayahs_customized_v1", false)
+    val raw = prefs.getString("pinned_favorite_ayahs_v1", null)
+    if (raw == null && !isCustomized) {
+      return DEFAULT_PINNED_FAVORITE_AYAHS
+    }
+    return raw.orEmpty()
+      .split(",")
+      .mapNotNull { token ->
+        val parts = token.trim().split(":")
+        if (parts.size != 2) return@mapNotNull null
+        val sNum = parts[0].toIntOrNull()?.takeIf { it in 1..114 } ?: return@mapNotNull null
+        val maxAyah = SurahCatalog.findSurah(sNum).ayahCount
+        val aNum = parts[1].toIntOrNull()?.coerceIn(1, maxAyah) ?: return@mapNotNull null
+        sNum to aNum
+      }
+      .distinct()
+  }
+
+  private fun persistPinnedFavoriteAyahsToPrefs(items: List<Pair<Int, Int>>) {
+    prefs.edit()
+      .putBoolean("pinned_favorite_ayahs_customized_v1", true)
+      .putString("pinned_favorite_ayahs_v1", items.joinToString(",") { "${it.first}:${it.second}" })
+      .apply()
+  }
+
+  companion object {
+    private val DEFAULT_PINNED_FAVORITE_AYAHS =
+      listOf(
+        2 to 255,
+        1 to 1,
+        2 to 286,
+        55 to 13,
+        94 to 5,
+        112 to 1,
+      )
+
+    private val STARTER_FAVORITE_AYAHS: Map<Pair<Int, Int>, FavoriteAyahQuickItem> =
+      listOf(
+        FavoriteAyahQuickItem(
+          surahNumber = 2,
+          ayahNumber = 255,
+          arabicSnippet = "اللَّهُ لَا إِلَٰهَ إِلَّا هُوَ الْحَيُّ الْقَيُّومُ ۚ لَا تَأْخُذُهُ سِنَةٌ وَلَا نَوْمٌ",
+          sindhiSnippet = "آية الكرسي • الله کانسواءِ ڪو معبود ناهي، هو هميشه زنده ۽ قائم رکندڙ آهي",
+          urduSnippet = "آیۃ الکرسی • اللہ کے سوا کوئی معبود نہیں، وہ ہمیشہ زندہ اور قائم رہنے والا ہے",
+          englishSnippet = "Ayat al-Kursi • Allah - there is no deity except Him, the Ever-Living",
+        ),
+        FavoriteAyahQuickItem(
+          surahNumber = 1,
+          ayahNumber = 1,
+          arabicSnippet = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ",
+          sindhiSnippet = "الله جي نالي سان جيڪو نهايت مهربان ۽ رحم ڪندڙ آهي",
+          urduSnippet = "اللہ کے نام سے شروع جو نہایت مہربان رحم والا ہے",
+          englishSnippet = "In the name of Allah, the Entirely Merciful, the Especially Merciful",
+        ),
+        FavoriteAyahQuickItem(
+          surahNumber = 2,
+          ayahNumber = 286,
+          arabicSnippet = "لَا يُكَلِّفُ اللَّهُ نَفْسًا إِلَّا وُسْعَهَا",
+          sindhiSnippet = "الله ڪنهن به جان تي ان جي طاقت کان وڌيڪ بار نٿو وجهي",
+          urduSnippet = "اللہ کسی جان پر اس کی طاقت سے زیادہ بوجھ نہیں ڈالتا",
+          englishSnippet = "Allah does not charge a soul except with that within its capacity",
+        ),
+        FavoriteAyahQuickItem(
+          surahNumber = 55,
+          ayahNumber = 13,
+          arabicSnippet = "فَبِأَيِّ آلَاءِ رَبِّكُمَا تُكَذِّبَانِ",
+          sindhiSnippet = "پوءِ اوهان پنهنجي رب جون ڪهڙيون ڪهڙيون نعمتون ڪوڙيون سمجهندا",
+          urduSnippet = "پھر تم اپنے رب کی کون کون سی نعمتوں کو جھٹلاؤ گے",
+          englishSnippet = "So which of the favors of your Lord would you deny?",
+        ),
+        FavoriteAyahQuickItem(
+          surahNumber = 94,
+          ayahNumber = 5,
+          arabicSnippet = "فَإِنَّ مَعَ الْعُسْرِ يُسْرًا",
+          sindhiSnippet = "پوءِ بيشڪ ڏکيائيءَ سان گڏ آساني آهي",
+          urduSnippet = "پس بے شک ہر مشکل کے ساتھ آسانی ہے",
+          englishSnippet = "For indeed, with hardship will be ease",
+        ),
+        FavoriteAyahQuickItem(
+          surahNumber = 112,
+          ayahNumber = 1,
+          arabicSnippet = "قُلْ هُوَ اللَّهُ أَحَدٌ",
+          sindhiSnippet = "چئو ته هو الله هڪ آهي",
+          urduSnippet = "کہو کہ وہ اللہ ایک ہے",
+          englishSnippet = "Say, He is Allah, Who is One",
+        ),
+      ).associateBy { it.surahNumber to it.ayahNumber }
   }
 
   fun getLocalResumeBookmark(): RecitationBookmark? =

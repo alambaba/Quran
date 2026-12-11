@@ -1,5 +1,6 @@
 package com.example.ui
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -10,8 +11,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,7 +27,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,13 +45,10 @@ import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwipeLeft
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.VolumeOff
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -85,6 +83,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
@@ -105,16 +104,28 @@ import com.example.model.TranslationLanguage
 import com.example.ui.theme.AmiriFontFamily
 import com.example.ui.theme.DeepForestEmerald
 import com.example.ui.theme.DeepSepiaInk
+import com.example.ui.theme.HeroArabicBottomTint
+import com.example.ui.theme.HeroArabicMidTint
+import com.example.ui.theme.HeroArabicTopTint
+import com.example.ui.theme.HeroEnglishBottomTint
+import com.example.ui.theme.HeroEnglishMidTint
+import com.example.ui.theme.HeroEnglishTopTint
+import com.example.ui.theme.HeroGlassPillBg
+import com.example.ui.theme.HeroLightBadgeText
+import com.example.ui.theme.HeroSindhiBottomTint
+import com.example.ui.theme.HeroSindhiMidTint
+import com.example.ui.theme.HeroSindhiTopTint
+import com.example.ui.theme.HeroUrduBottomTint
+import com.example.ui.theme.HeroUrduMidTint
+import com.example.ui.theme.HeroUrduTopTint
 import com.example.ui.theme.LightGoldenBorder
+import com.example.ui.theme.NotoSindhiFontFamily
+import com.example.ui.theme.NotoUrduFontFamily
 import com.example.ui.theme.OnGoldContainer
 import com.example.ui.theme.QariCardTint
 import com.example.ui.theme.QariSelectedCardTint
 import com.example.ui.theme.SilverBorder
-import com.example.ui.theme.SoftGoldButtonBg
-import com.example.ui.theme.SoftMintButtonBg
-import com.example.ui.theme.SoftMintButtonInk
-import com.example.ui.theme.SoftRoseButtonBg
-import com.example.ui.theme.SoftRoseButtonInk
+import com.example.ui.theme.SoftGoldContainer
 import com.example.viewmodel.HomeTab
 import kotlin.math.absoluteValue
 
@@ -135,56 +146,81 @@ fun Modifier.mushafPageTurn(
     alpha = (1f - clamped.absoluteValue * 0.45f).coerceIn(0.35f, 1f)
   }
 
-private data class CombinedModeOption(
-  val label: String,
-  val displayMode: ReaderDisplayMode,
+private data class HeroLanguageSlide(
   val language: TranslationLanguage,
-  val audioMode: AudioTranslationMode,
+  val shortTabLabel: String,
+  val badgeLabel: String,
+  val headline: String,
+  val subtitle: String,
+  val ayahStatusLabel: (SurahInfo, Int) -> String,
+  val fontFamily: FontFamily,
+  val isLtr: Boolean,
+  val topTint: Color,
+  val midTint: Color,
+  val bottomTint: Color,
 )
 
-private val COMBINED_MODE_OPTIONS =
+private val HERO_LANGUAGE_SLIDES =
   listOf(
-    CombinedModeOption(
-      label = "عربي + سنڌي",
-      displayMode = ReaderDisplayMode.BOTH,
+    HeroLanguageSlide(
       language = TranslationLanguage.SINDHI,
-      audioMode = AudioTranslationMode.ARABIC_THEN_SINDHI,
+      shortTabLabel = "سنڌي",
+      badgeLabel = "سنڌي ترجمو",
+      headline = "سنڌي ترجمو ۽ تلاوت",
+      subtitle = "عربي تلاوت سان گڏ سليس سنڌي ترجمو پڙهو ۽ ٻڌو",
+      ayahStatusLabel = { surah, ayah ->
+        "سورة ${surah.number} • آيت $ayah/${surah.ayahCount} • ${surah.revelationPlaceSindhi}"
+      },
+      fontFamily = NotoSindhiFontFamily,
+      isLtr = false,
+      topTint = HeroSindhiTopTint,
+      midTint = HeroSindhiMidTint,
+      bottomTint = HeroSindhiBottomTint,
     ),
-    CombinedModeOption(
-      label = "عربي + اردو",
-      displayMode = ReaderDisplayMode.BOTH,
+    HeroLanguageSlide(
       language = TranslationLanguage.URDU,
-      audioMode = AudioTranslationMode.ARABIC_THEN_URDU,
+      shortTabLabel = "اردو",
+      badgeLabel = "اردو ترجمہ",
+      headline = "اردو ترجمہ اور تلاوت",
+      subtitle = "عربی تلاوت کے ساتھ خوبصورت اردو ترجمہ پڑھیں اور سنیں",
+      ayahStatusLabel = { surah, ayah ->
+        "سورۃ ${surah.number} • آیت $ayah/${surah.ayahCount} • ${surah.revelationPlaceSindhi}"
+      },
+      fontFamily = NotoUrduFontFamily,
+      isLtr = false,
+      topTint = HeroUrduTopTint,
+      midTint = HeroUrduMidTint,
+      bottomTint = HeroUrduBottomTint,
     ),
-    CombinedModeOption(
-      label = "عربي + انگلش",
-      displayMode = ReaderDisplayMode.BOTH,
+    HeroLanguageSlide(
       language = TranslationLanguage.ENGLISH,
-      audioMode = AudioTranslationMode.ARABIC_THEN_ENGLISH,
+      shortTabLabel = "English",
+      badgeLabel = "English",
+      headline = "English Translation",
+      subtitle = "Read & listen to the Holy Quran with clear English meaning",
+      ayahStatusLabel = { surah, ayah ->
+        "Surah ${surah.number} (${surah.englishName}) • Ayah $ayah/${surah.ayahCount}"
+      },
+      fontFamily = FontFamily.SansSerif,
+      isLtr = true,
+      topTint = HeroEnglishTopTint,
+      midTint = HeroEnglishMidTint,
+      bottomTint = HeroEnglishBottomTint,
     ),
-    CombinedModeOption(
-      label = "خالي عربي",
-      displayMode = ReaderDisplayMode.ARABIC_ONLY,
+    HeroLanguageSlide(
       language = TranslationLanguage.NONE,
-      audioMode = AudioTranslationMode.ARABIC_ONLY,
-    ),
-    CombinedModeOption(
-      label = "خالي سنڌي",
-      displayMode = ReaderDisplayMode.TRANSLATION_ONLY,
-      language = TranslationLanguage.SINDHI,
-      audioMode = AudioTranslationMode.SINDHI_ONLY,
-    ),
-    CombinedModeOption(
-      label = "خالي اردو",
-      displayMode = ReaderDisplayMode.TRANSLATION_ONLY,
-      language = TranslationLanguage.URDU,
-      audioMode = AudioTranslationMode.URDU_ONLY,
-    ),
-    CombinedModeOption(
-      label = "خالي انگلش",
-      displayMode = ReaderDisplayMode.TRANSLATION_ONLY,
-      language = TranslationLanguage.ENGLISH,
-      audioMode = AudioTranslationMode.ENGLISH_ONLY,
+      shortTabLabel = "عربي",
+      badgeLabel = "خالي عربي",
+      headline = "تلاوة القرآن الكريم",
+      subtitle = "فقط عربي متن ۽ مشهور قارين جي خوبصورت تلاوت",
+      ayahStatusLabel = { surah, ayah ->
+        "سورة ${surah.number} • الآية $ayah/${surah.ayahCount} • ${surah.revelationPlaceSindhi}"
+      },
+      fontFamily = AmiriFontFamily,
+      isLtr = false,
+      topTint = HeroArabicTopTint,
+      midTint = HeroArabicMidTint,
+      bottomTint = HeroArabicBottomTint,
     ),
   )
 
@@ -216,7 +252,7 @@ fun OpenQuranFirstPageContent(
     }
 
   BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-    val useVerticalScroll = maxHeight < 460.dp
+    val useVerticalScroll = maxHeight < 420.dp
     val columnModifier =
       if (useVerticalScroll) {
         Modifier.fillMaxWidth()
@@ -229,10 +265,10 @@ fun OpenQuranFirstPageContent(
 
     Column(
       modifier = columnModifier,
-      verticalArrangement = Arrangement.spacedBy(7.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      // 1. Top Hero Area: Full Open Quran Pak Picture (protected from collapsing on compact screens)
-      OpenQuranHeroPictureCard(
+      // 1. Top Hero Area: Multilingual Sliding Hero Cards (Sindhi, Urdu, English, Arabic)
+      OpenQuranHeroSlidingCards(
         selectedSurah = selectedSurah,
         currentAyahNumber = currentAyahNum,
         selectedLanguage = selectedLanguage,
@@ -240,7 +276,7 @@ fun OpenQuranFirstPageContent(
         onOpenQuranReader = { onOpenOpenQuranFullScreen(currentAyahNum) },
         modifier =
           if (useVerticalScroll) {
-            Modifier.fillMaxWidth().height(165.dp)
+            Modifier.fillMaxWidth().height(210.dp)
           } else {
             Modifier.fillMaxWidth().weight(1f)
           },
@@ -261,22 +297,12 @@ fun OpenQuranFirstPageContent(
         selectedReciter = selectedReciter,
         onSelectReciter = onSelectReciter,
       )
-
-      // 4. Unified 1-Click Audio & Screen Text Card + Mute Toggle
-      UnifiedModeAndMuteCard(
-        selectedLanguage = selectedLanguage,
-        displayMode = displayMode,
-        audioMode = audioMode,
-        isAudioMuted = isAudioMuted,
-        onCombinedModeClick = onCombinedModeClick,
-        onToggleAudioMute = onToggleAudioMute,
-      )
     }
   }
 }
 
 @Composable
-private fun OpenQuranHeroPictureCard(
+private fun OpenQuranHeroSlidingCards(
   selectedSurah: SurahInfo,
   currentAyahNumber: Int,
   selectedLanguage: TranslationLanguage,
@@ -284,186 +310,350 @@ private fun OpenQuranHeroPictureCard(
   onOpenQuranReader: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  var showLanguageMenu by remember { mutableStateOf(false) }
+  val slides = HERO_LANGUAGE_SLIDES
+  val initialPage =
+    slides.indexOfFirst { it.language == selectedLanguage }.takeIf { it >= 0 } ?: 0
+  val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { slides.size })
+  val scope = rememberCoroutineScope()
+  val latestSelectedLang by rememberUpdatedState(selectedLanguage)
+  val latestOnSelectLang by rememberUpdatedState(onSelectQuickLanguage)
+  var pendingUserDrag by remember { mutableStateOf(false) }
+
+  LaunchedEffect(pagerState) {
+    pagerState.interactionSource.interactions.collect { interaction ->
+      if (interaction is DragInteraction.Start) {
+        pendingUserDrag = true
+      }
+    }
+  }
+
+  LaunchedEffect(pagerState) {
+    snapshotFlow { Triple(pagerState.isScrollInProgress, pendingUserDrag, pagerState.settledPage) }
+      .distinctUntilChanged()
+      .filter { (scrolling, dragged, _) -> !scrolling && dragged }
+      .collect { (_, _, settledIdx) ->
+        pendingUserDrag = false
+        val slide = slides.getOrNull(settledIdx) ?: return@collect
+        if (slide.language != latestSelectedLang) {
+          latestOnSelectLang(slide.language)
+        }
+      }
+  }
+
+  LaunchedEffect(selectedLanguage) {
+    val targetIdx = slides.indexOfFirst { it.language == selectedLanguage }
+    if (targetIdx >= 0 && !pagerState.isScrollInProgress && !pendingUserDrag && pagerState.currentPage != targetIdx) {
+      pagerState.animateScrollToPage(targetIdx)
+    }
+  }
 
   Card(
-    onClick = onOpenQuranReader,
-    shape = RoundedCornerShape(18.dp),
+    shape = RoundedCornerShape(20.dp),
     border = BorderStroke(1.5.dp, LightGoldenBorder),
-    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-    modifier = modifier.testTag("open_quran_hero_picture_card"),
+    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+    modifier = modifier.testTag("open_quran_hero_sliding_card"),
   ) {
     Box(modifier = Modifier.fillMaxSize()) {
-      Image(
-        painter = painterResource(id = R.drawable.img_mushaf_hero_1796262422868),
-        contentDescription = "کليل قرآن پاڪ",
-        contentScale = ContentScale.Crop,
-        modifier = Modifier.fillMaxSize(),
-      )
+      HorizontalPager(
+        state = pagerState,
+        modifier = Modifier.fillMaxSize().testTag("hero_language_pager"),
+      ) { pageIndex ->
+        val slide = slides[pageIndex]
+        val isSlideSelected = selectedLanguage == slide.language
+        var showLanguageMenu by remember { mutableStateOf(false) }
 
-      // Subtle warm golden luminous halo from top + crisp dark emerald gradient at bottom for readability
-      Box(
-        modifier =
-          Modifier.fillMaxSize()
-            .background(
-              Brush.verticalGradient(
-                0.0f to Color(0x55FFF8E1),
-                0.38f to Color.Transparent,
-                0.72f to Color(0x880E3524),
-                1.0f to Color(0xE60B291C),
-              )
-            )
-      )
-
-      // Top-Start Globe Icon Button for Quick Language Selection
-      Box(
-        modifier =
-          Modifier.align(Alignment.TopStart)
-            .padding(10.dp),
-      ) {
-        Surface(
-          onClick = { showLanguageMenu = true },
-          color = Color(0xCC0F3524),
-          shape = RoundedCornerShape(12.dp),
-          border = BorderStroke(1.dp, LightGoldenBorder),
+        Box(
           modifier =
-            Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 40.dp)
-              .testTag("home_language_globe_button"),
+            Modifier.fillMaxSize()
+              .mushafPageTurn(pagerState, pageIndex)
+              .clickable(onClick = onOpenQuranReader)
+              .testTag("hero_language_slide_${slide.language.code.lowercase()}"),
         ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-          ) {
-            Icon(
-              imageVector = Icons.Rounded.Public,
-              contentDescription = "زبان چونڊيو",
-              tint = Color(0xFFF6E9C9),
-              modifier = Modifier.size(19.dp),
-            )
-            Text(
-              text =
-                when (selectedLanguage) {
-                  TranslationLanguage.SINDHI -> "سنڌي"
-                  TranslationLanguage.URDU -> "اردو"
-                  TranslationLanguage.ENGLISH -> "English"
-                  TranslationLanguage.NONE -> "عربي"
-                },
-              fontSize = 12.sp,
-              fontWeight = FontWeight.Bold,
-              color = Color.White,
-            )
-          }
-        }
+          Image(
+            painter = painterResource(id = R.drawable.img_mushaf_hero_1796262422868),
+            contentDescription = slide.headline,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+          )
 
-        DropdownMenu(
-          expanded = showLanguageMenu,
-          onDismissRequest = { showLanguageMenu = false },
-        ) {
-          listOf(
-            TranslationLanguage.SINDHI to "سنڌي ترجمو",
-            TranslationLanguage.URDU to "اردو ترجمو",
-            TranslationLanguage.ENGLISH to "English Translation",
-            TranslationLanguage.NONE to "خالي عربي (صرف تلاوت)",
-          ).forEach { (lang, label) ->
-            DropdownMenuItem(
-              text = {
-                Text(
-                  text = label,
-                  fontWeight = if (selectedLanguage == lang) FontWeight.Bold else FontWeight.Medium,
+          Box(
+            modifier =
+              Modifier.fillMaxSize()
+                .background(
+                  Brush.verticalGradient(
+                    0.0f to slide.topTint,
+                    0.42f to slide.midTint,
+                    1.0f to slide.bottomTint,
+                  )
                 )
-              },
-              leadingIcon = {
-                if (selectedLanguage == lang) {
+          )
+
+          Column(
+            modifier =
+              Modifier.fillMaxSize()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+          ) {
+            // Top bar: Language Globe pill (Start) + Fullscreen Quran CTA (End)
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Box {
+                Surface(
+                  onClick = { showLanguageMenu = true },
+                  color = HeroGlassPillBg,
+                  shape = RoundedCornerShape(12.dp),
+                  border =
+                    BorderStroke(
+                      width = if (isSlideSelected) 1.4.dp else 1.dp,
+                      color = LightGoldenBorder,
+                    ),
+                  modifier =
+                    Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 40.dp)
+                      .testTag("home_language_globe_button"),
+                ) {
+                  Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.Public,
+                      contentDescription = "زبان چونڊيو",
+                      tint = HeroLightBadgeText,
+                      modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                      text = slide.badgeLabel,
+                      fontFamily = slide.fontFamily,
+                      fontSize = 12.sp,
+                      fontWeight = FontWeight.Bold,
+                      color = Color.White,
+                      maxLines = 1,
+                    )
+                    if (isSlideSelected) {
+                      Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = LightGoldenBorder,
+                        modifier = Modifier.size(15.dp),
+                      )
+                    }
+                  }
+                }
+
+                DropdownMenu(
+                  expanded = showLanguageMenu,
+                  onDismissRequest = { showLanguageMenu = false },
+                ) {
+                  slides.forEachIndexed { idx, option ->
+                    DropdownMenuItem(
+                      text = {
+                        Text(
+                          text = option.badgeLabel,
+                          fontFamily = option.fontFamily,
+                          fontWeight =
+                            if (selectedLanguage == option.language) FontWeight.Bold
+                            else FontWeight.Medium,
+                        )
+                      },
+                      leadingIcon = {
+                        if (selectedLanguage == option.language) {
+                          Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                          )
+                        }
+                      },
+                      onClick = {
+                        showLanguageMenu = false
+                        onSelectQuickLanguage(option.language)
+                        scope.launch { pagerState.animateScrollToPage(idx) }
+                      },
+                    )
+                  }
+                }
+              }
+
+              Surface(
+                onClick = onOpenQuranReader,
+                color = HeroGlassPillBg,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, LightGoldenBorder),
+                modifier =
+                  Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 40.dp)
+                    .testTag("home_corner_fullscreen_button"),
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
                   Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    imageVector = Icons.Rounded.Fullscreen,
+                    contentDescription = "قرآن پاڪ کوليو",
+                    tint = HeroLightBadgeText,
+                    modifier = Modifier.size(18.dp),
+                  )
+                  Text(
+                    text = "قرآن کوليو",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
                   )
                 }
-              },
-              onClick = {
-                showLanguageMenu = false
-                onSelectQuickLanguage(lang)
-              },
-            )
-          }
-        }
-      }
+              }
+            }
 
-      // Top corner Open/Fullscreen pill
-      Surface(
-        onClick = onOpenQuranReader,
-        color = Color(0xCC0F3524),
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, LightGoldenBorder),
-        modifier =
-          Modifier.align(Alignment.TopEnd)
-            .padding(10.dp)
-            .defaultMinSize(minHeight = 40.dp)
-            .testTag("home_corner_fullscreen_button"),
-      ) {
-        Row(
-          modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-          Icon(
-            imageVector = Icons.Rounded.Fullscreen,
-            contentDescription = "قرآن پاڪ کوليو",
-            tint = Color(0xFFF6E9C9),
-            modifier = Modifier.size(18.dp),
-          )
-          Text(
-            text = "قرآن کوليو",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color.White,
-          )
-        }
-      }
+            // Middle Language Showcase Typography + Bottom Surah / Page Pills
+            Column(
+              modifier = Modifier.fillMaxWidth(),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = if (slide.isLtr) Alignment.Start else Alignment.End,
+              ) {
+                Text(
+                  text = slide.headline,
+                  fontFamily = slide.fontFamily,
+                  fontSize = if (slide.language == TranslationLanguage.NONE) 21.sp else 18.sp,
+                  lineHeight = 25.sp,
+                  fontWeight = FontWeight.Bold,
+                  color = Color.White,
+                  style =
+                    MaterialTheme.typography.titleLarge.copy(
+                      textDirection = if (slide.isLtr) TextDirection.Ltr else TextDirection.Rtl
+                    ),
+                  textAlign = if (slide.isLtr) TextAlign.Left else TextAlign.Right,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                  text = slide.subtitle,
+                  fontFamily = slide.fontFamily,
+                  fontSize = 12.sp,
+                  lineHeight = 17.sp,
+                  color = HeroLightBadgeText,
+                  style =
+                    MaterialTheme.typography.bodyMedium.copy(
+                      textDirection = if (slide.isLtr) TextDirection.Ltr else TextDirection.Rtl
+                    ),
+                  textAlign = if (slide.isLtr) TextAlign.Left else TextAlign.Right,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
 
-      // Bottom clean Surah + Ayah banner overlay (no developer credentials)
-      Row(
-        modifier =
-          Modifier.align(Alignment.BottomStart)
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-      ) {
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = selectedSurah.nameArabic,
-            fontFamily = AmiriFontFamily,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color.White,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-          Text(
-            text = "سورة ${selectedSurah.number} • آيت $currentAyahNumber/${selectedSurah.ayahCount} • ${selectedSurah.revelationPlaceSindhi}",
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = Color(0xFFF6E9C9),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-        }
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = selectedSurah.nameArabic,
+                    fontFamily = AmiriFontFamily,
+                    fontSize = 23.sp,
+                    lineHeight = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                  Text(
+                    text = slide.ayahStatusLabel(selectedSurah, currentAyahNumber),
+                    fontFamily = slide.fontFamily,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = HeroLightBadgeText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
 
-        Surface(
-          color = LightGoldenBorder,
-          shape = CircleShape,
-          modifier = Modifier.size(40.dp),
-        ) {
-          Box(contentAlignment = Alignment.Center) {
-            Icon(
-              imageVector = Icons.Rounded.MenuBook,
-              contentDescription = "پڙهو",
-              tint = DeepForestEmerald,
-              modifier = Modifier.size(21.dp),
-            )
+                Spacer(Modifier.width(8.dp))
+
+                Surface(
+                  color = LightGoldenBorder,
+                  shape = CircleShape,
+                  modifier = Modifier.size(38.dp),
+                ) {
+                  Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                      imageVector = Icons.Rounded.MenuBook,
+                      contentDescription = "پڙهو",
+                      tint = DeepForestEmerald,
+                      modifier = Modifier.size(20.dp),
+                    )
+                  }
+                }
+              }
+
+              // Interactive Language Indicator Pills (Sindhi • Urdu • English • Arabic)
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                slides.forEachIndexed { idx, pillSlide ->
+                  val isCurrent = pagerState.currentPage == idx
+                  val pillBg =
+                    if (isCurrent) SoftGoldContainer else HeroGlassPillBg.copy(alpha = 0.72f)
+                  val pillInk = if (isCurrent) DeepForestEmerald else Color.White
+                  Surface(
+                    onClick = {
+                      pendingUserDrag = false
+                      onSelectQuickLanguage(pillSlide.language)
+                      scope.launch { pagerState.animateScrollToPage(idx) }
+                    },
+                    shape = RoundedCornerShape(999.dp),
+                    color = pillBg,
+                    border =
+                      BorderStroke(
+                        width = if (isCurrent) 1.2.dp else 0.75.dp,
+                        color =
+                          if (isCurrent) LightGoldenBorder
+                          else Color.White.copy(alpha = 0.28f),
+                      ),
+                    modifier =
+                      Modifier.padding(horizontal = 3.dp)
+                        .testTag("hero_lang_pill_${pillSlide.language.code.lowercase()}"),
+                  ) {
+                    Row(
+                      modifier = Modifier.padding(horizontal = if (isCurrent) 10.dp else 8.dp, vertical = 3.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                      val dotWidth by animateDpAsState(
+                        targetValue = if (isCurrent) 14.dp else 6.dp,
+                        label = "hero_dot_width",
+                      )
+                      Box(
+                        modifier =
+                          Modifier.width(dotWidth)
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                              if (isCurrent) DeepForestEmerald else LightGoldenBorder.copy(alpha = 0.85f)
+                            )
+                      )
+                      Text(
+                        text = pillSlide.shortTabLabel,
+                        fontFamily = pillSlide.fontFamily,
+                        fontSize = 11.sp,
+                        fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.Medium,
+                        color = pillInk,
+                        maxLines = 1,
+                      )
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -994,153 +1184,6 @@ private fun QariCardsHorizontalStrip(
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(15.dp),
-              )
-            }
-          }
-        }
-      }
-    }
-  }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun UnifiedModeAndMuteCard(
-  selectedLanguage: TranslationLanguage,
-  displayMode: ReaderDisplayMode,
-  audioMode: AudioTranslationMode,
-  isAudioMuted: Boolean,
-  onCombinedModeClick: (ReaderDisplayMode, TranslationLanguage, AudioTranslationMode) -> Unit,
-  onToggleAudioMute: () -> Unit,
-) {
-  Card(
-    shape = RoundedCornerShape(16.dp),
-    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    border = BorderStroke(1.25.dp, LightGoldenBorder),
-    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-    modifier = Modifier.fillMaxWidth().testTag("unified_mode_mute_card"),
-  ) {
-    Column(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-      ) {
-        Text(
-          text = "هڪ ڪلڪ سان آڊيو ۽ اسڪرين چونڊيو",
-          fontSize = 13.5.sp,
-          fontWeight = FontWeight.Bold,
-          color = MaterialTheme.colorScheme.primary,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.weight(1f),
-        )
-
-        Surface(
-          onClick = onToggleAudioMute,
-          shape = RoundedCornerShape(10.dp),
-          color = if (isAudioMuted) SoftRoseButtonBg else SoftMintButtonBg,
-          border =
-            BorderStroke(
-              1.2.dp,
-              if (isAudioMuted) SilverBorder else LightGoldenBorder,
-            ),
-          modifier =
-            Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 38.dp)
-              .testTag("mute_audio_toggle_button"),
-        ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-          ) {
-            Icon(
-              imageVector =
-                if (isAudioMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
-              contentDescription = if (isAudioMuted) "آواز بند آهي" else "آواز چالو آهي",
-              tint = if (isAudioMuted) SoftRoseButtonInk else SoftMintButtonInk,
-              modifier = Modifier.size(16.dp),
-            )
-            Text(
-              text = if (isAudioMuted) "ميوٽ (صرف پڙهو)" else "آواز چالو",
-              fontSize = 12.sp,
-              fontWeight = FontWeight.Bold,
-              color = if (isAudioMuted) SoftRoseButtonInk else SoftMintButtonInk,
-              maxLines = 1,
-            )
-          }
-        }
-      }
-
-      val chipRowState = rememberLazyListState()
-      LaunchedEffect(displayMode, selectedLanguage, audioMode) {
-        val selectedIdx =
-          COMBINED_MODE_OPTIONS.indexOfFirst { option ->
-            displayMode == option.displayMode &&
-              selectedLanguage == option.language &&
-              audioMode == option.audioMode
-          }
-        if (selectedIdx >= 0) {
-          chipRowState.animateScrollToItem(selectedIdx)
-        }
-      }
-
-      LazyRow(
-        state = chipRowState,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(horizontal = 2.dp),
-        modifier = Modifier.fillMaxWidth().testTag("unified_mode_horizontal_slider"),
-      ) {
-        items(COMBINED_MODE_OPTIONS, key = { it.audioMode.code }) { option ->
-          val isSelected =
-            displayMode == option.displayMode &&
-              selectedLanguage == option.language &&
-              audioMode == option.audioMode
-          Surface(
-            onClick = {
-              onCombinedModeClick(option.displayMode, option.language, option.audioMode)
-            },
-            shape = RoundedCornerShape(10.dp),
-            color =
-              if (isSelected) MaterialTheme.colorScheme.primaryContainer
-              else MaterialTheme.colorScheme.background,
-            border =
-              BorderStroke(
-                width = if (isSelected) 1.5.dp else 1.dp,
-                color =
-                  if (isSelected) MaterialTheme.colorScheme.primary
-                  else SilverBorder,
-              ),
-            modifier =
-              Modifier.defaultMinSize(minHeight = 42.dp)
-                .testTag("mode_chip_${option.audioMode.code.lowercase()}"),
-          ) {
-            Row(
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-              Icon(
-                imageVector =
-                  if (isSelected) Icons.Rounded.CheckCircle
-                  else Icons.Rounded.RadioButtonUnchecked,
-                contentDescription = null,
-                tint =
-                  if (isSelected) MaterialTheme.colorScheme.primary
-                  else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(16.dp),
-              )
-              Text(
-                text = option.label,
-                fontSize = 13.sp,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                color =
-                  if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
-                  else DeepSepiaInk,
-                maxLines = 1,
               )
             }
           }
