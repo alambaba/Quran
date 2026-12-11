@@ -333,6 +333,25 @@ class QuranViewModel(
                 initialValue = UiState.Loading,
             )
 
+    val favoriteQuickSurahs: StateFlow<List<SurahInfo>> =
+        combine(
+            quranRepository.observePinnedFavoriteSurahs(),
+            favoritesState,
+        ) { pinnedNums, favUi ->
+            val favNums =
+                (favUi as? UiState.Success)?.data
+                    ?.mapNotNull { it.surahNumber.toInt().takeIf { n -> n in 1..114 } }
+                    .orEmpty()
+            (pinnedNums + favNums)
+                .distinct()
+                .map { SurahCatalog.findSurah(it) }
+        }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = listOf(1, 18, 36, 55, 67, 112).map { SurahCatalog.findSurah(it) },
+            )
+
     init {
         playbackController.connect()
         loadReciters()
@@ -1668,6 +1687,44 @@ class QuranViewModel(
         return "${SurahCatalog.findSurah(surahNumber).nameArabic} • آيت $ayahNumber"
     }
 
+    fun togglePinnedFavoriteSurah(surah: SurahInfo) {
+        val added = quranRepository.togglePinnedFavoriteSurah(surah.number)
+        _statusMessage.value =
+            if (added) {
+                "${surah.nameArabic} پسنديده سورتن ۾ شامل ٿي وئي"
+            } else {
+                "${surah.nameArabic} پسنديده سورتن مان هٽائي وئي"
+            }
+    }
+
+    fun playFavoriteQuickSurah(surah: SurahInfo) {
+        val current = playbackState.value
+        val activeReciter = _selectedReciter.value
+        val sameContext =
+            current.isVisible &&
+                !current.isStopped &&
+                current.surah?.number == surah.number &&
+                current.reciter?.id == activeReciter.id &&
+                current.audioMode == _audioMode.value
+        if (current.isPlaying && sameContext) {
+            pausePlayback()
+        } else if (sameContext) {
+            resumePlayback()
+        } else {
+            hasManualSurahSelectionThisSession = true
+            _pendingTargetAyah.value = null
+            _selectedSurah.value = surah
+            _currentReaderAyah.value = 1
+            loadSurahAyahs(surah.number)
+            playSpecific(
+                reciter = activeReciter,
+                surah = surah,
+                language = _selectedLanguage.value,
+                startAyahNumber = 1,
+            )
+        }
+    }
+
     fun toggleFavorite(
         reciter: Reciter = _selectedReciter.value,
         surah: SurahInfo = _selectedSurah.value,
@@ -1685,6 +1742,9 @@ class QuranViewModel(
             language = language,
             isFavorite = targetFav,
         )
+        if (targetFav) {
+            quranRepository.setPinnedFavoriteSurah(surah.number, true)
+        }
         _statusMessage.value =
             if (targetFav) {
                 "پسنديده تلاوتن ۾ محفوظ ٿي وئي"

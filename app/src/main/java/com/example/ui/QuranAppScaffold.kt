@@ -132,6 +132,7 @@ fun QuranAppNavigation(
   val geminiMessages by viewModel.geminiMessages.collectAsStateWithLifecycle()
   val geminiState by viewModel.geminiState.collectAsStateWithLifecycle()
   val geminiTargetAyah by viewModel.geminiTargetAyah.collectAsStateWithLifecycle()
+  val favoriteQuickSurahs by viewModel.favoriteQuickSurahs.collectAsStateWithLifecycle()
 
   // On-Screen Play keeps screen awake while playing; Off-Screen Play lets screen turn off automatically
   DisposableEffect(offScreenPlayEnabled, playbackState.isPlaying, view, activity) {
@@ -153,6 +154,7 @@ fun QuranAppNavigation(
   var isArabicQariSheetOpen by remember { mutableStateOf(false) }
   var isGeminiSheetOpen by remember { mutableStateOf(false) }
   var isMoreOptionsSheetOpen by remember { mutableStateOf(false) }
+  var isPickFavoriteSurahsSheetOpen by remember { mutableStateOf(false) }
 
   val activeVoiceLabel =
     remember(elevenLabsVoices, selectedElevenLabsVoiceId) {
@@ -316,33 +318,14 @@ fun QuranAppNavigation(
           },
           bottomBar = {
             Column(modifier = Modifier.fillMaxWidth()) {
-              BottomAudioPlayerBar(
-                playback = playbackState,
-                onTogglePlayPause = {
-                  val sameContext =
-                    playbackState.isVisible &&
-                      !playbackState.isStopped &&
-                      playbackState.surah?.number == selectedSurah.number &&
-                      playbackState.reciter?.id == selectedReciter.id &&
-                      playbackState.audioMode == audioMode &&
-                      pendingTargetAyah == null &&
-                      playbackState.currentAyahNumber == activeAyahForHome
-                  if (playbackState.isPlaying) {
-                    viewModel.pausePlayback()
-                  } else if (sameContext) {
-                    viewModel.resumePlayback()
-                  } else {
-                    viewModel.playFromAyah(activeAyahForHome)
-                  }
-                },
-                onStop = viewModel::stopPlayback,
-                onSpeedSlow = viewModel::stepSpeedSlower,
-                onSpeedFast = viewModel::stepSpeedFaster,
-                onSeekTo = viewModel::seekTo,
-                onToggleExpand = { viewModel.setPlayerExpanded(!playbackState.isExpanded) },
-                onClose = viewModel::closePlayer,
-                onOpenFullScreenReader = { openFullScreenReaderForPlay(activeAyahForHome) },
-              )
+              if (activeTab == HomeTab.DISCOVER) {
+                FavoriteSurahsQuickPlayBar(
+                  favoriteSurahs = favoriteQuickSurahs,
+                  playback = playbackState,
+                  onPlaySurah = viewModel::playFavoriteQuickSurah,
+                  onOpenPickFavoriteSurahs = { isPickFavoriteSurahsSheetOpen = true },
+                )
+              }
 
               SimpleMainFooterBar(
                 isPlaying =
@@ -754,6 +737,14 @@ fun QuranAppNavigation(
       },
       onClearConversation = viewModel::clearGeminiConversation,
       onDismiss = { isGeminiSheetOpen = false },
+    )
+  }
+
+  if (isPickFavoriteSurahsSheetOpen) {
+    PickFavoriteSurahsSheet(
+      favoriteSurahNumbers = favoriteQuickSurahs.map { it.number }.toSet(),
+      onToggleFavoriteSurah = viewModel::togglePinnedFavoriteSurah,
+      onDismiss = { isPickFavoriteSurahsSheetOpen = false },
     )
   }
 }

@@ -9,6 +9,7 @@ val WarmSandContainer = Color(0xFFF2E9D8)
 val WarmSandHigh = Color(0xFFE9DEC9)
 
 val DeepForestEmerald = Color(0xFF14452F)
+val ModernEmeraldGradientEnd = Color(0xFF1E5F41)
 val SoftEmeraldContainer = Color(0xFFDCEBE2)
 val OnEmeraldContainer = Color(0xFF0A291B)
 
@@ -26,6 +27,20 @@ val SoftGoldButtonBg = Color(0xFFFDF4DF)
 val QariCardTint = Color(0xFFFBF5E7)
 val QariSelectedCardTint = Color(0xFFEFE4C4)
 val OnGoldContainer = Color(0xFF473200)
+
+// Contemporary pastel card tokens for Favorite Surah Quick-Play strip
+val ModernCardTealSurface = Color(0xFFE8F5EF)
+val ModernCardTealBorder = Color(0xFF9ECBB4)
+val ModernCardTealInk = Color(0xFF0F3F2B)
+val ModernCardChampagneSurface = Color(0xFFFCF3DF)
+val ModernCardChampagneBorder = Color(0xFFE5C478)
+val ModernCardChampagneInk = Color(0xFF4D3400)
+val ModernCardSkySurface = Color(0xFFEBF4FA)
+val ModernCardSkyBorder = Color(0xFFA4C6DF)
+val ModernCardSkyInk = Color(0xFF0F3D5E)
+val ModernCardLavenderSurface = Color(0xFFF3EEFA)
+val ModernCardLavenderBorder = Color(0xFFC7B2E6)
+val ModernCardLavenderInk = Color(0xFF3D2266)
 
 val DeepSepiaInk = Color(0xFF231B12)
 val MutedUmberInk = Color(0xFF6B5B4B)

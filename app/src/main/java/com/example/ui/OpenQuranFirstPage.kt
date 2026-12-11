@@ -215,47 +215,63 @@ fun OpenQuranFirstPageContent(
       activeAyahPreview.coerceIn(1, selectedSurah.ayahCount)
     }
 
-  Column(
-    modifier =
-      Modifier.fillMaxSize()
-        .padding(horizontal = 8.dp, vertical = 6.dp),
-    verticalArrangement = Arrangement.spacedBy(8.dp),
-  ) {
-    // 1. Top Hero Area: Full Open Quran Pak Picture (top-to-bottom of top banner, no credentials)
-    OpenQuranHeroPictureCard(
-      selectedSurah = selectedSurah,
-      currentAyahNumber = currentAyahNum,
-      selectedLanguage = selectedLanguage,
-      onSelectQuickLanguage = onSelectQuickLanguage,
-      onOpenQuranReader = { onOpenOpenQuranFullScreen(currentAyahNum) },
-      modifier = Modifier.fillMaxWidth().weight(1f),
-    )
+  BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    val useVerticalScroll = maxHeight < 460.dp
+    val columnModifier =
+      if (useVerticalScroll) {
+        Modifier.fillMaxWidth()
+          .verticalScroll(rememberScrollState())
+          .padding(horizontal = 8.dp, vertical = 6.dp)
+      } else {
+        Modifier.fillMaxSize()
+          .padding(horizontal = 8.dp, vertical = 6.dp)
+      }
 
-    // 2. Full-Width Single-Card Surah Horizontal Carousel (1 card visible at a time)
-    SurahCardsHorizontalStrip(
-      selectedSurah = selectedSurah,
-      selectedAyahNumber = currentAyahNum,
-      onSelectSurah = onSelectSurah,
-      onSelectSurahAndAyah = onSelectSurahAndAyah,
-      onOpenSurahAndAyahReader = onOpenSurahAndAyahReader,
-    )
+    Column(
+      modifier = columnModifier,
+      verticalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+      // 1. Top Hero Area: Full Open Quran Pak Picture (protected from collapsing on compact screens)
+      OpenQuranHeroPictureCard(
+        selectedSurah = selectedSurah,
+        currentAyahNumber = currentAyahNum,
+        selectedLanguage = selectedLanguage,
+        onSelectQuickLanguage = onSelectQuickLanguage,
+        onOpenQuranReader = { onOpenOpenQuranFullScreen(currentAyahNum) },
+        modifier =
+          if (useVerticalScroll) {
+            Modifier.fillMaxWidth().height(165.dp)
+          } else {
+            Modifier.fillMaxWidth().weight(1f)
+          },
+      )
 
-    // 3. Full-Width Single-Card Famous Qari Horizontal Carousel (Exact same size as Surah card, lighter tint, shows country)
-    QariCardsHorizontalStrip(
-      reciters = reciters,
-      selectedReciter = selectedReciter,
-      onSelectReciter = onSelectReciter,
-    )
+      // 2. Full-Width Single-Card Surah Horizontal Carousel (1 card visible at a time)
+      SurahCardsHorizontalStrip(
+        selectedSurah = selectedSurah,
+        selectedAyahNumber = currentAyahNum,
+        onSelectSurah = onSelectSurah,
+        onSelectSurahAndAyah = onSelectSurahAndAyah,
+        onOpenSurahAndAyahReader = onOpenSurahAndAyahReader,
+      )
 
-    // 4. Unified 1-Click Audio & Screen Text Card + Mute Toggle
-    UnifiedModeAndMuteCard(
-      selectedLanguage = selectedLanguage,
-      displayMode = displayMode,
-      audioMode = audioMode,
-      isAudioMuted = isAudioMuted,
-      onCombinedModeClick = onCombinedModeClick,
-      onToggleAudioMute = onToggleAudioMute,
-    )
+      // 3. Full-Width Single-Card Famous Qari Horizontal Carousel (Exact same size as Surah card, lighter tint, shows country)
+      QariCardsHorizontalStrip(
+        reciters = reciters,
+        selectedReciter = selectedReciter,
+        onSelectReciter = onSelectReciter,
+      )
+
+      // 4. Unified 1-Click Audio & Screen Text Card + Mute Toggle
+      UnifiedModeAndMuteCard(
+        selectedLanguage = selectedLanguage,
+        displayMode = displayMode,
+        audioMode = audioMode,
+        isAudioMuted = isAudioMuted,
+        onCombinedModeClick = onCombinedModeClick,
+        onToggleAudioMute = onToggleAudioMute,
+      )
+    }
   }
 }
 

@@ -75,6 +75,10 @@ class QuranRepository(
     MutableStateFlow(loadLocalBookmarksFromPrefs())
   }
 
+  private val pinnedFavoriteSurahsState by lazy {
+    MutableStateFlow(loadPinnedFavoriteSurahsFromPrefs())
+  }
+
   private val sindhiWordTranslator by lazy {
     QuranSindhiWordTranslator(context.applicationContext)
   }
@@ -953,6 +957,56 @@ class QuranRepository(
   fun observeLocalFavorites(): Flow<List<FavoriteRecitation>> = localFavoritesState.asStateFlow()
 
   fun observeLocalBookmarks(): Flow<List<RecitationBookmark>> = localBookmarksState.asStateFlow()
+
+  fun observePinnedFavoriteSurahs(): Flow<List<Int>> = pinnedFavoriteSurahsState.asStateFlow()
+
+  fun togglePinnedFavoriteSurah(surahNumber: Int): Boolean {
+    val cleanNum = surahNumber.coerceIn(1, 114)
+    val current = pinnedFavoriteSurahsState.value
+    val added = cleanNum !in current
+    val updated =
+      if (added) {
+        listOf(cleanNum) + current.filterNot { it == cleanNum }
+      } else {
+        current.filterNot { it == cleanNum }
+      }
+    pinnedFavoriteSurahsState.value = updated
+    persistPinnedFavoriteSurahsToPrefs(updated)
+    return added
+  }
+
+  fun setPinnedFavoriteSurah(surahNumber: Int, pinned: Boolean) {
+    val cleanNum = surahNumber.coerceIn(1, 114)
+    val current = pinnedFavoriteSurahsState.value
+    val updated =
+      if (pinned) {
+        if (cleanNum in current) current else listOf(cleanNum) + current
+      } else {
+        current.filterNot { it == cleanNum }
+      }
+    pinnedFavoriteSurahsState.value = updated
+    persistPinnedFavoriteSurahsToPrefs(updated)
+  }
+
+  private fun loadPinnedFavoriteSurahsFromPrefs(): List<Int> {
+    val isCustomized = prefs.getBoolean("pinned_favorite_surahs_customized_v1", false)
+    val raw = prefs.getString("pinned_favorite_surahs_v1", null)
+    if (raw == null && !isCustomized) {
+      return listOf(1, 18, 36, 55, 67, 112)
+    }
+    return raw.orEmpty()
+      .split(",")
+      .mapNotNull { it.trim().toIntOrNull() }
+      .filter { it in 1..114 }
+      .distinct()
+  }
+
+  private fun persistPinnedFavoriteSurahsToPrefs(numbers: List<Int>) {
+    prefs.edit()
+      .putBoolean("pinned_favorite_surahs_customized_v1", true)
+      .putString("pinned_favorite_surahs_v1", numbers.joinToString(","))
+      .apply()
+  }
 
   fun getLocalResumeBookmark(): RecitationBookmark? =
     localBookmarksState.value.firstOrNull {
