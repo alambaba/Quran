@@ -147,27 +147,17 @@ private val EXTRA_DUAS_AND_SPECIAL_AYAH_PRESETS =
 
 @Composable
 fun FavoriteSurahsAndDuasBar(
-  favoriteSurahs: List<SurahInfo>,
   favoriteAyahs: List<FavoriteAyahQuickItem>,
   playback: PlaybackUiState,
-  onPlaySurah: (SurahInfo) -> Unit,
   onPlayDua: (QuranDuaItem) -> Unit,
   onPlayAyah: (FavoriteAyahQuickItem) -> Unit,
-  onOpenPickFavoriteSurahs: () -> Unit,
   onOpenPickDuasAndAyahs: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val isFavoriteSurahPlaying =
-    playback.isVisible &&
-      !playback.isStopped &&
-      playback.isPlaying &&
-      favoriteSurahs.any { it.number == playback.surah?.number }
-
   val combinedDuasAndAyahs =
     remember(favoriteAyahs) {
       val seenKeys = mutableSetOf<Pair<Int, Int>>()
       val result = mutableListOf<CombinedDuaOrAyahCard>()
-      // Show user-pinned special Ayahs first (or any custom added ones)
       favoriteAyahs.forEach { item ->
         val pair = item.surahNumber to item.ayahNumber
         if (seenKeys.add(pair)) {
@@ -188,8 +178,7 @@ fun FavoriteSurahsAndDuasBar(
           )
         }
       }
-      // Follow with all Quranic Duas
-      QuranDuaCatalog.allDuas.forEach { dua ->
+      QuranDuaCatalog.rabbanaDuas.forEach { dua ->
         val pair = dua.surahNumber to dua.ayahNumber
         if (seenKeys.add(pair)) {
           result.add(
@@ -206,6 +195,10 @@ fun FavoriteSurahsAndDuasBar(
       }
       result
     }
+
+  val uniformCardWidth = 248.dp
+  val uniformCardHeight = 86.dp
+  val uniformCardShape = RoundedCornerShape(16.dp)
 
   Surface(
     color = IvoryCardSurface,
@@ -225,10 +218,10 @@ fun FavoriteSurahsAndDuasBar(
               )
             )
           )
-          .padding(top = 5.dp, bottom = 5.dp),
-      verticalArrangement = Arrangement.spacedBy(4.dp),
+          .padding(top = 7.dp, bottom = 7.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-      // Section 1: Favorite Surahs Quick-Play Slide Strip
+      // Category 3 Header: Selected Ayahs & Rabbana Duas + Pick More Button
       Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -240,222 +233,7 @@ fun FavoriteSurahsAndDuasBar(
         ) {
           Box(
             modifier =
-              Modifier.size(19.dp)
-                .clip(CircleShape)
-                .background(SoftGoldContainer),
-            contentAlignment = Alignment.Center,
-          ) {
-            Icon(
-              imageVector = Icons.Rounded.Favorite,
-              contentDescription = null,
-              tint = DeepForestEmerald,
-              modifier = Modifier.size(11.dp),
-            )
-          }
-          Text(
-            text = "پسنديده سورتون",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.ExtraBold,
-            color = DeepSepiaInk,
-          )
-          if (isFavoriteSurahPlaying) {
-            Surface(
-              color = DeepForestEmerald,
-              shape = RoundedCornerShape(999.dp),
-            ) {
-              Text(
-                text = "هلي رهي آهي",
-                fontSize = 9.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = HeroLightBadgeText,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-              )
-            }
-          }
-        }
-
-        Surface(
-          onClick = onOpenPickFavoriteSurahs,
-          shape = RoundedCornerShape(999.dp),
-          color = SoftGoldButtonBg,
-          border = BorderStroke(1.dp, LightGoldenBorder),
-          modifier =
-            Modifier.defaultMinSize(minHeight = 28.dp)
-              .testTag("edit_favorite_surahs_button"),
-        ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-          ) {
-            Icon(
-              imageVector = Icons.Rounded.Add,
-              contentDescription = "پسنديده سورتون چونڊيو",
-              tint = OnGoldContainer,
-              modifier = Modifier.size(13.dp),
-            )
-            Text(
-              text = "چونڊيو +",
-              fontSize = 10.5.sp,
-              fontWeight = FontWeight.Bold,
-              color = OnGoldContainer,
-            )
-          }
-        }
-      }
-
-      LazyRow(
-        contentPadding = PaddingValues(horizontal = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxWidth().testTag("favorite_surahs_quick_play_row"),
-      ) {
-        itemsIndexed(favoriteSurahs, key = { _, surah -> surah.number }) { index, surah ->
-          val palette = QUICK_SLIDE_PALETTES[index % QUICK_SLIDE_PALETTES.size]
-          val isCurrentSurah =
-            playback.isVisible &&
-              !playback.isStopped &&
-              playback.surah?.number == surah.number
-          val isPlayingThis = isCurrentSurah && playback.isPlaying
-
-          Card(
-            onClick = { onPlaySurah(surah) },
-            shape = RoundedCornerShape(14.dp),
-            border =
-              BorderStroke(
-                width = if (isCurrentSurah) 1.75.dp else 1.dp,
-                color = if (isCurrentSurah) LightGoldenBorder else palette.border,
-              ),
-            elevation =
-              CardDefaults.cardElevation(defaultElevation = if (isCurrentSurah) 4.dp else 1.dp),
-            colors =
-              CardDefaults.cardColors(
-                containerColor = if (isCurrentSurah) DeepForestEmerald else palette.surface,
-              ),
-            modifier =
-              Modifier.width(142.dp)
-                .height(52.dp)
-                .testTag("favorite_quick_surah_card_${surah.number}"),
-          ) {
-            Box(
-              modifier =
-                Modifier.fillMaxSize()
-                  .then(
-                    if (isCurrentSurah) {
-                      Modifier.background(
-                        Brush.horizontalGradient(
-                          listOf(DeepForestEmerald, ModernEmeraldGradientEnd)
-                        )
-                      )
-                    } else {
-                      Modifier
-                    }
-                  )
-                  .padding(horizontal = 9.dp, vertical = 5.dp),
-            ) {
-              Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.SpaceBetween,
-              ) {
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                  Text(
-                    text = "سورة ${surah.number} • ${surah.ayahCount} آيتون",
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (isCurrentSurah) HeroLightBadgeText else MutedUmberInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                  )
-                  Spacer(Modifier.width(4.dp))
-                  Box(
-                    modifier =
-                      Modifier.size(20.dp)
-                        .clip(CircleShape)
-                        .background(
-                          if (isCurrentSurah) LightGoldenBorder else palette.ink.copy(alpha = 0.14f)
-                        ),
-                    contentAlignment = Alignment.Center,
-                  ) {
-                    Icon(
-                      imageVector = if (isPlayingThis) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                      contentDescription = if (isPlayingThis) "روڪيو" else "هلايو",
-                      tint = if (isCurrentSurah) DeepForestEmerald else palette.ink,
-                      modifier = Modifier.size(13.dp),
-                    )
-                  }
-                }
-
-                Text(
-                  text = surah.nameArabic,
-                  fontFamily = AmiriFontFamily,
-                  fontSize = 14.5.sp,
-                  fontWeight = FontWeight.Bold,
-                  color = if (isCurrentSurah) Color.White else palette.ink,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
-              }
-            }
-          }
-        }
-
-        item(key = "add_more_favorite_surah_card") {
-          Card(
-            onClick = onOpenPickFavoriteSurahs,
-            shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(containerColor = SoftGoldButtonBg),
-            border = BorderStroke(1.dp, LightGoldenBorder),
-            modifier =
-              Modifier.width(82.dp)
-                .height(52.dp)
-                .testTag("favorite_surahs_add_more_card"),
-          ) {
-            Column(
-              modifier = Modifier.fillMaxSize().padding(4.dp),
-              horizontalAlignment = Alignment.CenterHorizontally,
-              verticalArrangement = Arrangement.Center,
-            ) {
-              Icon(
-                imageVector = Icons.Rounded.Add,
-                contentDescription = "وڌيڪ سورتون چونڊيو",
-                tint = OnGoldContainer,
-                modifier = Modifier.size(16.dp),
-              )
-              Text(
-                text = "وڌيڪ +",
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = OnGoldContainer,
-                maxLines = 1,
-              )
-            }
-          }
-        }
-      }
-
-      HorizontalDivider(
-        color = ParchmentBorder.copy(alpha = 0.65f),
-        thickness = 1.dp,
-        modifier = Modifier.padding(horizontal = 12.dp),
-      )
-
-      // Section 2: Holy Quran Duas & Special Ayahs Quick-Play Slide Strip + "+" Picker Button
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-      ) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          Box(
-            modifier =
-              Modifier.size(19.dp)
+              Modifier.size(22.dp)
                 .clip(CircleShape)
                 .background(SoftGoldContainer),
             contentAlignment = Alignment.Center,
@@ -464,12 +242,12 @@ fun FavoriteSurahsAndDuasBar(
               imageVector = Icons.Rounded.AutoAwesome,
               contentDescription = null,
               tint = OnGoldContainer,
-              modifier = Modifier.size(11.dp),
+              modifier = Modifier.size(13.dp),
             )
           }
           Text(
-            text = "قرآن جون دعائون ۽ خاص آيتون",
-            fontSize = 12.sp,
+            text = "چونڊ آيتون ۽ رَبَّنَا دعائون",
+            fontSize = 14.sp,
             fontWeight = FontWeight.ExtraBold,
             color = DeepSepiaInk,
           )
@@ -481,11 +259,11 @@ fun FavoriteSurahsAndDuasBar(
           color = SoftGoldButtonBg,
           border = BorderStroke(1.dp, LightGoldenBorder),
           modifier =
-            Modifier.defaultMinSize(minHeight = 28.dp)
+            Modifier.defaultMinSize(minHeight = 30.dp)
               .testTag("edit_duas_and_ayahs_button"),
         ) {
           Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp),
           ) {
@@ -493,11 +271,11 @@ fun FavoriteSurahsAndDuasBar(
               imageVector = Icons.Rounded.Add,
               contentDescription = "وڌيڪ دعائون يا خاص آيتون چونڊيو",
               tint = OnGoldContainer,
-              modifier = Modifier.size(13.dp),
+              modifier = Modifier.size(14.dp),
             )
             Text(
               text = "چونڊيو +",
-              fontSize = 10.5.sp,
+              fontSize = 11.5.sp,
               fontWeight = FontWeight.Bold,
               color = OnGoldContainer,
             )
@@ -507,11 +285,10 @@ fun FavoriteSurahsAndDuasBar(
 
       LazyRow(
         contentPadding = PaddingValues(horizontal = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxWidth().testTag("quran_duas_quick_slide_row"),
       ) {
-        itemsIndexed(combinedDuasAndAyahs, key = { _, card -> card.key }) { index, card ->
-          val palette = QUICK_SLIDE_PALETTES[(index + 1) % QUICK_SLIDE_PALETTES.size]
+        itemsIndexed(combinedDuasAndAyahs, key = { _, card -> card.key }) { _, card ->
           val isCurrentCard =
             playback.isVisible &&
               !playback.isStopped &&
@@ -527,21 +304,21 @@ fun FavoriteSurahsAndDuasBar(
                 onPlayAyah(card.ayahItem)
               }
             },
-            shape = RoundedCornerShape(15.dp),
+            shape = uniformCardShape,
             border =
               BorderStroke(
-                width = if (isCurrentCard) 1.75.dp else 1.dp,
-                color = if (isCurrentCard) LightGoldenBorder else palette.border,
+                width = if (isCurrentCard) 2.dp else 1.25.dp,
+                color = LightGoldenBorder,
               ),
             elevation =
-              CardDefaults.cardElevation(defaultElevation = if (isCurrentCard) 4.dp else 1.dp),
+              CardDefaults.cardElevation(defaultElevation = if (isCurrentCard) 4.dp else 1.5.dp),
             colors =
               CardDefaults.cardColors(
-                containerColor = if (isCurrentCard) DeepForestEmerald else palette.surface,
+                containerColor = if (isCurrentCard) DeepForestEmerald else IvoryCardSurface,
               ),
             modifier =
-              Modifier.width(208.dp)
-                .height(58.dp)
+              Modifier.width(uniformCardWidth)
+                .height(uniformCardHeight)
                 .testTag("quran_dua_card_${card.key}"),
           ) {
             Box(
@@ -555,10 +332,14 @@ fun FavoriteSurahsAndDuasBar(
                         )
                       )
                     } else {
-                      Modifier
+                      Modifier.background(
+                        Brush.horizontalGradient(
+                          listOf(WarmParchmentBg.copy(alpha = 0.55f), IvoryCardSurface)
+                        )
+                      )
                     }
                   )
-                  .padding(horizontal = 10.dp, vertical = 5.dp),
+                  .padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
               Column(
                 modifier = Modifier.fillMaxSize(),
@@ -571,28 +352,28 @@ fun FavoriteSurahsAndDuasBar(
                 ) {
                   Text(
                     text = "${card.titleSindhi} • ${card.surahNumber}:${card.ayahNumber}",
-                    fontSize = 10.sp,
+                    fontSize = 12.5.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (isCurrentCard) HeroLightBadgeText else palette.ink,
+                    color = if (isCurrentCard) HeroLightBadgeText else DeepForestEmerald,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                   )
-                  Spacer(Modifier.width(4.dp))
+                  Spacer(Modifier.width(6.dp))
                   Box(
                     modifier =
-                      Modifier.size(20.dp)
+                      Modifier.size(26.dp)
                         .clip(CircleShape)
                         .background(
-                          if (isCurrentCard) LightGoldenBorder else palette.ink.copy(alpha = 0.14f)
+                          if (isCurrentCard) LightGoldenBorder else SoftGoldContainer
                         ),
                     contentAlignment = Alignment.Center,
                   ) {
                     Icon(
                       imageVector = if (isPlayingCard) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                       contentDescription = if (isPlayingCard) "روڪيو" else "هلايو",
-                      tint = if (isCurrentCard) DeepForestEmerald else palette.ink,
-                      modifier = Modifier.size(13.dp),
+                      tint = DeepForestEmerald,
+                      modifier = Modifier.size(16.dp),
                     )
                   }
                 }
@@ -600,7 +381,8 @@ fun FavoriteSurahsAndDuasBar(
                 Text(
                   text = card.arabicText,
                   fontFamily = AmiriFontFamily,
-                  fontSize = 14.5.sp,
+                  fontSize = 19.5.sp,
+                  lineHeight = 25.sp,
                   fontWeight = FontWeight.Bold,
                   color = if (isCurrentCard) Color.White else DeepSepiaInk,
                   maxLines = 1,
@@ -611,202 +393,68 @@ fun FavoriteSurahsAndDuasBar(
           }
         }
 
+        // Uniform-size trailing '+' card matching the exact same dimensions & gold-ivory aesthetic
         item(key = "add_more_dua_ayah_card") {
           Card(
             onClick = onOpenPickDuasAndAyahs,
-            shape = RoundedCornerShape(15.dp),
-            colors = CardDefaults.cardColors(containerColor = SoftGoldButtonBg),
-            border = BorderStroke(1.dp, LightGoldenBorder),
+            shape = uniformCardShape,
+            colors = CardDefaults.cardColors(containerColor = IvoryCardSurface),
+            border = BorderStroke(1.25.dp, LightGoldenBorder),
+            elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp),
             modifier =
-              Modifier.width(86.dp)
-                .height(58.dp)
+              Modifier.width(uniformCardWidth)
+                .height(uniformCardHeight)
                 .testTag("duas_and_ayahs_add_more_card"),
           ) {
-            Column(
-              modifier = Modifier.fillMaxSize().padding(4.dp),
-              horizontalAlignment = Alignment.CenterHorizontally,
-              verticalArrangement = Arrangement.Center,
-            ) {
-              Icon(
-                imageVector = Icons.Rounded.Add,
-                contentDescription = "وڌيڪ دعائون يا آيتون شامل ڪريو",
-                tint = OnGoldContainer,
-                modifier = Modifier.size(17.dp),
-              )
-              Text(
-                text = "وڌيڪ +",
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = OnGoldContainer,
-                maxLines = 1,
-              )
-            }
-          }
-        }
-      }
-    }
-  }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun PickFavoriteSurahsSheet(
-  favoriteSurahs: List<SurahInfo>,
-  onToggleFavoriteSurah: (SurahInfo) -> Unit,
-  onDismiss: () -> Unit,
-) {
-  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-  var query by remember { mutableStateOf("") }
-  val favoriteNumbers = remember(favoriteSurahs) { favoriteSurahs.map { it.number }.toSet() }
-  val filteredSurahs =
-    remember(query) {
-      val trimmed = query.trim()
-      if (trimmed.isEmpty()) {
-        SurahCatalog.allSurahs
-      } else {
-        SurahCatalog.allSurahs.filter { surah ->
-          surah.nameArabic.contains(trimmed, ignoreCase = true) ||
-            surah.englishName.contains(trimmed, ignoreCase = true) ||
-            surah.number.toString() == trimmed
-        }
-      }
-    }
-
-  ModalBottomSheet(
-    onDismissRequest = onDismiss,
-    sheetState = sheetState,
-    containerColor = IvoryCardSurface,
-  ) {
-    Column(
-      modifier =
-        Modifier.fillMaxWidth()
-          .padding(horizontal = 16.dp)
-          .padding(bottom = 16.dp),
-      verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-      ) {
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = "پسنديده سورتون چونڊيو",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            color = DeepForestEmerald,
-          )
-          Text(
-            text = "منتخب ٿيل (${favoriteNumbers.size}) • هوم اسڪرين تي تڪڙي هلائڻ لاءِ",
-            fontSize = 12.sp,
-            color = MutedUmberInk,
-          )
-        }
-        IconButton(
-          onClick = onDismiss,
-          modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-        ) {
-          Icon(Icons.Rounded.Close, contentDescription = "بند ڪريو")
-        }
-      }
-
-      OutlinedTextField(
-        value = query,
-        onValueChange = { query = it },
-        placeholder = { Text("سورة جو نالو يا نمبر لکو...") },
-        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-        singleLine = true,
-        shape = RoundedCornerShape(14.dp),
-        modifier =
-          Modifier.fillMaxWidth()
-            .testTag("pick_favorite_surahs_search_input"),
-      )
-
-      LazyColumn(
-        modifier = Modifier.fillMaxWidth().height(340.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        items(filteredSurahs, key = { it.number }) { surah ->
-          val isSelected = surah.number in favoriteNumbers
-          Card(
-            onClick = { onToggleFavoriteSurah(surah) },
-            shape = RoundedCornerShape(14.dp),
-            colors =
-              CardDefaults.cardColors(
-                containerColor = if (isSelected) ModernCardTealSurface else WarmParchmentBg,
-              ),
-            border =
-              BorderStroke(
-                width = if (isSelected) 1.5.dp else 1.dp,
-                color = if (isSelected) DeepForestEmerald else ParchmentBorder,
-              ),
-            modifier =
-              Modifier.fillMaxWidth()
-                .testTag("pick_favorite_surah_row_${surah.number}"),
-          ) {
-            Row(
-              modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.SpaceBetween,
+            Box(
+              modifier =
+                Modifier.fillMaxSize()
+                  .background(
+                    Brush.horizontalGradient(
+                      listOf(SoftGoldButtonBg, IvoryCardSurface)
+                    )
+                  )
+                  .padding(horizontal = 14.dp, vertical = 10.dp),
+              contentAlignment = Alignment.Center,
             ) {
               Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f),
               ) {
                 Surface(
-                  color = if (isSelected) DeepForestEmerald else SoftGoldContainer,
+                  color = DeepForestEmerald,
                   shape = CircleShape,
                   modifier = Modifier.size(34.dp),
                 ) {
                   Box(contentAlignment = Alignment.Center) {
-                    Text(
-                      text = surah.number.toString(),
-                      fontSize = 12.sp,
-                      fontWeight = FontWeight.Bold,
-                      color = if (isSelected) Color.White else OnGoldContainer,
+                    Icon(
+                      imageVector = Icons.Rounded.Add,
+                      contentDescription = "وڌيڪ دعائون يا آيتون شامل ڪريو",
+                      tint = Color.White,
+                      modifier = Modifier.size(20.dp),
                     )
                   }
                 }
-                Column(modifier = Modifier.weight(1f)) {
+                Column {
                   Text(
-                    text = surah.nameArabic,
-                    fontFamily = AmiriFontFamily,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = DeepSepiaInk,
+                    text = "وڌيڪ آيتون ۽ دعائون +",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = DeepForestEmerald,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                   )
                   Text(
-                    text = "${surah.englishName} • ${surah.ayahCount} آيتون • ${surah.revelationPlaceSindhi}",
+                    text = "ڪابه سورة يا آيت سلائيڊ ۾ شامل ڪريو",
                     fontSize = 11.5.sp,
-                    color = MutedUmberInk,
+                    fontWeight = FontWeight.SemiBold,
+                    color = OnGoldContainer,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                   )
                 }
               }
-
-              Icon(
-                imageVector =
-                  if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.FavoriteBorder,
-                contentDescription = if (isSelected) "منتخب ٿيل" else "شامل ڪريو",
-                tint = if (isSelected) DeepForestEmerald else MutedUmberInk,
-                modifier = Modifier.size(24.dp),
-              )
             }
           }
         }
-      }
-
-      Button(
-        onClick = onDismiss,
-        shape = RoundedCornerShape(14.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = DeepForestEmerald),
-        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
-      ) {
-        Text("مڪمل", fontWeight = FontWeight.Bold)
       }
     }
   }

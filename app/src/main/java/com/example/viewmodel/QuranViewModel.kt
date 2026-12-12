@@ -1,7 +1,9 @@
 package com.example.viewmodel
+import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import java.io.File
 import com.example.ai.GeminiChatMessage
 import com.example.ai.GeminiUiState
 import com.example.ai.QuranAiAssistant
@@ -62,11 +64,14 @@ class QuranViewModel(
     private val playbackController: QuranPlaybackController,
 ) : ViewModel() {
 
-    private val _reciters = MutableStateFlow(SurahCatalog.famousFallbackReciters)
+    private val _reciters =
+        MutableStateFlow(
+            quranRepository.getLocalCustomReciters() + SurahCatalog.famousFallbackReciters
+        )
     val reciters: StateFlow<List<Reciter>> = _reciters.asStateFlow()
 
     private val _selectedReciter =
-        MutableStateFlow(SurahCatalog.famousFallbackReciters.first())
+        MutableStateFlow(_reciters.value.first())
     val selectedReciter: StateFlow<Reciter> = _selectedReciter.asStateFlow()
 
     private val _selectedSurah = MutableStateFlow(SurahCatalog.findSurah(1))
@@ -234,6 +239,7 @@ class QuranViewModel(
     private var hasManualReciterSelectionThisSession: Boolean = false
     private var loadSurahJob: Job? = null
     private var wordEnrichmentJob: Job? = null
+    private var autoCacheAudioJob: Job? = null
 
     val bookmarksState: StateFlow<UiState<List<RecitationBookmark>>> =
         run {
@@ -541,6 +547,62 @@ class QuranViewModel(
         viewModelScope.launch {
             val list = quranRepository.fetchReciters()
             _reciters.value = list
+        }
+    }
+
+    fun createTempLocalQariRecordingFile(): File =
+        quranRepository.createTempLocalQariRecordingFile()
+
+    suspend fun importLocalQariAudioFromUri(uri: Uri): Result<File> =
+        quranRepository.importAudioUriToTempFile(uri)
+
+    fun saveLocalQariRecording(
+        qariName: String,
+        countryOrCity: String,
+        surahNumber: Int,
+        ayahNumber: Int?,
+        audioFile: File,
+        onCompleted: (Boolean) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val result =
+                quranRepository.saveLocalQariRecording(
+                    qariName = qariName,
+                    countryOrCity = countryOrCity,
+                    surahNumber = surahNumber,
+                    ayahNumber = ayahNumber,
+                    sourceAudioFile = audioFile,
+                )
+            result
+                .onSuccess { savedReciter ->
+                    val locals = quranRepository.getLocalCustomReciters()
+                    val remoteOrCurated =
+                        _reciters.value.filterNot { it.isLocalCustom || it.id.startsWith("local_qari_") }
+                    _reciters.value = locals + remoteOrCurated
+                    _selectedReciter.value = savedReciter
+                    hasManualReciterSelectionThisSession = true
+                    _statusMessage.value = "مقامي قاري \"${savedReciter.name}\" محفوظ ٿي ويو"
+                    onCompleted(true)
+                }
+                .onFailure { err ->
+                    _statusMessage.value =
+                        err.localizedMessage ?: "مقامي قاري محفوظ نه ٿي سگهيو"
+                    onCompleted(false)
+                }
+        }
+    }
+
+    fun deleteLocalQari(reciter: Reciter) {
+        if (!reciter.isLocalCustom && !reciter.id.startsWith("local_qari_")) return
+        viewModelScope.launch {
+            quranRepository.deleteLocalQari(reciter.id)
+            val updated = _reciters.value.filterNot { it.id == reciter.id }
+            _reciters.value = updated
+            if (_selectedReciter.value.id == reciter.id) {
+                val fallback = updated.firstOrNull() ?: SurahCatalog.famousFallbackReciters.first()
+                _selectedReciter.value = fallback
+            }
+            _statusMessage.value = "مقامي قاري \"${reciter.name}\" هٽايو ويو"
         }
     }
 
@@ -1337,6 +1399,19 @@ class QuranViewModel(
                 elevenLabsModelId =
                     _selectedElevenLabsModel.value.modelId,
             )
+
+            // Automatically save/cache played Surah text & audio to mobile on first play for instant repeat opens
+            autoCacheAudioJob?.cancel()
+            autoCacheAudioJob =
+                viewModelScope.launch {
+                    quranRepository.precachePlayedSurahAudio(
+                        reciter = reciter,
+                        surah = surah,
+                        ayahs = ayahs,
+                        arabicAyahAudioMap = arabicAyahAudioMap,
+                        startAyahNumber = startAyahNumber,
+                    )
+                }
 
             persistPreferences()
         }

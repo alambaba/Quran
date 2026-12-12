@@ -132,7 +132,6 @@ fun QuranAppNavigation(
   val geminiMessages by viewModel.geminiMessages.collectAsStateWithLifecycle()
   val geminiState by viewModel.geminiState.collectAsStateWithLifecycle()
   val geminiTargetAyah by viewModel.geminiTargetAyah.collectAsStateWithLifecycle()
-  val favoriteQuickSurahs by viewModel.favoriteQuickSurahs.collectAsStateWithLifecycle()
   val favoriteAyahSlideItems by viewModel.favoriteAyahSlideItems.collectAsStateWithLifecycle()
 
   // On-Screen Play keeps screen awake while playing; Off-Screen Play lets screen turn off automatically
@@ -155,7 +154,7 @@ fun QuranAppNavigation(
   var isArabicQariSheetOpen by remember { mutableStateOf(false) }
   var isGeminiSheetOpen by remember { mutableStateOf(false) }
   var isMoreOptionsSheetOpen by remember { mutableStateOf(false) }
-  var isPickFavoriteSurahsSheetOpen by remember { mutableStateOf(false) }
+  var isAddLocalQariSheetOpen by remember { mutableStateOf(false) }
   var isPickDuasAndAyahsSheetOpen by remember { mutableStateOf(false) }
 
   val activeVoiceLabel =
@@ -323,13 +322,10 @@ fun QuranAppNavigation(
             Column(modifier = Modifier.fillMaxWidth()) {
               if (activeTab == HomeTab.DISCOVER) {
                 FavoriteSurahsAndDuasBar(
-                  favoriteSurahs = favoriteQuickSurahs,
                   favoriteAyahs = favoriteAyahSlideItems,
                   playback = playbackState,
-                  onPlaySurah = viewModel::playFavoriteQuickSurah,
                   onPlayDua = viewModel::playQuranDua,
                   onPlayAyah = viewModel::playFavoriteQuickAyah,
-                  onOpenPickFavoriteSurahs = { isPickFavoriteSurahsSheetOpen = true },
                   onOpenPickDuasAndAyahs = { isPickDuasAndAyahsSheetOpen = true },
                 )
               }
@@ -435,8 +431,9 @@ fun QuranAppNavigation(
                         openFullScreenReaderForPlay(ayahNum)
                       },
                       onCombinedModeClick = viewModel::setAudioAndTextCombinedMode,
-                      onSelectQuickLanguage = viewModel::switchQuickLanguage,
                       onToggleAudioMute = viewModel::toggleAudioMute,
+                      onOpenAddLocalQari = { isAddLocalQariSheetOpen = true },
+                      onDeleteLocalQari = viewModel::deleteLocalQari,
                       onOpenOpenQuranFullScreen = { ayahNum -> openFullScreenReaderForPlay(ayahNum) },
                     )
 
@@ -585,6 +582,7 @@ fun QuranAppNavigation(
         },
         onToggleAudioMute = viewModel::toggleAudioMute,
         onSelectQuickLanguage = viewModel::switchQuickLanguage,
+        onCombinedModeClick = viewModel::setAudioAndTextCombinedMode,
         onSelectSurah = viewModel::selectSurah,
         onOpenArabicQariPicker = { isArabicQariSheetOpen = true },
         onOpenVoiceSettings = { isVoiceSheetOpen = true },
@@ -755,11 +753,14 @@ fun QuranAppNavigation(
     )
   }
 
-  if (isPickFavoriteSurahsSheetOpen) {
-    PickFavoriteSurahsSheet(
-      favoriteSurahs = favoriteQuickSurahs,
-      onToggleFavoriteSurah = viewModel::togglePinnedFavoriteSurah,
-      onDismiss = { isPickFavoriteSurahsSheetOpen = false },
+  if (isAddLocalQariSheetOpen) {
+    AddLocalQariSheet(
+      initialSurah = selectedSurah,
+      initialAyahNumber = activeAyahForHome,
+      onCreateTempFile = viewModel::createTempLocalQariRecordingFile,
+      onImportAudioUri = viewModel::importLocalQariAudioFromUri,
+      onSaveLocalQari = viewModel::saveLocalQariRecording,
+      onDismiss = { isAddLocalQariSheetOpen = false },
     )
   }
 

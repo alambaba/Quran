@@ -495,6 +495,29 @@ class QuranPlaybackController(
     isSindhiInterleavedActive = shouldUseTranslationQueue
     val isOffline = hasLocalFile && !useSyncedAyahs
     val clampedStartAyah = startAyahNumber.coerceIn(1, surah.ayahCount)
+
+    if ((reciter.isLocalCustom || reciter.id.startsWith("local_qari_")) &&
+      !isTranslationOnlyMode &&
+      !hasLocalFile &&
+      !hasArabicVerseUrls
+    ) {
+      isSindhiOnlyActive = false
+      isSindhiInterleavedActive = false
+      _state.update {
+        it.copy(
+          isVisible = true,
+          isExpanded = false,
+          isPlaying = false,
+          isStopped = true,
+          isBuffering = false,
+          reciter = reciter,
+          surah = surah,
+          errorMessage = "هن مقامي قاريءَ وٽ ${surah.nameArabic} جي رڪارڊنگ ناهي — '+' بٽن سان رڪارڊ ڪريو",
+        )
+      }
+      return
+    }
+
     pendingInitialSeekAyah =
       if (!useSyncedAyahs && clampedStartAyah > 1) clampedStartAyah else 0
     pendingInitialSeekTotalAyahs = surah.ayahCount
@@ -607,8 +630,12 @@ class QuranPlaybackController(
   ): List<MediaItem> {
     val items = mutableListOf<MediaItem>()
     ayahs.forEach { ayah ->
+      val cachedAyahUri =
+        quranRepository.getAutoCachedAyahFileIfExists(reciter.id, surah.number, ayah.numberInSurah)
+          ?.let { Uri.fromFile(it).toString() }
       val arabicUrl =
-        arabicAyahAudioMap[ayah.numberInSurah]
+        cachedAyahUri
+          ?: arabicAyahAudioMap[ayah.numberInSurah]
           ?: "https://cdn.islamic.network/quran/audio/128/ar.alafasy/${ayah.globalNumber}.mp3"
       val urduUrl =
         ayah.urduAudioUrl
@@ -675,8 +702,12 @@ class QuranPlaybackController(
       return
     }
 
+    val cachedAyahUri =
+      quranRepository.getAutoCachedAyahFileIfExists(reciter.id, surah.number, ayah.numberInSurah)
+        ?.let { Uri.fromFile(it).toString() }
     val arabicUrl =
-      sindhiArabicAudioUrls[ayah.numberInSurah]
+      cachedAyahUri
+        ?: sindhiArabicAudioUrls[ayah.numberInSurah]
         ?: "https://cdn.islamic.network/quran/audio/128/ar.alafasy/${ayah.globalNumber}.mp3"
 
     _state.update {

@@ -53,6 +53,94 @@ enum class PlaybackPhase(val sindhiLabel: String) {
   TRANSLATION("ترجمو"),
 }
 
+data class CombinedLanguageMenuOption(
+  val id: String,
+  val label: String,
+  val shortLabel: String,
+  val displayMode: ReaderDisplayMode,
+  val language: TranslationLanguage,
+  val audioMode: AudioTranslationMode,
+) {
+  companion object {
+    val allOptions: List<CombinedLanguageMenuOption> =
+      listOf(
+        CombinedLanguageMenuOption(
+          id = "ar_sd",
+          label = "عربي+سنڌي",
+          shortLabel = "عربي+سنڌي",
+          displayMode = ReaderDisplayMode.BOTH,
+          language = TranslationLanguage.SINDHI,
+          audioMode = AudioTranslationMode.ARABIC_THEN_SINDHI,
+        ),
+        CombinedLanguageMenuOption(
+          id = "ar_ur",
+          label = "عربي+اردو",
+          shortLabel = "عربي+اردو",
+          displayMode = ReaderDisplayMode.BOTH,
+          language = TranslationLanguage.URDU,
+          audioMode = AudioTranslationMode.ARABIC_THEN_URDU,
+        ),
+        CombinedLanguageMenuOption(
+          id = "ar_en",
+          label = "Arabic + English",
+          shortLabel = "Arabic+En",
+          displayMode = ReaderDisplayMode.BOTH,
+          language = TranslationLanguage.ENGLISH,
+          audioMode = AudioTranslationMode.ARABIC_THEN_ENGLISH,
+        ),
+        CombinedLanguageMenuOption(
+          id = "ar_only",
+          label = "عربي",
+          shortLabel = "عربي",
+          displayMode = ReaderDisplayMode.ARABIC_ONLY,
+          language = TranslationLanguage.NONE,
+          audioMode = AudioTranslationMode.ARABIC_ONLY,
+        ),
+        CombinedLanguageMenuOption(
+          id = "sd_only",
+          label = "سنڌي",
+          shortLabel = "سنڌي",
+          displayMode = ReaderDisplayMode.TRANSLATION_ONLY,
+          language = TranslationLanguage.SINDHI,
+          audioMode = AudioTranslationMode.SINDHI_ONLY,
+        ),
+        CombinedLanguageMenuOption(
+          id = "ur_only",
+          label = "اردو",
+          shortLabel = "اردو",
+          displayMode = ReaderDisplayMode.TRANSLATION_ONLY,
+          language = TranslationLanguage.URDU,
+          audioMode = AudioTranslationMode.URDU_ONLY,
+        ),
+        CombinedLanguageMenuOption(
+          id = "en_only",
+          label = "English",
+          shortLabel = "English",
+          displayMode = ReaderDisplayMode.TRANSLATION_ONLY,
+          language = TranslationLanguage.ENGLISH,
+          audioMode = AudioTranslationMode.ENGLISH_ONLY,
+        ),
+      )
+
+    fun resolveActive(
+      displayMode: ReaderDisplayMode,
+      language: TranslationLanguage,
+      audioMode: AudioTranslationMode,
+    ): CombinedLanguageMenuOption {
+      val exact =
+        allOptions.firstOrNull { opt ->
+          opt.displayMode == displayMode &&
+            (opt.language == language || (opt.language == TranslationLanguage.NONE && language == TranslationLanguage.NONE)) &&
+            opt.audioMode == audioMode
+        }
+      if (exact != null) return exact
+      return allOptions.firstOrNull { it.displayMode == displayMode && it.language == language }
+        ?: allOptions.firstOrNull { it.audioMode == audioMode }
+        ?: allOptions.first()
+    }
+  }
+}
+
 data class ElevenLabsVoice(
   val voiceId: String,
   val name: String,
@@ -85,8 +173,10 @@ data class Reciter(
   val isUrduAudioEdition: Boolean = false,
   val ayahEditionId: String? = null,
   val countrySindhi: String = "عالم اسلام",
+  val isLocalCustom: Boolean = false,
 ) {
   fun surahAudioUrl(surahNumber: Int): String {
+    if (serverUrl.isBlank()) return ""
     val padded = surahNumber.toString().padStart(3, '0')
     val base = if (serverUrl.endsWith("/")) serverUrl else "$serverUrl/"
     return "$base$padded.mp3"
@@ -121,16 +211,8 @@ data class QuranDuaItem(
 )
 
 object QuranDuaCatalog {
-  val allDuas: List<QuranDuaItem> =
+  val rabbanaDuas: List<QuranDuaItem> =
     listOf(
-      QuranDuaItem(
-        id = "dua_1_6",
-        titleSindhi = "هدايت ۽ سڌي راهه",
-        arabicText = "اهْدِنَا الصِّرَاطَ الْمُسْتَقِيمَ",
-        sindhiMeaning = "اسان کي سڌي راهه تي هلاءِ",
-        surahNumber = 1,
-        ayahNumber = 6,
-      ),
       QuranDuaItem(
         id = "dua_2_201",
         titleSindhi = "دنيا ۽ آخرت جي ڀلائي",
@@ -148,9 +230,17 @@ object QuranDuaCatalog {
         ayahNumber = 127,
       ),
       QuranDuaItem(
+        id = "dua_2_128",
+        titleSindhi = "فرمانبرداري ۽ توبه",
+        arabicText = "رَبَّنَا وَاجْعَلْنَا مُسْلِمَيْنِ لَكَ وَمِن ذُرِّيَّتِنَا أُمَّةً مُّسْلِمَةً لَّكَ",
+        sindhiMeaning = "اي اسان جا رب، اسان کي پنهنجو فرمانبردار بڻاءِ",
+        surahNumber = 2,
+        ayahNumber = 128,
+      ),
+      QuranDuaItem(
         id = "dua_2_250",
         titleSindhi = "صبر ۽ ثابت قدمي",
-        arabicText = "رَبَّنَا أَفْرِغْ عَلَيْنَا صَبْرًا وَثَبِّتْ أَقْدَامَنَا",
+        arabicText = "رَبَّنَا أَفْرِغْ عَلَيْنَا صَبْرًا وَثَبِّتْ أَقْدَامَنَا وَانصُرْنَا",
         sindhiMeaning = "اي اسان جا رب، اسان تي صبر نازل فرماءِ ۽ اسان جا قدم مضبوط رک",
         surahNumber = 2,
         ayahNumber = 250,
@@ -165,19 +255,35 @@ object QuranDuaCatalog {
       ),
       QuranDuaItem(
         id = "dua_3_8",
-        titleSindhi = "دل جي هدايت",
+        titleSindhi = "دل جي هدايت ۽ رحمت",
         arabicText = "رَبَّنَا لَا تُزِغْ قُلُوبَنَا بَعْدَ إِذْ هَدَيْتَنَا وَهَبْ لَنَا مِن لَّدُنكَ رَحْمَةً",
         sindhiMeaning = "اي اسان جا رب، هدايت کان پوءِ اسان جون دليون نه ڦيراءِ",
         surahNumber = 3,
         ayahNumber = 8,
       ),
       QuranDuaItem(
+        id = "dua_3_16",
+        titleSindhi = "ايمان ۽ گناهن جي بخشش",
+        arabicText = "رَبَّنَا إِنَّنَا آمَنَّا فَاغْفِرْ لَنَا ذُنُوبَنَا وَقِنَا عَذَابَ النَّارِ",
+        sindhiMeaning = "اي اسان جا رب، اسان ايمان آندو، اسان جا گناهه معاف فرماءِ",
+        surahNumber = 3,
+        ayahNumber = 16,
+      ),
+      QuranDuaItem(
         id = "dua_3_147",
         titleSindhi = "گناهن جي معافي",
-        arabicText = "رَبَّنَا اغْفِرْ لَنَا ذُنُوبَنَا وَإِسْرَافَنَا فِي أَمْرِنَا",
+        arabicText = "رَبَّنَا اغْفِرْ لَنَا ذُنُوبَنَا وَإِسْرَافَنَا فِي أَمْرِنَا وَثَبِّتْ أَقْدَامَنَا",
         sindhiMeaning = "اي اسان جا رب، اسان جا گناهه ۽ زيادتيون معاف فرماءِ",
         surahNumber = 3,
         ayahNumber = 147,
+      ),
+      QuranDuaItem(
+        id = "dua_3_191",
+        titleSindhi = "باطل کان پناهه",
+        arabicText = "رَبَّنَا مَا خَلَقْتَ هَٰذَا بَاطِلًا سُبْحَانَكَ فَقِنَا عَذَابَ النَّارِ",
+        sindhiMeaning = "اي اسان جا رب، تو هي سڀ بي مقصد ناهي بڻايو، اسان کي دوزخ کان بچاءِ",
+        surahNumber = 3,
+        ayahNumber = 191,
       ),
       QuranDuaItem(
         id = "dua_7_23",
@@ -188,36 +294,44 @@ object QuranDuaCatalog {
         ayahNumber = 23,
       ),
       QuranDuaItem(
-        id = "dua_14_40",
-        titleSindhi = "نماز جي توفيق",
-        arabicText = "رَبِّ اجْعَلْنِي مُقِيمَ الصَّلَاةِ وَمِن ذُرِّيَّتِي",
-        sindhiMeaning = "اي منهنجا رب، مون کي ۽ منهنجي اولاد کي نماز قائم ڪندڙ بڻاءِ",
+        id = "dua_7_47",
+        titleSindhi = "ظالمن کان بچاءُ",
+        arabicText = "رَبَّنَا لَا تَجْعَلْنَا مَعَ الْقَوْمِ الظَّالِمِينَ",
+        sindhiMeaning = "اي اسان جا رب، اسان کي ظالمن سان گڏ نه ڪر",
+        surahNumber = 7,
+        ayahNumber = 47,
+      ),
+      QuranDuaItem(
+        id = "dua_7_126",
+        titleSindhi = "صبر ۽ ايمان تي خاتمو",
+        arabicText = "رَبَّنَا أَفْرِغْ عَلَيْنَا صَبْرًا وَتَوَفَّنَا مُسْلِمِينَ",
+        sindhiMeaning = "اي اسان جا رب، اسان تي صبر عطا فرماءِ ۽ مسلمان حالت ۾ وفات ڏي",
+        surahNumber = 7,
+        ayahNumber = 126,
+      ),
+      QuranDuaItem(
+        id = "dua_14_41",
+        titleSindhi = "پاڻ ۽ والدين لاءِ بخشش",
+        arabicText = "رَبَّنَا اغْفِرْ لِي وَلِوَالِدَيَّ وَلِلْمُؤْمِنِينَ يَوْمَ يَقُومُ الْحِسَابُ",
+        sindhiMeaning = "اي اسان جا رب، مون کي، منهنجي والدين ۽ سڀني مؤمنن کي معاف فرماءِ",
         surahNumber = 14,
-        ayahNumber = 40,
+        ayahNumber = 41,
       ),
       QuranDuaItem(
-        id = "dua_20_114",
-        titleSindhi = "علم ۾ واڌ",
-        arabicText = "رَّبِّ زِدْنِي عِلْمًا",
-        sindhiMeaning = "اي منهنجا رب، منهنجي علم ۾ اضافو فرماءِ",
-        surahNumber = 20,
-        ayahNumber = 114,
+        id = "dua_18_10",
+        titleSindhi = "خاص رحمت ۽ سڌو رستو",
+        arabicText = "رَبَّنَا آتِنَا مِن لَّدُنكَ رَحْمَةً وَهَيِّئْ لَنَا مِنْ أَمْرِنَا رَشَدًا",
+        sindhiMeaning = "اي اسان جا رب، اسان کي پنهنجي پاران رحمت ۽ ڪم ۾ هدايت عطا فرماءِ",
+        surahNumber = 18,
+        ayahNumber = 10,
       ),
       QuranDuaItem(
-        id = "dua_21_87",
-        titleSindhi = "مصيبت کان نجات",
-        arabicText = "لَّا إِلَٰهَ إِلَّا أَنتَ سُبْحَانَكَ إِنِّي كُنتُ مِنَ الظَّالِمِينَ",
-        sindhiMeaning = "توهان کانسواءِ ڪو معبود ناهي، تون پاڪ آهين، بيشڪ آءٌ خطاوارن مان آهيان",
-        surahNumber = 21,
-        ayahNumber = 87,
-      ),
-      QuranDuaItem(
-        id = "dua_23_118",
-        titleSindhi = "مغفرت ۽ رحمت",
-        arabicText = "رَّبِّ اغْفِرْ وَارْحَمْ وَأَنتَ خَيْرُ الرَّاحِمِينَ",
-        sindhiMeaning = "اي منهنجا رب، معاف فرماءِ ۽ رحم فرماءِ، تون بهترين رحم ڪندڙ آهين",
+        id = "dua_23_109",
+        titleSindhi = "مغفرت ۽ رحمت جي دعا",
+        arabicText = "رَبَّنَا آمَنَّا فَاغْفِرْ لَنَا وَارْحَمْنَا وَأَنتَ خَيْرُ الرَّاحِمِينَ",
+        sindhiMeaning = "اي اسان جا رب، اسان ايمان آندو، معاف فرماءِ ۽ رحم فرماءِ",
         surahNumber = 23,
-        ayahNumber = 118,
+        ayahNumber = 109,
       ),
       QuranDuaItem(
         id = "dua_25_74",
@@ -228,14 +342,6 @@ object QuranDuaCatalog {
         ayahNumber = 74,
       ),
       QuranDuaItem(
-        id = "dua_28_24",
-        titleSindhi = "رزق ۽ خير جي دعا",
-        arabicText = "رَبِّ إِنِّي لِمَا أَنزَلْتَ إِلَيَّ مِنْ خَيْرٍ فَقِيرٌ",
-        sindhiMeaning = "اي منهنجا رب، جيڪا به ڀلائي تون مون ڏانهن نازل فرمائين آءٌ ان جو محتاج آهيان",
-        surahNumber = 28,
-        ayahNumber = 24,
-      ),
-      QuranDuaItem(
         id = "dua_59_10",
         titleSindhi = "سڀني مؤمنن لاءِ دعا",
         arabicText = "رَبَّنَا اغْفِرْ لَنَا وَلِإِخْوَانِنَا الَّذِينَ سَبَقُونَا بِالْإِيمَانِ",
@@ -243,7 +349,25 @@ object QuranDuaCatalog {
         surahNumber = 59,
         ayahNumber = 10,
       ),
+      QuranDuaItem(
+        id = "dua_60_4",
+        titleSindhi = "الله تي ڀروسو",
+        arabicText = "رَبَّنَا عَلَيْكَ تَوَكَّلْنَا وَإِلَيْكَ أَنَبْنَا وَإِلَيْكَ الْمَصِيرُ",
+        sindhiMeaning = "اي اسان جا رب، اسان تو تي ڀروسو ڪيو ۽ تنهنجي ئي طرف موٽڻو آهي",
+        surahNumber = 60,
+        ayahNumber = 4,
+      ),
+      QuranDuaItem(
+        id = "dua_66_8",
+        titleSindhi = "مڪمل نور ۽ مغفرت",
+        arabicText = "رَبَّنَا أَتْمِمْ لَنَا نُورَنَا وَاغْفِرْ لَنَا ۖ إِنَّكَ عَلَىٰ كُلِّ شَيْءٍ قَدِيرٌ",
+        sindhiMeaning = "اي اسان جا رب، اسان جو نور مڪمل فرماءِ ۽ اسان کي معاف فرماءِ",
+        surahNumber = 66,
+        ayahNumber = 8,
+      ),
     )
+
+  val allDuas: List<QuranDuaItem> = rabbanaDuas
 }
 
 data class AyahWordItem(

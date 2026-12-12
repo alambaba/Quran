@@ -36,19 +36,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwipeLeft
-import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -98,6 +99,7 @@ import kotlinx.coroutines.launch
 import com.example.R
 import com.example.data.SurahCatalog
 import com.example.model.AudioTranslationMode
+import com.example.model.CombinedLanguageMenuOption
 import com.example.model.PlaybackUiState
 import com.example.model.ReaderDisplayMode
 import com.example.model.Reciter
@@ -148,75 +150,6 @@ fun Modifier.mushafPageTurn(
     alpha = (1f - clamped.absoluteValue * 0.35f).coerceIn(0.45f, 1f)
   }
 
-private data class CombinedLanguageSlideOption(
-  val id: String,
-  val label: String,
-  val subtitle: String,
-  val displayMode: ReaderDisplayMode,
-  val language: TranslationLanguage,
-  val audioMode: AudioTranslationMode,
-)
-
-private val COMBINED_LANGUAGE_SLIDE_OPTIONS =
-  listOf(
-    CombinedLanguageSlideOption(
-      id = "arabic_sindhi",
-      label = "عربي + سنڌي",
-      subtitle = "عربي تلاوت ۽ اسڪرين تي سنڌي ترجمو",
-      displayMode = ReaderDisplayMode.BOTH,
-      language = TranslationLanguage.SINDHI,
-      audioMode = AudioTranslationMode.ARABIC_THEN_SINDHI,
-    ),
-    CombinedLanguageSlideOption(
-      id = "arabic_urdu",
-      label = "عربي + اردو",
-      subtitle = "عربي تلاوت ۽ اسڪرين تي اردو ترجمو",
-      displayMode = ReaderDisplayMode.BOTH,
-      language = TranslationLanguage.URDU,
-      audioMode = AudioTranslationMode.ARABIC_THEN_URDU,
-    ),
-    CombinedLanguageSlideOption(
-      id = "arabic_english",
-      label = "عربي + انگلش",
-      subtitle = "عربي تلاوت ۽ اسڪرين تي انگلش ترجمو",
-      displayMode = ReaderDisplayMode.BOTH,
-      language = TranslationLanguage.ENGLISH,
-      audioMode = AudioTranslationMode.ARABIC_THEN_ENGLISH,
-    ),
-    CombinedLanguageSlideOption(
-      id = "arabic_only",
-      label = "خالي عربي",
-      subtitle = "فقط عربي تلاوت ۽ عربي مصحف",
-      displayMode = ReaderDisplayMode.ARABIC_ONLY,
-      language = TranslationLanguage.NONE,
-      audioMode = AudioTranslationMode.ARABIC_ONLY,
-    ),
-    CombinedLanguageSlideOption(
-      id = "sindhi_only",
-      label = "خالي سنڌي",
-      subtitle = "فقط سنڌي ترجمو آواز ۽ متن",
-      displayMode = ReaderDisplayMode.TRANSLATION_ONLY,
-      language = TranslationLanguage.SINDHI,
-      audioMode = AudioTranslationMode.SINDHI_ONLY,
-    ),
-    CombinedLanguageSlideOption(
-      id = "urdu_only",
-      label = "خالي اردو",
-      subtitle = "فقط اردو ترجمو آواز ۽ متن",
-      displayMode = ReaderDisplayMode.TRANSLATION_ONLY,
-      language = TranslationLanguage.URDU,
-      audioMode = AudioTranslationMode.URDU_ONLY,
-    ),
-    CombinedLanguageSlideOption(
-      id = "english_only",
-      label = "خالي انگلش",
-      subtitle = "فقط انگلش ترجمو آواز ۽ متن",
-      displayMode = ReaderDisplayMode.TRANSLATION_ONLY,
-      language = TranslationLanguage.ENGLISH,
-      audioMode = AudioTranslationMode.ENGLISH_ONLY,
-    ),
-  )
-
 @Composable
 fun OpenQuranFirstPageContent(
   reciters: List<Reciter>,
@@ -233,8 +166,9 @@ fun OpenQuranFirstPageContent(
   onSelectSurahAndAyah: (SurahInfo, Int) -> Unit,
   onOpenSurahAndAyahReader: (SurahInfo, Int) -> Unit,
   onCombinedModeClick: (ReaderDisplayMode, TranslationLanguage, AudioTranslationMode) -> Unit,
-  onSelectQuickLanguage: (TranslationLanguage) -> Unit,
   onToggleAudioMute: () -> Unit,
+  onOpenAddLocalQari: () -> Unit,
+  onDeleteLocalQari: (Reciter) -> Unit,
   onOpenOpenQuranFullScreen: (Int) -> Unit,
 ) {
   val currentAyahNum =
@@ -245,7 +179,7 @@ fun OpenQuranFirstPageContent(
     }
 
   BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-    val useVerticalScroll = maxHeight < 345.dp
+    val useVerticalScroll = maxHeight < 360.dp
     val columnModifier =
       if (useVerticalScroll) {
         Modifier.fillMaxWidth()
@@ -258,24 +192,28 @@ fun OpenQuranFirstPageContent(
 
     Column(
       modifier = columnModifier,
-      verticalArrangement = Arrangement.spacedBy(5.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      // 1. Open Quran Hero Picture Card with 3 equal top pills
+      // Hero Picture Card with 7-option Globe Language Menu & Speaker Mute Switch
       OpenQuranHeroPictureCard(
         selectedSurah = selectedSurah,
         currentAyahNumber = currentAyahNum,
         selectedLanguage = selectedLanguage,
-        onSelectQuickLanguage = onSelectQuickLanguage,
+        audioMode = audioMode,
+        displayMode = displayMode,
+        isAudioMuted = isAudioMuted,
+        onCombinedModeClick = onCombinedModeClick,
+        onToggleAudioMute = onToggleAudioMute,
         onOpenQuranReader = { onOpenOpenQuranFullScreen(currentAyahNum) },
         modifier =
           if (useVerticalScroll) {
-            Modifier.fillMaxWidth().height(132.dp)
+            Modifier.fillMaxWidth().height(150.dp)
           } else {
-            Modifier.fillMaxWidth().weight(1f).heightIn(min = 112.dp)
+            Modifier.fillMaxWidth().weight(1f).heightIn(min = 128.dp)
           },
       )
 
-      // 2. Full-Width Single-Card Surah Horizontal Carousel with Ayah Wheel
+      // Category 1: Surah Index (Left-Right sliding cards with large clear typography)
       SurahCardsHorizontalStrip(
         selectedSurah = selectedSurah,
         selectedAyahNumber = currentAyahNum,
@@ -284,21 +222,13 @@ fun OpenQuranFirstPageContent(
         onOpenSurahAndAyahReader = onOpenSurahAndAyahReader,
       )
 
-      // 3. Full-Width Single-Card Famous Qari Horizontal Carousel
+      // Category 2: World Chosen Qaris + trailing '+' button to record/add a local Qari
       QariCardsHorizontalStrip(
         reciters = reciters,
         selectedReciter = selectedReciter,
         onSelectReciter = onSelectReciter,
-      )
-
-      // 4. Compact Horizontal Sliding Language Cards + Speaker On/Off Button
-      LanguageModeCardsHorizontalStrip(
-        displayMode = displayMode,
-        selectedLanguage = selectedLanguage,
-        audioMode = audioMode,
-        isAudioMuted = isAudioMuted,
-        onCombinedModeClick = onCombinedModeClick,
-        onToggleAudioMute = onToggleAudioMute,
+        onOpenAddLocalQari = onOpenAddLocalQari,
+        onDeleteLocalQari = onDeleteLocalQari,
       )
     }
   }
@@ -309,17 +239,18 @@ private fun OpenQuranHeroPictureCard(
   selectedSurah: SurahInfo,
   currentAyahNumber: Int,
   selectedLanguage: TranslationLanguage,
-  onSelectQuickLanguage: (TranslationLanguage) -> Unit,
+  audioMode: AudioTranslationMode,
+  displayMode: ReaderDisplayMode,
+  isAudioMuted: Boolean,
+  onCombinedModeClick: (ReaderDisplayMode, TranslationLanguage, AudioTranslationMode) -> Unit,
+  onToggleAudioMute: () -> Unit,
   onOpenQuranReader: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   var showLanguageMenu by remember { mutableStateOf(false) }
-  val activeLangShort =
-    when (selectedLanguage) {
-      TranslationLanguage.SINDHI -> "سنڌي"
-      TranslationLanguage.URDU -> "اردو"
-      TranslationLanguage.ENGLISH -> "English"
-      TranslationLanguage.NONE -> "عربي"
+  val activeOption =
+    remember(displayMode, selectedLanguage, audioMode) {
+      CombinedLanguageMenuOption.resolveActive(displayMode, selectedLanguage, audioMode)
     }
 
   Card(
@@ -343,13 +274,13 @@ private fun OpenQuranHeroPictureCard(
             .background(
               Brush.verticalGradient(
                 0.0f to Color.Transparent,
-                0.45f to DeepForestEmerald.copy(alpha = 0.34f),
-                1.0f to DeepForestEmerald.copy(alpha = 0.88f),
+                0.42f to DeepForestEmerald.copy(alpha = 0.34f),
+                1.0f to DeepForestEmerald.copy(alpha = 0.90f),
               )
             )
       )
 
-      // Top 3 Equal-Size, Equal-Alignment Pills: Language Globe • Quran Vision • Open Quran
+      // Top 3 Equal-Size, Equal-Alignment Pills: Language Globe (7 Modes) • Quran Vision • Open Quran
       Row(
         modifier =
           Modifier.align(Alignment.TopCenter)
@@ -366,7 +297,7 @@ private fun OpenQuranHeroPictureCard(
             border = BorderStroke(1.dp, LightGoldenBorder),
             modifier =
               Modifier.fillMaxWidth()
-                .height(40.dp)
+                .height(42.dp)
                 .testTag("home_language_globe_button"),
           ) {
             Row(
@@ -381,7 +312,7 @@ private fun OpenQuranHeroPictureCard(
                 modifier = Modifier.size(17.dp),
               )
               Text(
-                text = activeLangShort,
+                text = activeOption.shortLabel,
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
@@ -395,21 +326,18 @@ private fun OpenQuranHeroPictureCard(
             expanded = showLanguageMenu,
             onDismissRequest = { showLanguageMenu = false },
           ) {
-            listOf(
-              TranslationLanguage.SINDHI to "سنڌي ترجمو",
-              TranslationLanguage.URDU to "اردو ترجمو",
-              TranslationLanguage.ENGLISH to "English",
-              TranslationLanguage.NONE to "خالي عربي",
-            ).forEach { (lang, label) ->
+            CombinedLanguageMenuOption.allOptions.forEach { opt ->
+              val isSelected = opt.id == activeOption.id
               DropdownMenuItem(
                 text = {
                   Text(
-                    text = label,
-                    fontWeight = if (selectedLanguage == lang) FontWeight.Bold else FontWeight.Medium,
+                    text = opt.label,
+                    fontSize = 15.sp,
+                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
                   )
                 },
                 leadingIcon = {
-                  if (selectedLanguage == lang) {
+                  if (isSelected) {
                     Icon(
                       imageVector = Icons.Rounded.Check,
                       contentDescription = null,
@@ -419,8 +347,9 @@ private fun OpenQuranHeroPictureCard(
                 },
                 onClick = {
                   showLanguageMenu = false
-                  onSelectQuickLanguage(lang)
+                  onCombinedModeClick(opt.displayMode, opt.language, opt.audioMode)
                 },
+                modifier = Modifier.testTag("home_globe_lang_option_${opt.id}"),
               )
             }
           }
@@ -432,7 +361,7 @@ private fun OpenQuranHeroPictureCard(
           border = BorderStroke(1.dp, LightGoldenBorder),
           modifier =
             Modifier.weight(1f)
-              .height(40.dp)
+              .height(42.dp)
               .testTag("hero_quran_vision_badge"),
         ) {
           Row(
@@ -465,7 +394,7 @@ private fun OpenQuranHeroPictureCard(
           border = BorderStroke(1.dp, LightGoldenBorder),
           modifier =
             Modifier.weight(1f)
-              .height(40.dp)
+              .height(42.dp)
               .testTag("home_corner_fullscreen_button"),
         ) {
           Row(
@@ -491,12 +420,12 @@ private fun OpenQuranHeroPictureCard(
         }
       }
 
-      // Bottom Overlay: Active Surah & Ayah Info + Golden Open Book Icon
+      // Bottom Overlay: Active Surah & Ayah Info + Speaker On/Off + Golden Book Icon
       Row(
         modifier =
           Modifier.align(Alignment.BottomCenter)
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
@@ -504,8 +433,8 @@ private fun OpenQuranHeroPictureCard(
           Text(
             text = selectedSurah.nameArabic,
             fontFamily = AmiriFontFamily,
-            fontSize = 22.sp,
-            lineHeight = 26.sp,
+            fontSize = 25.sp,
+            lineHeight = 29.sp,
             fontWeight = FontWeight.Bold,
             color = Color.White,
             maxLines = 1,
@@ -513,8 +442,8 @@ private fun OpenQuranHeroPictureCard(
           )
           Text(
             text =
-              "سورة ${selectedSurah.number} • آيت $currentAyahNumber/${selectedSurah.ayahCount} • ${selectedSurah.revelationPlaceSindhi}",
-            fontSize = 11.5.sp,
+              "سورة ${selectedSurah.number} • آيت $currentAyahNumber/${selectedSurah.ayahCount} • ${activeOption.label}",
+            fontSize = 12.5.sp,
             fontWeight = FontWeight.SemiBold,
             color = HeroLightBadgeText,
             maxLines = 1,
@@ -524,141 +453,46 @@ private fun OpenQuranHeroPictureCard(
 
         Spacer(Modifier.width(8.dp))
 
-        Surface(
-          color = LightGoldenBorder,
-          shape = CircleShape,
-          modifier = Modifier.size(36.dp),
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          Box(contentAlignment = Alignment.Center) {
-            Icon(
-              imageVector = Icons.Rounded.MenuBook,
-              contentDescription = "پڙهو",
-              tint = DeepForestEmerald,
-              modifier = Modifier.size(19.dp),
-            )
-          }
-        }
-      }
-    }
-  }
-}
-
-@Composable
-private fun LanguageModeCardsHorizontalStrip(
-  displayMode: ReaderDisplayMode,
-  selectedLanguage: TranslationLanguage,
-  audioMode: AudioTranslationMode,
-  isAudioMuted: Boolean,
-  onCombinedModeClick: (ReaderDisplayMode, TranslationLanguage, AudioTranslationMode) -> Unit,
-  onToggleAudioMute: () -> Unit,
-) {
-  val options = COMBINED_LANGUAGE_SLIDE_OPTIONS
-  val activeIndex =
-    remember(displayMode, selectedLanguage, audioMode) {
-      val idx =
-        options.indexOfFirst { opt ->
-          opt.displayMode == displayMode &&
-            (opt.language == selectedLanguage || opt.language == TranslationLanguage.NONE && selectedLanguage == TranslationLanguage.NONE) &&
-            opt.audioMode == audioMode
-        }
-      if (idx >= 0) {
-        idx
-      } else {
-        options.indexOfFirst { opt ->
-          opt.displayMode == displayMode && opt.language == selectedLanguage
-        }.coerceAtLeast(0)
-      }
-    }
-
-  val rowState = rememberLazyListState(initialFirstVisibleItemIndex = activeIndex)
-
-  LaunchedEffect(activeIndex) {
-    val isVisible = rowState.layoutInfo.visibleItemsInfo.any { it.index == activeIndex }
-    if (!isVisible && !rowState.isScrollInProgress) {
-      rowState.animateScrollToItem(activeIndex)
-    }
-  }
-
-  Row(
-    modifier = Modifier.fillMaxWidth().height(50.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(6.dp),
-  ) {
-    // Speaker On/Off Icon Button (replaces text voice pill so user can mute for silent reading)
-    Surface(
-      onClick = onToggleAudioMute,
-      color = if (isAudioMuted) SoftRoseButtonBg else SoftMintButtonBg,
-      shape = RoundedCornerShape(14.dp),
-      border =
-        BorderStroke(
-          width = 1.25.dp,
-          color =
-            if (isAudioMuted) SoftRoseButtonInk.copy(alpha = 0.55f)
-            else DeepForestEmerald.copy(alpha = 0.45f),
-        ),
-      modifier =
-        Modifier.size(48.dp)
-          .testTag("home_speaker_toggle_button"),
-    ) {
-      Box(contentAlignment = Alignment.Center) {
-        Icon(
-          imageVector =
-            if (isAudioMuted) Icons.AutoMirrored.Rounded.VolumeOff
-            else Icons.AutoMirrored.Rounded.VolumeUp,
-          contentDescription = if (isAudioMuted) "اسپيڪر بند (ميوٽ)" else "اسپيڪر چالو",
-          tint = if (isAudioMuted) SoftRoseButtonInk else SoftMintButtonInk,
-          modifier = Modifier.size(22.dp),
-        )
-      }
-    }
-
-    // Compact Small Language Cards Horizontal Sliding Row (Same colors, swipe left/right to pick)
-    LazyRow(
-      state = rowState,
-      horizontalArrangement = Arrangement.spacedBy(7.dp),
-      contentPadding = PaddingValues(horizontal = 2.dp),
-      modifier = Modifier.weight(1f).testTag("language_mode_horizontal_slide_row"),
-    ) {
-      itemsIndexed(options, key = { _, opt -> opt.id }) { idx, option ->
-        val isSelected = idx == activeIndex
-        Card(
-          onClick = {
-            onCombinedModeClick(option.displayMode, option.language, option.audioMode)
-          },
-          shape = RoundedCornerShape(14.dp),
-          colors =
-            CardDefaults.cardColors(
-              containerColor = if (isSelected) SoftGoldButtonBg else IvoryCardSurface,
-            ),
-          border =
-            BorderStroke(
-              width = if (isSelected) 1.75.dp else 1.2.dp,
-              color = if (isSelected) DeepForestEmerald else LightGoldenBorder,
-            ),
-          elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 3.dp else 1.dp),
-          modifier =
-            Modifier.height(48.dp)
-              .testTag("language_mode_slide_card_${option.id}"),
-        ) {
-          Row(
-            modifier = Modifier.fillMaxHeight().padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          Surface(
+            onClick = onToggleAudioMute,
+            color = if (isAudioMuted) SoftRoseButtonBg else SoftMintButtonBg,
+            shape = CircleShape,
+            border =
+              BorderStroke(
+                width = 1.25.dp,
+                color = if (isAudioMuted) SoftRoseButtonInk else LightGoldenBorder,
+              ),
+            modifier = Modifier.size(44.dp).testTag("home_speaker_toggle_button"),
           ) {
-            Icon(
-              imageVector =
-                if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.Translate,
-              contentDescription = null,
-              tint = if (isSelected) DeepForestEmerald else OnGoldContainer,
-              modifier = Modifier.size(16.dp),
-            )
-            Text(
-              text = option.label,
-              fontSize = 13.5.sp,
-              fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Bold,
-              color = if (isSelected) DeepForestEmerald else DeepSepiaInk,
-              maxLines = 1,
-            )
+            Box(contentAlignment = Alignment.Center) {
+              Icon(
+                imageVector =
+                  if (isAudioMuted) Icons.AutoMirrored.Rounded.VolumeOff
+                  else Icons.AutoMirrored.Rounded.VolumeUp,
+                contentDescription = if (isAudioMuted) "اسپيڪر آف" else "اسپيڪر آن",
+                tint = if (isAudioMuted) SoftRoseButtonInk else SoftMintButtonInk,
+                modifier = Modifier.size(21.dp),
+              )
+            }
+          }
+
+          Surface(
+            color = LightGoldenBorder,
+            shape = CircleShape,
+            modifier = Modifier.size(40.dp),
+          ) {
+            Box(contentAlignment = Alignment.Center) {
+              Icon(
+                imageVector = Icons.Rounded.MenuBook,
+                contentDescription = "پڙهو",
+                tint = DeepForestEmerald,
+                modifier = Modifier.size(20.dp),
+              )
+            }
           }
         }
       }
@@ -728,147 +562,170 @@ private fun SurahCardsHorizontalStrip(
     }
   }
 
-  BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-    val cardWidth = maxWidth
-    LazyRow(
-      state = rowState,
-      flingBehavior = rememberSnapFlingBehavior(lazyListState = rowState),
-      modifier = Modifier.fillMaxWidth().testTag("surah_horizontal_slide_row"),
+  Column(
+    modifier = Modifier.fillMaxWidth(),
+    verticalArrangement = Arrangement.spacedBy(4.dp),
+  ) {
+    // Category 1 Header
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-      itemsIndexed(surahs, key = { _, item -> item.number }) { _, surah ->
-        val isSelected = surah.number == selectedSurah.number
-        val cardInitialAyah =
-          if (isSelected) selectedAyahNumber.coerceIn(1, surah.ayahCount) else 1
-        Card(
-          onClick = { onSelectSurah(surah) },
-          shape = RoundedCornerShape(16.dp),
-          colors =
-            CardDefaults.cardColors(
-              containerColor =
-                if (isSelected) DeepForestEmerald else MaterialTheme.colorScheme.surface,
-            ),
-          border =
-            BorderStroke(
-              width = if (isSelected) 2.dp else 1.25.dp,
-              color =
-                if (isSelected) LightGoldenBorder else MaterialTheme.colorScheme.outline,
-            ),
-          elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 4.dp else 1.dp),
-          modifier =
-            Modifier.width(cardWidth)
-              .height(86.dp)
-              .testTag("surah_slide_card_${surah.number}"),
-        ) {
-          Row(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.MenuBook,
+          contentDescription = null,
+          tint = DeepForestEmerald,
+          modifier = Modifier.size(16.dp),
+        )
+        Text(
+          text = "سورة فھرست",
+          fontSize = 14.sp,
+          fontWeight = FontWeight.ExtraBold,
+          color = DeepSepiaInk,
+        )
+      }
+      Text(
+        text = "کاٻي ⇄ ساڄي سلائيڊ (${selectedSurah.number}/114)",
+        fontSize = 11.5.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = MutedUmberInk,
+      )
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+      val cardWidth = maxWidth
+      LazyRow(
+        state = rowState,
+        flingBehavior = rememberSnapFlingBehavior(lazyListState = rowState),
+        modifier = Modifier.fillMaxWidth().testTag("surah_horizontal_slide_row"),
+      ) {
+        itemsIndexed(surahs, key = { _, item -> item.number }) { _, surah ->
+          val isSelected = surah.number == selectedSurah.number
+          val cardInitialAyah =
+            if (isSelected) selectedAyahNumber.coerceIn(1, surah.ayahCount) else 1
+          Card(
+            onClick = { onSelectSurah(surah) },
+            shape = RoundedCornerShape(16.dp),
+            colors =
+              CardDefaults.cardColors(
+                containerColor =
+                  if (isSelected) DeepForestEmerald else MaterialTheme.colorScheme.surface,
+              ),
+            border =
+              BorderStroke(
+                width = if (isSelected) 2.dp else 1.25.dp,
+                color =
+                  if (isSelected) LightGoldenBorder else MaterialTheme.colorScheme.outline,
+              ),
+            elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 4.dp else 1.dp),
+            modifier =
+              Modifier.width(cardWidth)
+                .height(98.dp)
+                .testTag("surah_slide_card_${surah.number}"),
           ) {
-            Column(
-              modifier = Modifier.weight(1f).fillMaxHeight(),
-              verticalArrangement = Arrangement.SpaceBetween,
+            Row(
+              modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+              Column(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                verticalArrangement = Arrangement.SpaceBetween,
               ) {
                 Row(
+                  modifier = Modifier.fillMaxWidth(),
                   verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(6.dp),
+                  horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                  Surface(
-                    color =
-                      if (isSelected) LightGoldenBorder
-                      else MaterialTheme.colorScheme.secondaryContainer,
-                    shape = RoundedCornerShape(8.dp),
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                   ) {
-                    Text(
-                      text = "سورة نمبر ${surah.number}",
-                      fontSize = 11.5.sp,
-                      fontWeight = FontWeight.ExtraBold,
-                      color = if (isSelected) DeepForestEmerald else OnGoldContainer,
-                      maxLines = 1,
-                      modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                    )
+                    Surface(
+                      color =
+                        if (isSelected) LightGoldenBorder
+                        else MaterialTheme.colorScheme.secondaryContainer,
+                      shape = RoundedCornerShape(8.dp),
+                    ) {
+                      Text(
+                        text = "سورة نمبر ${surah.number}",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (isSelected) DeepForestEmerald else OnGoldContainer,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                      )
+                    }
+
+                    Surface(
+                      color =
+                        if (isSelected) Color.White.copy(alpha = 0.16f)
+                        else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                      shape = RoundedCornerShape(8.dp),
+                    ) {
+                      Text(
+                        text = surah.revelationPlaceSindhi,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isSelected) Color(0xFFF6E9C9) else MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                      )
+                    }
                   }
 
-                  Surface(
-                    color =
-                      if (isSelected) Color.White.copy(alpha = 0.16f)
-                      else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                    shape = RoundedCornerShape(8.dp),
-                  ) {
-                    Text(
-                      text = surah.revelationPlaceSindhi,
-                      fontSize = 11.5.sp,
-                      fontWeight = FontWeight.Bold,
-                      color = if (isSelected) Color(0xFFF6E9C9) else MaterialTheme.colorScheme.primary,
-                      maxLines = 1,
-                      modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                    )
-                  }
-                }
-
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
                   Icon(
                     imageVector = Icons.Rounded.SwipeLeft,
                     contentDescription = null,
                     tint =
                       if (isSelected) Color(0xFFF6E9C9).copy(alpha = 0.85f)
                       else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(14.dp),
+                    modifier = Modifier.size(16.dp),
                   )
+                }
+
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
                   Text(
-                    text = "${surah.number}/114",
-                    fontSize = 11.sp,
+                    text = surah.nameArabic,
+                    fontFamily = AmiriFontFamily,
+                    fontSize = 26.sp,
+                    lineHeight = 32.sp,
                     fontWeight = FontWeight.Bold,
+                    color = if (isSelected) Color.White else DeepSepiaInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                  )
+                  Spacer(Modifier.width(8.dp))
+                  Text(
+                    text = "آيتون ${surah.ayahCount}",
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
                     color =
                       if (isSelected) Color(0xFFF6E9C9)
-                      else MaterialTheme.colorScheme.onSurfaceVariant,
+                      else MaterialTheme.colorScheme.primary,
                     maxLines = 1,
                   )
                 }
               }
 
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-              ) {
-                Text(
-                  text = surah.nameArabic,
-                  fontFamily = AmiriFontFamily,
-                  fontSize = 22.sp,
-                  fontWeight = FontWeight.Bold,
-                  color = if (isSelected) Color.White else DeepSepiaInk,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                  modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                  text = "آيتون ${surah.ayahCount}",
-                  fontSize = 12.sp,
-                  fontWeight = FontWeight.Bold,
-                  color =
-                    if (isSelected) Color(0xFFF6E9C9)
-                    else MaterialTheme.colorScheme.primary,
-                  maxLines = 1,
-                )
-              }
+              SurahCardAyahWheel(
+                surah = surah,
+                isSurahSelected = isSelected,
+                externalAyahNumber = cardInitialAyah,
+                onAyahSelected = { chosenAyah -> onSelectSurahAndAyah(surah, chosenAyah) },
+                onOpenChosenAyah = { chosenAyah -> onOpenSurahAndAyahReader(surah, chosenAyah) },
+              )
             }
-
-            SurahCardAyahWheel(
-              surah = surah,
-              isSurahSelected = isSelected,
-              externalAyahNumber = cardInitialAyah,
-              onAyahSelected = { chosenAyah -> onSelectSurahAndAyah(surah, chosenAyah) },
-              onOpenChosenAyah = { chosenAyah -> onOpenSurahAndAyahReader(surah, chosenAyah) },
-            )
           }
         }
       }
@@ -947,15 +804,15 @@ private fun SurahCardAyahWheel(
     color = containerBg,
     border = BorderStroke(1.5.dp, LightGoldenBorder),
     modifier =
-      Modifier.width(56.dp)
-        .height(72.dp)
+      Modifier.width(58.dp)
+        .height(78.dp)
         .testTag("surah_ayah_wheel_${surah.number}"),
   ) {
     Box(modifier = Modifier.fillMaxSize()) {
       LazyColumn(
         state = wheelState,
         flingBehavior = rememberSnapFlingBehavior(lazyListState = wheelState),
-        contentPadding = PaddingValues(vertical = 24.dp),
+        contentPadding = PaddingValues(vertical = 26.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.fillMaxSize(),
       ) {
@@ -965,7 +822,7 @@ private fun SurahCardAyahWheel(
           Box(
             modifier =
               Modifier.fillMaxWidth()
-                .height(24.dp)
+                .height(26.dp)
                 .clickable {
                   pendingUserDrag = false
                   if (isCenter && latestSelected && latestExternal == ayahNum) {
@@ -980,7 +837,7 @@ private fun SurahCardAyahWheel(
           ) {
             Text(
               text = ayahNum.toString(),
-              fontSize = if (isCenter) 14.5.sp else 11.sp,
+              fontSize = if (isCenter) 15.5.sp else 11.5.sp,
               fontWeight = if (isCenter) FontWeight.ExtraBold else FontWeight.Medium,
               color = if (isCenter) activeSilverColor else mutedSilverColor,
               style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Ltr),
@@ -991,16 +848,15 @@ private fun SurahCardAyahWheel(
         }
       }
 
-      // Golden focus frame lines around the centered selected Ayah number
       HorizontalDivider(
         thickness = 1.dp,
         color = LightGoldenBorder.copy(alpha = 0.72f),
-        modifier = Modifier.align(Alignment.TopCenter).padding(top = 24.dp, start = 6.dp, end = 6.dp),
+        modifier = Modifier.align(Alignment.TopCenter).padding(top = 26.dp, start = 6.dp, end = 6.dp),
       )
       HorizontalDivider(
         thickness = 1.dp,
         color = LightGoldenBorder.copy(alpha = 0.72f),
-        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp, start = 6.dp, end = 6.dp),
+        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 26.dp, start = 6.dp, end = 6.dp),
       )
     }
   }
@@ -1011,10 +867,12 @@ private fun QariCardsHorizontalStrip(
   reciters: List<Reciter>,
   selectedReciter: Reciter,
   onSelectReciter: (Reciter) -> Unit,
+  onOpenAddLocalQari: () -> Unit,
+  onDeleteLocalQari: (Reciter) -> Unit,
 ) {
   val list =
     remember(reciters, selectedReciter.id) {
-      val top = reciters.take(24)
+      val top = reciters.take(28)
       if (top.any { it.id == selectedReciter.id }) top else listOf(selectedReciter) + top
     }
   val initialIdx = list.indexOfFirst { it.id == selectedReciter.id }.coerceAtLeast(0)
@@ -1041,7 +899,7 @@ private fun QariCardsHorizontalStrip(
           val itemCenter = item.offset + item.size / 2
           (itemCenter - viewportCenter).absoluteValue
         }
-      val idx = (centeredItem?.index ?: rowState.firstVisibleItemIndex).coerceIn(0, (list.lastIndex).coerceAtLeast(0))
+      val idx = (centeredItem?.index ?: rowState.firstVisibleItemIndex).coerceAtLeast(0)
       Triple(rowState.isScrollInProgress, pendingRowUserDrag, idx)
     }
       .distinctUntilChanged()
@@ -1072,123 +930,260 @@ private fun QariCardsHorizontalStrip(
     }
   }
 
-  BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-    val cardWidth = maxWidth
-    LazyRow(
-      state = rowState,
-      flingBehavior = rememberSnapFlingBehavior(lazyListState = rowState),
-      modifier = Modifier.fillMaxWidth().testTag("qari_horizontal_slide_row"),
+  Column(
+    modifier = Modifier.fillMaxWidth(),
+    verticalArrangement = Arrangement.spacedBy(4.dp),
+  ) {
+    // Category 2 Header: Chosen Qaris + '+' Add Local Qari pill
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-      items(list, key = { it.id }) { reciter ->
-        val isSelected = reciter.id == selectedReciter.id
-        Card(
-          onClick = { onSelectReciter(reciter) },
-          shape = RoundedCornerShape(16.dp),
-          colors =
-            CardDefaults.cardColors(
-              containerColor = if (isSelected) QariSelectedCardTint else QariCardTint,
-            ),
-          border =
-            BorderStroke(
-              width = if (isSelected) 2.dp else 1.25.dp,
-              color =
-                if (isSelected) MaterialTheme.colorScheme.secondary
-                else LightGoldenBorder.copy(alpha = 0.75f),
-            ),
-          elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 3.dp else 1.dp),
-          modifier =
-            Modifier.width(cardWidth)
-              .height(74.dp)
-              .testTag("qari_slide_card_${reciter.id}"),
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.RecordVoiceOver,
+          contentDescription = null,
+          tint = OnGoldContainer,
+          modifier = Modifier.size(16.dp),
+        )
+        Text(
+          text = "دنيا جا چونڊ قاري",
+          fontSize = 14.sp,
+          fontWeight = FontWeight.ExtraBold,
+          color = DeepSepiaInk,
+        )
+      }
+
+      Surface(
+        onClick = onOpenAddLocalQari,
+        shape = RoundedCornerShape(999.dp),
+        color = SoftGoldButtonBg,
+        border = BorderStroke(1.dp, LightGoldenBorder),
+        modifier =
+          Modifier.defaultMinSize(minHeight = 30.dp)
+            .testTag("add_local_qari_header_button"),
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-          Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 7.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
+          Icon(
+            imageVector = Icons.Rounded.Mic,
+            contentDescription = "مقامي قاري رڪارڊ ڪريو",
+            tint = DeepForestEmerald,
+            modifier = Modifier.size(14.dp),
+          )
+          Text(
+            text = "مقامي قاري +",
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = OnGoldContainer,
+          )
+        }
+      }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+      val cardWidth = maxWidth
+      LazyRow(
+        state = rowState,
+        flingBehavior = rememberSnapFlingBehavior(lazyListState = rowState),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().testTag("qari_horizontal_slide_row"),
+      ) {
+        items(list, key = { it.id }) { reciter ->
+          val isSelected = reciter.id == selectedReciter.id
+          Card(
+            onClick = { onSelectReciter(reciter) },
+            shape = RoundedCornerShape(16.dp),
+            colors =
+              CardDefaults.cardColors(
+                containerColor = if (isSelected) QariSelectedCardTint else QariCardTint,
+              ),
+            border =
+              BorderStroke(
+                width = if (isSelected) 2.dp else 1.25.dp,
+                color =
+                  if (isSelected) MaterialTheme.colorScheme.secondary
+                  else LightGoldenBorder.copy(alpha = 0.75f),
+              ),
+            elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 3.dp else 1.dp),
+            modifier =
+              Modifier.width(cardWidth)
+                .height(88.dp)
+                .testTag("qari_slide_card_${reciter.id}"),
           ) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.SpaceBetween,
+            Column(
+              modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
+              verticalArrangement = Arrangement.SpaceBetween,
             ) {
               Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
               ) {
-                Box(
-                  modifier =
-                    Modifier.size(24.dp)
-                      .clip(CircleShape)
-                      .background(
-                        if (isSelected) MaterialTheme.colorScheme.secondary
-                        else MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                      ),
-                  contentAlignment = Alignment.Center,
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                  Icon(
-                    imageVector = Icons.Rounded.Person,
-                    contentDescription = null,
-                    tint = if (isSelected) Color.White else MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(15.dp),
+                  Box(
+                    modifier =
+                      Modifier.size(26.dp)
+                        .clip(CircleShape)
+                        .background(
+                          if (isSelected) MaterialTheme.colorScheme.secondary
+                          else MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                        ),
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    Icon(
+                      imageVector = if (reciter.isLocalCustom) Icons.Rounded.Mic else Icons.Rounded.Person,
+                      contentDescription = null,
+                      tint = if (isSelected) Color.White else MaterialTheme.colorScheme.primary,
+                      modifier = Modifier.size(16.dp),
+                    )
+                  }
+                  Text(
+                    text = if (reciter.isLocalCustom) "مقامي قاري رڪارڊنگ" else "مشهور قاري",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = OnGoldContainer,
                   )
                 }
+
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                  Surface(
+                    color =
+                      if (isSelected) MaterialTheme.colorScheme.primary
+                      else Color.White.copy(alpha = 0.85f),
+                    shape = RoundedCornerShape(8.dp),
+                  ) {
+                    Row(
+                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Rounded.Public,
+                        contentDescription = null,
+                        tint = if (isSelected) Color.White else OnGoldContainer,
+                        modifier = Modifier.size(13.dp),
+                      )
+                      Text(
+                        text = reciter.countrySindhi,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isSelected) Color.White else OnGoldContainer,
+                        maxLines = 1,
+                      )
+                    }
+                  }
+
+                  if (reciter.isLocalCustom) {
+                    Surface(
+                      onClick = { onDeleteLocalQari(reciter) },
+                      color = SoftRoseButtonBg,
+                      shape = CircleShape,
+                      modifier =
+                        Modifier.size(28.dp)
+                          .testTag("delete_local_qari_${reciter.id}"),
+                    ) {
+                      Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                          imageVector = Icons.Rounded.DeleteOutline,
+                          contentDescription = "مقامي قاري هٽايو",
+                          tint = SoftRoseButtonInk,
+                          modifier = Modifier.size(16.dp),
+                        )
+                      }
+                    }
+                  }
+                }
+              }
+
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
                 Text(
-                  text = "مشهور قاري",
-                  fontSize = 12.sp,
+                  text = reciter.name,
+                  fontFamily = AmiriFontFamily,
+                  fontSize = 25.sp,
+                  lineHeight = 30.sp,
                   fontWeight = FontWeight.Bold,
+                  color = DeepSepiaInk,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                Icon(
+                  imageVector = Icons.Rounded.SwipeLeft,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(16.dp),
+                )
+              }
+            }
+          }
+        }
+
+        // Trailing '+' Card at end of Qari slide row for recording/adding a Local Qari
+        item(key = "add_local_qari_card") {
+          Card(
+            onClick = onOpenAddLocalQari,
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = SoftGoldButtonBg),
+            border = BorderStroke(1.5.dp, LightGoldenBorder),
+            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+            modifier =
+              Modifier.width(cardWidth)
+                .height(88.dp)
+                .testTag("add_local_qari_card"),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.Center,
+            ) {
+              Surface(
+                color = DeepForestEmerald,
+                shape = CircleShape,
+                modifier = Modifier.size(44.dp),
+              ) {
+                Box(contentAlignment = Alignment.Center) {
+                  Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = "مقامي قاري شامل ڪريو",
+                    tint = Color.White,
+                    modifier = Modifier.size(26.dp),
+                  )
+                }
+              }
+              Spacer(Modifier.width(12.dp))
+              Column {
+                Text(
+                  text = "مقامي قاري جو آواز شامل ڪريو +",
+                  fontSize = 16.sp,
+                  fontWeight = FontWeight.ExtraBold,
+                  color = DeepForestEmerald,
+                )
+                Text(
+                  text = "رڪارڊ ڪريو يا فون مان تلاوت شامل ڪريو",
+                  fontSize = 12.5.sp,
+                  fontWeight = FontWeight.SemiBold,
                   color = OnGoldContainer,
                 )
               }
-
-              Surface(
-                color =
-                  if (isSelected) MaterialTheme.colorScheme.primary
-                  else Color.White.copy(alpha = 0.85f),
-                shape = RoundedCornerShape(8.dp),
-              ) {
-                Row(
-                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                  Icon(
-                    imageVector = Icons.Rounded.Public,
-                    contentDescription = null,
-                    tint = if (isSelected) Color.White else OnGoldContainer,
-                    modifier = Modifier.size(12.dp),
-                  )
-                  Text(
-                    text = "ملڪ: ${reciter.countrySindhi}",
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (isSelected) Color.White else OnGoldContainer,
-                    maxLines = 1,
-                  )
-                }
-              }
-            }
-
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-              Text(
-                text = reciter.name,
-                fontFamily = AmiriFontFamily,
-                fontSize = 21.sp,
-                fontWeight = FontWeight.Bold,
-                color = DeepSepiaInk,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-              )
-              Spacer(Modifier.width(8.dp))
-              Icon(
-                imageVector = Icons.Rounded.SwipeLeft,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(15.dp),
-              )
             }
           }
         }

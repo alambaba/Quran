@@ -106,6 +106,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.SurahCatalog
 import com.example.model.AudioTranslationMode
 import com.example.model.AyahItem
+import com.example.model.CombinedLanguageMenuOption
 import com.example.model.PlaybackPhase
 import com.example.model.PlaybackUiState
 import com.example.model.ReaderDisplayMode
@@ -154,6 +155,9 @@ fun FullScreenSurahReaderScreen(
   onNavigateHome: () -> Unit = onBack,
   onToggleAudioMute: () -> Unit = {},
   onSelectQuickLanguage: (TranslationLanguage) -> Unit = {},
+  onCombinedModeClick: (ReaderDisplayMode, TranslationLanguage, AudioTranslationMode) -> Unit = { _, lang, _ ->
+    onSelectQuickLanguage(lang)
+  },
   onSelectSurah: (SurahInfo) -> Unit,
   onOpenArabicQariPicker: () -> Unit,
   onOpenVoiceSettings: () -> Unit,
@@ -185,6 +189,10 @@ fun FullScreenSurahReaderScreen(
   var isTopLanguageMenuOpen by remember { mutableStateOf(false) }
   var isImmersiveLanguageMenuOpen by remember { mutableStateOf(false) }
   var isRtlMushafPaging by remember { mutableStateOf(true) }
+  val activeCombinedOption =
+    remember(displayMode, selectedLanguage, audioMode) {
+      CombinedLanguageMenuOption.resolveActive(displayMode, selectedLanguage, audioMode)
+    }
 
   val isThisSurahPlaying = playback.isVisible && playback.surah?.number == surah.number
   val activeAyahNum = if (isThisSurahPlaying) playback.currentAyahNumber else null
@@ -535,21 +543,18 @@ fun FullScreenSurahReaderScreen(
                   expanded = isTopLanguageMenuOpen,
                   onDismissRequest = { isTopLanguageMenuOpen = false },
                 ) {
-                  listOf(
-                    TranslationLanguage.SINDHI to "سنڌي ترجمو",
-                    TranslationLanguage.URDU to "اردو ترجمو",
-                    TranslationLanguage.ENGLISH to "English Translation",
-                    TranslationLanguage.NONE to "خالي عربي (صرف تلاوت)",
-                  ).forEach { (lang, label) ->
+                  CombinedLanguageMenuOption.allOptions.forEach { opt ->
+                    val isSelected = opt.id == activeCombinedOption.id
                     DropdownMenuItem(
+                      modifier = Modifier.testTag("reader_globe_lang_option_${opt.id}"),
                       text = {
                         Text(
-                          text = label,
-                          fontWeight = if (selectedLanguage == lang) FontWeight.Bold else FontWeight.Medium,
+                          text = opt.label,
+                          fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                         )
                       },
                       leadingIcon = {
-                        if (selectedLanguage == lang) {
+                        if (isSelected) {
                           Icon(
                             imageVector = Icons.Rounded.Check,
                             contentDescription = null,
@@ -559,7 +564,7 @@ fun FullScreenSurahReaderScreen(
                       },
                       onClick = {
                         isTopLanguageMenuOpen = false
-                        onSelectQuickLanguage(lang)
+                        onCombinedModeClick(opt.displayMode, opt.language, opt.audioMode)
                       },
                     )
                   }
@@ -1375,21 +1380,18 @@ fun FullScreenSurahReaderScreen(
             expanded = isImmersiveLanguageMenuOpen,
             onDismissRequest = { isImmersiveLanguageMenuOpen = false },
           ) {
-            listOf(
-              TranslationLanguage.SINDHI to "سنڌي ترجمو",
-              TranslationLanguage.URDU to "اردو ترجمو",
-              TranslationLanguage.ENGLISH to "English Translation",
-              TranslationLanguage.NONE to "خالي عربي (صرف تلاوت)",
-            ).forEach { (lang, label) ->
+            CombinedLanguageMenuOption.allOptions.forEach { opt ->
+              val isSelected = opt.id == activeCombinedOption.id
               DropdownMenuItem(
+                modifier = Modifier.testTag("immersive_globe_lang_option_${opt.id}"),
                 text = {
                   Text(
-                    text = label,
-                    fontWeight = if (selectedLanguage == lang) FontWeight.Bold else FontWeight.Medium,
+                    text = opt.label,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                   )
                 },
                 leadingIcon = {
-                  if (selectedLanguage == lang) {
+                  if (isSelected) {
                     Icon(
                       imageVector = Icons.Rounded.Check,
                       contentDescription = null,
@@ -1399,7 +1401,7 @@ fun FullScreenSurahReaderScreen(
                 },
                 onClick = {
                   isImmersiveLanguageMenuOpen = false
-                  onSelectQuickLanguage(lang)
+                  onCombinedModeClick(opt.displayMode, opt.language, opt.audioMode)
                 },
               )
             }
