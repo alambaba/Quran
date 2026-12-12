@@ -48,6 +48,12 @@ data class AlQuranSingleEditionResponse(
 )
 
 @JsonClass(generateAdapter = true)
+data class AlQuranSingleAyahMultiResponse(
+  val code: Int = 0,
+  val data: List<AlQuranAyahDto> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
 data class AlQuranSurahEditionDto(
   val number: Int = 0,
   val ayahs: List<AlQuranAyahDto> = emptyList(),
@@ -104,6 +110,12 @@ interface AlQuranCloudApi {
     @Path("surahNumber") surahNumber: Int,
     @Path("edition") edition: String,
   ): AlQuranSingleEditionResponse
+
+  @GET("ayah/{surahNumber}:{ayahNumber}/editions/quran-uthmani,sd.amroti,ur.jalandhry,en.sahih")
+  suspend fun getSingleAyahMultiEdition(
+    @Path("surahNumber") surahNumber: Int,
+    @Path("ayahNumber") ayahNumber: Int,
+  ): AlQuranSingleAyahMultiResponse
 }
 
 @JsonClass(generateAdapter = true)

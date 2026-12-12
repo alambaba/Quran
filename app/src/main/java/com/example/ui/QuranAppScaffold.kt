@@ -202,6 +202,7 @@ fun QuranAppNavigation(
     if (ayahNumber != null) {
       viewModel.setPendingTargetAyah(ayahNumber)
     }
+    viewModel.ensureSelectedSurahLoaded()
     viewModel.setWordByWordEnabled(false)
     viewModel.setImmersiveFullScreen(true)
     if (navController.currentDestination?.route != ROUTE_FULLSCREEN_READER) {
@@ -657,6 +658,7 @@ fun QuranAppNavigation(
         openFullScreenReaderForPlay()
       },
       onOpenReader = {
+        viewModel.ensureSelectedSurahLoaded()
         viewModel.setWordByWordEnabled(false)
         navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
       },

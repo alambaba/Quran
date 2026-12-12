@@ -749,6 +749,65 @@ class QuranPlaybackController(
     }
   }
 
+  fun upgradeSingleAyahQueueToFullSurah(
+    reciter: Reciter,
+    surah: SurahInfo,
+    audioMode: AudioTranslationMode,
+    fullAyahs: List<AyahItem>,
+    arabicAyahAudioMap: Map<Int, String>,
+  ) {
+    if (fullAyahs.size <= 1) return
+    val currentState = _state.value
+    if (!currentState.isVisible ||
+      currentState.isStopped ||
+      currentState.surah?.number != surah.number ||
+      currentState.reciter?.id != reciter.id ||
+      currentState.audioMode != audioMode
+    ) {
+      return
+    }
+    activeAyahs = fullAyahs
+    activeArabicAudioUrls = arabicAyahAudioMap
+
+    if (isSindhiInterleavedActive) {
+      val currentAyahNum = sindhiQueue.getOrNull(sindhiQueueIndex)?.numberInSurah
+        ?: currentState.currentAyahNumber
+        ?: 1
+      sindhiQueue = fullAyahs
+      sindhiArabicAudioUrls = arabicAyahAudioMap
+      val newIdx = fullAyahs.indexOfFirst { it.numberInSurah == currentAyahNum }
+      if (newIdx >= 0) {
+        sindhiQueueIndex = newIdx
+      }
+      return
+    }
+
+    val player = mediaController ?: return
+    val currentMediaId = player.currentMediaItem?.mediaId.orEmpty()
+    if (!currentMediaId.startsWith("ayah:")) return
+    val currentAyahNum = currentMediaId.split(":").getOrNull(1)?.toIntOrNull()
+      ?: currentState.currentAyahNumber
+      ?: return
+
+    val fullItems = buildSyncedPlaylist(reciter, surah, audioMode, fullAyahs, arabicAyahAudioMap)
+    val anchorPrefix = "ayah:$currentAyahNum:"
+    val anchorStart = fullItems.indexOfFirst { it.mediaId.startsWith(anchorPrefix) }
+    if (anchorStart < 0) return
+
+    var anchorEnd = anchorStart
+    while (anchorEnd < fullItems.size && fullItems[anchorEnd].mediaId.startsWith(anchorPrefix)) {
+      anchorEnd++
+    }
+    val beforeItems = fullItems.subList(0, anchorStart)
+    val afterItems = fullItems.subList(anchorEnd, fullItems.size)
+    if (beforeItems.isNotEmpty() && player.currentMediaItemIndex == 0) {
+      player.addMediaItems(0, beforeItems)
+    }
+    if (afterItems.isNotEmpty()) {
+      player.addMediaItems(afterItems)
+    }
+  }
+
   fun playSampleAudioFile(file: File, title: String, subtitle: String) {
     stopPlayback()
     hasAttemptedCodecRecovery = false

@@ -237,4 +237,36 @@ object SurahCatalog {
       else -> null
     }
   }
+
+  fun globalAyahNumber(surahNumber: Int, ayahNumber: Int): Int {
+    val priorAyahs =
+      allSurahs
+        .asSequence()
+        .filter { it.number < surahNumber }
+        .sumOf { it.ayahCount }
+    return (priorAyahs + ayahNumber).coerceIn(1, 6236)
+  }
+
+  fun directAyahAudioUrl(
+    reciter: Reciter,
+    surahNumber: Int,
+    ayahNumber: Int,
+    globalNumber: Int = globalAyahNumber(surahNumber, ayahNumber),
+  ): String? {
+    val everyAyahFolder = resolveEveryAyahFolder(reciter)
+    if (!everyAyahFolder.isNullOrBlank()) {
+      val surahPadded = surahNumber.toString().padStart(3, '0')
+      val ayahPadded = ayahNumber.toString().padStart(3, '0')
+      return "https://everyayah.com/data/$everyAyahFolder/${surahPadded}${ayahPadded}.mp3"
+    }
+    val edition = resolveAyahEdition(reciter)
+    if (!edition.isNullOrBlank()) {
+      return "https://cdn.islamic.network/quran/audio/128/$edition/$globalNumber.mp3"
+    }
+    return if (reciter.id == "afs" || reciter.serverUrl.isBlank()) {
+      "https://cdn.islamic.network/quran/audio/128/ar.alafasy/$globalNumber.mp3"
+    } else {
+      null
+    }
+  }
 }

@@ -776,26 +776,9 @@ class QuranRepository(
             QuranNetworkClients.alQuranCloudApi.getArabicAndUrduSurah(surahNumber)
           }
           val sindhiDeferred = async { fetchSindhiVerses(surahNumber) }
-          val urduAudioDeferred = async {
-            try {
-              QuranNetworkClients.alQuranCloudApi
-                .getUrduAudioSurah(surahNumber)
-                .data
-                ?.ayahs
-                ?.associate { it.numberInSurah to it.audio }
-                ?: emptyMap()
-            } catch (_: Exception) {
-              emptyMap()
-            }
-          }
-          val wordsUrduDeferred = async { fetchChapterWordByWord(surahNumber, "ur") }
-          val wordsEnglishDeferred = async { fetchChapterWordByWord(surahNumber, "en") }
 
           val multiResp = multiDeferred.await()
           val sindhiMap = sindhiDeferred.await()
-          val urduAudioMap = urduAudioDeferred.await()
-          val wordsUrduByAyah = wordsUrduDeferred.await()
-          val wordsEnglishByAyah = wordsEnglishDeferred.await()
 
           val arabicAyahs = multiResp.data.getOrNull(0)?.ayahs.orEmpty()
           val urduAyahs = multiResp.data.getOrNull(1)?.ayahs.orEmpty()
@@ -812,9 +795,9 @@ class QuranRepository(
                 arabicText = ayah.text,
                 urduText = urdu,
                 sindhiText = sindhi,
-                remoteWords = wordsUrduByAyah[ayah.numberInSurah].orEmpty(),
+                remoteWords = emptyList(),
                 englishText = english,
-                remoteEnglishWords = wordsEnglishByAyah[ayah.numberInSurah].orEmpty(),
+                remoteEnglishWords = emptyList(),
               )
             AyahItem(
               numberInSurah = ayah.numberInSurah,
@@ -823,7 +806,7 @@ class QuranRepository(
               sindhiText = sindhi,
               urduText = urdu,
               englishText = english,
-              urduAudioUrl = urduAudioMap[ayah.numberInSurah],
+              urduAudioUrl = "https://cdn.islamic.network/quran/audio/64/ur.khan/${ayah.number}.mp3",
               juz = ayah.juz,
               page = ayah.page,
               ruku = ayah.ruku,
@@ -871,6 +854,115 @@ class QuranRepository(
           Result.failure(e)
         }
       }
+    }
+
+  suspend fun fetchSingleAyah(
+    surahNumber: Int,
+    ayahNumber: Int,
+  ): Result<AyahItem> =
+    withContext(Dispatchers.IO) {
+      surahAyahsMemoryCache[surahNumber]
+        ?.firstOrNull { it.numberInSurah == ayahNumber }
+        ?.let { return@withContext Result.success(it) }
+
+      val cachedRow =
+        runCatching {
+          dao.getCachedAyahs(surahNumber).firstOrNull { it.numberInSurah == ayahNumber }
+        }.getOrNull()
+      if (cachedRow != null && !cachedRow.arabicText.isBlank()) {
+        return@withContext Result.success(cachedRow.toModel())
+      }
+
+      try {
+        val resp =
+          QuranNetworkClients.alQuranCloudApi.getSingleAyahMultiEdition(
+            surahNumber = surahNumber,
+            ayahNumber = ayahNumber,
+          )
+        val arabicDto = resp.data.getOrNull(0)
+        val sindhiText = resp.data.getOrNull(1)?.text?.takeIf { it.isNotBlank() }
+        val urduText = resp.data.getOrNull(2)?.text?.takeIf { it.isNotBlank() }
+        val englishText = resp.data.getOrNull(3)?.text?.takeIf { it.isNotBlank() }
+        val globalNum =
+          arabicDto?.number?.takeIf { it > 0 }
+            ?: SurahCatalog.globalAyahNumber(surahNumber, ayahNumber)
+        val arabicText = arabicDto?.text.orEmpty()
+        val item =
+          AyahItem(
+            numberInSurah = ayahNumber,
+            globalNumber = globalNum,
+            arabicText = arabicText,
+            sindhiText = sindhiText,
+            urduText = urduText,
+            englishText = englishText,
+            urduAudioUrl = "https://cdn.islamic.network/quran/audio/64/ur.khan/$globalNum.mp3",
+            juz = arabicDto?.juz ?: 0,
+            page = arabicDto?.page ?: 0,
+            ruku = arabicDto?.ruku ?: 0,
+            manzil = arabicDto?.manzil ?: 0,
+            hizbQuarter = arabicDto?.hizbQuarter ?: 0,
+            words =
+              WordAlignmentHelper.buildAyahWords(
+                arabicText = arabicText,
+                urduText = urduText,
+                sindhiText = sindhiText,
+                remoteWords = emptyList(),
+                englishText = englishText,
+              ),
+          )
+        Result.success(item)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        // Fallback minimal ayah with exact globalNumber so audio still plays immediately even on limited connectivity
+        val globalNum = SurahCatalog.globalAyahNumber(surahNumber, ayahNumber)
+        Result.success(
+          AyahItem(
+            numberInSurah = ayahNumber,
+            globalNumber = globalNum,
+            arabicText = "",
+            sindhiText = null,
+            urduText = null,
+            englishText = null,
+            urduAudioUrl = "https://cdn.islamic.network/quran/audio/64/ur.khan/$globalNum.mp3",
+          )
+        )
+      }
+    }
+
+  suspend fun enrichSurahWordsFromQuranCom(
+    surahNumber: Int,
+    ayahs: List<AyahItem>,
+  ): List<AyahItem>? =
+    withContext(Dispatchers.IO) {
+      if (ayahs.isEmpty()) return@withContext null
+      val wordsUrduDeferred = async { fetchChapterWordByWord(surahNumber, "ur") }
+      val wordsEnglishDeferred = async { fetchChapterWordByWord(surahNumber, "en") }
+      val wordsUrduByAyah = wordsUrduDeferred.await()
+      val wordsEnglishByAyah = wordsEnglishDeferred.await()
+      if (wordsUrduByAyah.isEmpty() && wordsEnglishByAyah.isEmpty()) return@withContext null
+
+      val updated =
+        ayahs.map { ayah ->
+          val remoteUr = wordsUrduByAyah[ayah.numberInSurah].orEmpty()
+          val remoteEn = wordsEnglishByAyah[ayah.numberInSurah].orEmpty()
+          if (remoteUr.isEmpty() && remoteEn.isEmpty()) {
+            ayah
+          } else {
+            val mergedWords =
+              WordAlignmentHelper.buildAyahWords(
+                arabicText = ayah.arabicText,
+                urduText = ayah.urduText,
+                sindhiText = ayah.sindhiText,
+                remoteWords = remoteUr,
+                englishText = ayah.englishText,
+                remoteEnglishWords = remoteEn,
+              )
+            ayah.copy(words = mergedWords)
+          }
+        }
+      surahAyahsMemoryCache[surahNumber] = updated
+      updated
     }
 
   suspend fun enrichSurahWordsWithAi(
@@ -1036,6 +1128,28 @@ class QuranRepository(
       } ?: url
     }
 
+  fun resolveSingleAyahAudioUrl(
+    surahNumber: Int,
+    ayahNumber: Int,
+    globalNumber: Int,
+    reciter: Reciter,
+  ): String? {
+    if (reciter.isLocalCustom || reciter.id.startsWith("local_qari_")) {
+      return getLocalQariAudioMap(reciter.id, surahNumber)[ayahNumber]
+    }
+    getAutoCachedAyahFileIfExists(reciter.id, surahNumber, ayahNumber)?.let { localFile ->
+      return Uri.fromFile(localFile).toString()
+    }
+    val diskUrl = loadCachedUrlMap(reciter.id, surahNumber)[ayahNumber]
+    if (!diskUrl.isNullOrBlank()) return diskUrl
+    return SurahCatalog.directAyahAudioUrl(
+      reciter = reciter,
+      surahNumber = surahNumber,
+      ayahNumber = ayahNumber,
+      globalNumber = globalNumber,
+    )
+  }
+
   suspend fun fetchReciterAyahAudioMap(
     surahNumber: Int,
     reciter: Reciter,
@@ -1051,34 +1165,7 @@ class QuranRepository(
         return@withContext resolveCachedAyahUrls(reciter.id, surahNumber, diskMap)
       }
 
-      val edition = SurahCatalog.resolveAyahEdition(reciter)
-      val remoteMap =
-        if (!edition.isNullOrBlank()) {
-          try {
-            QuranNetworkClients.alQuranCloudApi
-              .getSurahByEdition(surahNumber, edition)
-              .data
-              ?.ayahs
-              ?.mapNotNull { dto ->
-                val url = dto.audio?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                dto.numberInSurah to url
-              }
-              ?.toMap()
-              ?: emptyMap()
-          } catch (e: CancellationException) {
-            throw e
-          } catch (_: Exception) {
-            emptyMap()
-          }
-        } else {
-          emptyMap()
-        }
-
-      if (remoteMap.isNotEmpty()) {
-        persistCachedUrlMap(reciter.id, surahNumber, remoteMap)
-        return@withContext resolveCachedAyahUrls(reciter.id, surahNumber, remoteMap)
-      }
-
+      // Compute ayah URLs locally in 0ms whenever reciter EveryAyah folder or edition is known
       val everyAyahFolder = SurahCatalog.resolveEveryAyahFolder(reciter)
       if (!everyAyahFolder.isNullOrBlank()) {
         val surahPadded = surahNumber.toString().padStart(3, '0')
@@ -1091,6 +1178,17 @@ class QuranRepository(
         return@withContext resolveCachedAyahUrls(reciter.id, surahNumber, generatedMap)
       }
 
+      val edition = SurahCatalog.resolveAyahEdition(reciter)
+      if (!edition.isNullOrBlank()) {
+        val directEditionMap =
+          ayahs.associate { ayah ->
+            ayah.numberInSurah to
+              "https://cdn.islamic.network/quran/audio/128/$edition/${ayah.globalNumber}.mp3"
+          }
+        persistCachedUrlMap(reciter.id, surahNumber, directEditionMap)
+        return@withContext resolveCachedAyahUrls(reciter.id, surahNumber, directEditionMap)
+      }
+
       if (reciter.id == "afs" || reciter.serverUrl.isBlank()) {
         val fallbackMap =
           ayahs.associate { ayah ->
@@ -1101,6 +1199,25 @@ class QuranRepository(
         resolveCachedAyahUrls(reciter.id, surahNumber, fallbackMap)
       } else {
         emptyMap()
+      }
+    }
+
+  suspend fun precacheSingleAyahAudio(
+    reciter: Reciter,
+    surahNumber: Int,
+    ayahNumber: Int,
+    audioUrl: String,
+  ) =
+    withContext(Dispatchers.IO) {
+      if (reciter.isLocalCustom || reciter.id.startsWith("local_qari_")) return@withContext
+      if (audioUrl.isBlank() || audioUrl.startsWith("file://")) return@withContext
+      delay(800L)
+      val surahPadded = surahNumber.toString().padStart(3, '0')
+      val ayahPadded = ayahNumber.toString().padStart(3, '0')
+      val destAyah = File(autoAyahAudioDir, "${safeToken(reciter.id)}_${surahPadded}_${ayahPadded}.mp3")
+      if (!isValidAudioFile(destAyah)) {
+        if (destAyah.exists()) runCatching { destAyah.delete() }
+        downloadUrlToFileSilently(audioUrl, destAyah)
       }
     }
 
