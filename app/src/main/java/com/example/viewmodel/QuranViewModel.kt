@@ -881,10 +881,28 @@ class QuranViewModel(
 
     fun setAudioMuted(muted: Boolean) {
         _isAudioMuted.value = muted
-        playbackController.setMuted(muted)
-        _statusMessage.value =
-            if (muted) "ميوٽ فعال: هاڻي توهان بغير آواز جي سڪون سان پڙهي سگهو ٿا"
-            else "آواز چالو ڪيو ويو"
+        if (muted) {
+            playbackController.setMuted(true)
+            _statusMessage.value = "اسپيڪر آف: هاڻي توهان بغير آواز جي سڪون سان پڙهي سگهو ٿا"
+            return
+        }
+        val current = playbackState.value
+        val desiredAyah =
+            (_pendingTargetAyah.value ?: _currentReaderAyah.value)
+                .coerceIn(1, _selectedSurah.value.ayahCount)
+        val sameContext =
+            current.isVisible &&
+                !current.isStopped &&
+                current.surah?.number == _selectedSurah.value.number &&
+                current.reciter?.id == _selectedReciter.value.id &&
+                current.audioMode == _audioMode.value &&
+                (_pendingTargetAyah.value == null || current.currentAyahNumber == desiredAyah)
+
+        val resumedExisting = playbackController.setMuted(false, resumeIfAvailable = sameContext)
+        if (!resumedExisting) {
+            playFromAyah(desiredAyah)
+        }
+        _statusMessage.value = "اسپيڪر آن: آواز چالو ڪيو ويو"
     }
 
     fun toggleAudioMute() {
@@ -1300,6 +1318,9 @@ class QuranViewModel(
         _currentReaderAyah.value = clampedAyah
         val current = playbackState.value
 
+        if (_isAudioMuted.value) {
+            _isAudioMuted.value = false
+        }
         if (
             current.isVisible &&
             !current.isStopped &&
@@ -1319,7 +1340,12 @@ class QuranViewModel(
         playbackController.pausePlayback()
     }
 
-    fun resumePlayback() = playbackController.resumePlayback()
+    fun resumePlayback() {
+        if (_isAudioMuted.value) {
+            _isAudioMuted.value = false
+        }
+        playbackController.resumePlayback()
+    }
 
     fun playSpecific(
         reciter: Reciter,
@@ -1496,6 +1522,9 @@ class QuranViewModel(
             _pendingTargetAyah.value == null &&
             current.currentAyahNumber == desiredAyah
         ) {
+            if (_isAudioMuted.value) {
+                _isAudioMuted.value = false
+            }
             playbackController.resumePlayback()
             return true
         }

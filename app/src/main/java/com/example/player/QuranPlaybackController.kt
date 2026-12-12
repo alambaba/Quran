@@ -52,6 +52,7 @@ class QuranPlaybackController(
   val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
 
   private var isMutedState: Boolean = quranRepository.isAudioMuted()
+  private var wasPausedByMute: Boolean = false
 
   private var controllerFuture: ListenableFuture<MediaController>? = null
   private var mediaController: MediaController? = null
@@ -90,6 +91,10 @@ class QuranPlaybackController(
   private var activeReciter: Reciter? = null
   private var activeSurah: SurahInfo? = null
   private var activeAudioMode: AudioTranslationMode = AudioTranslationMode.ARABIC_ONLY
+  private var activeAyahs: List<AyahItem> = emptyList()
+  private var activeArabicAudioUrls: Map<Int, String> = emptyMap()
+  private val retriedSourceKeys = mutableSetOf<String>()
+  private var consecutiveSourceErrors: Int = 0
   private var activeOfflineSurahAyahCount: Int = 0
   private var pendingInitialSeekAyah: Int = 0
   private var pendingInitialSeekTotalAyahs: Int = 0
@@ -256,6 +261,7 @@ class QuranPlaybackController(
         val player = mediaController
         if (playbackState == Player.STATE_READY) {
           hasAttemptedCodecRecovery = false
+          consecutiveSourceErrors = 0
           val seekAyah = pendingInitialSeekAyah
           val totalAyahs = pendingInitialSeekTotalAyahs
           if (seekAyah > 1 && totalAyahs > 1 && player != null && player.duration > 0L) {
@@ -287,6 +293,7 @@ class QuranPlaybackController(
           it.copy(
             isBuffering = buffering,
             isPlaying = if (ended) false else it.isPlaying,
+            errorMessage = if (playbackState == Player.STATE_READY) null else it.errorMessage,
             positionMs =
               if (playbackState == Player.STATE_READY) {
                 (player?.currentPosition ?: 0L).coerceAtLeast(0L)
@@ -339,10 +346,148 @@ class QuranPlaybackController(
             return
           }
           if (!isInTtsPhase) {
+            val failingItem = player?.currentMediaItem
+            val failingUri = failingItem?.localConfiguration?.uri?.toString().orEmpty()
+            val curAyah = sindhiQueue.getOrNull(sindhiQueueIndex)
+            val reciter = activeReciter
+            val surah = activeSurah
+            if (failingUri.startsWith("file://") && reciter != null && surah != null && curAyah != null) {
+              quranRepository.invalidateAutoCachedAudio(reciter.id, surah.number, curAyah.numberInSurah)
+              val fallbackKey = "sindhi_fallback_${surah.number}_${curAyah.numberInSurah}"
+              if (retriedSourceKeys.add(fallbackKey) && player != null) {
+                val cdnFallback =
+                  "https://cdn.islamic.network/quran/audio/128/ar.alafasy/${curAyah.globalNumber}.mp3"
+                val replacement =
+                  failingItem!!.buildUpon()
+                    .setUri(cdnFallback)
+                    .build()
+                player.setMediaItem(replacement)
+                player.volume = if (isMutedState) 0f else 1f
+                player.prepare()
+                player.play()
+                return
+              }
+            }
             onArabicAyahFinishedInSindhiMode()
             return
           }
         }
+
+        // Standard / Playlist playback Source-error automatic recovery (cache purge + CDN fallback + next-ayah skip)
+        val failingItem = player?.currentMediaItem
+        val currentIdx = player?.currentMediaItemIndex?.takeIf { it >= 0 } ?: 0
+        val failingUri = failingItem?.localConfiguration?.uri?.toString().orEmpty()
+        val mediaId = failingItem?.mediaId.orEmpty()
+        val reciter = activeReciter
+        val surah = activeSurah
+
+        if (player != null && failingItem != null && surah != null && reciter != null) {
+          if (mediaId.startsWith("ayah:")) {
+            val parts = mediaId.split(":")
+            val ayahNum = parts.getOrNull(1)?.toIntOrNull()
+            val phaseName = parts.getOrNull(2).orEmpty()
+            val ayah = ayahNum?.let { num -> activeAyahs.firstOrNull { it.numberInSurah == num } }
+
+            if (failingUri.startsWith("file://") && ayahNum != null) {
+              quranRepository.invalidateAutoCachedAudio(reciter.id, surah.number, ayahNum)
+            }
+
+            if (ayah != null) {
+              val cdnFallbackUrl =
+                if (phaseName == PlaybackPhase.TRANSLATION.name) {
+                  "https://cdn.islamic.network/quran/audio/64/ur.khan/${ayah.globalNumber}.mp3"
+                } else {
+                  val mapped = activeArabicAudioUrls[ayah.numberInSurah]
+                  if (!mapped.isNullOrBlank() && mapped != failingUri && !mapped.startsWith("file://")) {
+                    mapped
+                  } else {
+                    "https://cdn.islamic.network/quran/audio/128/ar.alafasy/${ayah.globalNumber}.mp3"
+                  }
+                }
+              val cdnKey = "cdn_${currentIdx}_$cdnFallbackUrl"
+              if (cdnFallbackUrl != failingUri && retriedSourceKeys.add(cdnKey)) {
+                val updatedItem = failingItem.buildUpon().setUri(cdnFallbackUrl).build()
+                player.replaceMediaItem(currentIdx, updatedItem)
+                player.seekTo(currentIdx, 0L)
+                player.volume = if (isMutedState) 0f else 1f
+                player.prepare()
+                player.play()
+                return
+              }
+            }
+
+            // One transient network retry for the same item before skipping
+            val transientKey = "retry_once_${currentIdx}_$failingUri"
+            if (failingUri.startsWith("http") && retriedSourceKeys.add(transientKey)) {
+              player.seekTo(currentIdx, 0L)
+              player.volume = if (isMutedState) 0f else 1f
+              player.prepare()
+              player.play()
+              return
+            }
+
+            // If this specific ayah URL is unavailable, advance to the next ayah so playback continues
+            if (consecutiveSourceErrors < 3 && currentIdx + 1 < player.mediaItemCount) {
+              consecutiveSourceErrors += 1
+              player.seekTo(currentIdx + 1, 0L)
+              player.volume = if (isMutedState) 0f else 1f
+              player.prepare()
+              player.play()
+              return
+            }
+          } else {
+            // Full-surah stream or cached full-surah file error
+            if (failingUri.startsWith("file://")) {
+              quranRepository.invalidateAutoCachedAudio(reciter.id, surah.number, null)
+              val remoteFull = reciter.surahAudioUrl(surah.number)
+              val fullKey = "full_remote_${surah.number}"
+              if (remoteFull.isNotBlank() && retriedSourceKeys.add(fullKey)) {
+                val updated = failingItem.buildUpon().setUri(remoteFull).build()
+                player.setMediaItem(updated)
+                player.volume = if (isMutedState) 0f else 1f
+                player.prepare()
+                player.play()
+                return
+              }
+            }
+
+            val fullRetryKey = "full_retry_${surah.number}_$failingUri"
+            if (failingUri.startsWith("http") && retriedSourceKeys.add(fullRetryKey)) {
+              player.seekTo(0L)
+              player.volume = if (isMutedState) 0f else 1f
+              player.prepare()
+              player.play()
+              return
+            }
+
+            // Fallback from failing full-surah server to synced ayah-by-ayah playlist
+            val fallbackPlaylistKey = "full_to_ayahs_${surah.number}"
+            if (activeAyahs.isNotEmpty() &&
+              activeAudioMode == AudioTranslationMode.ARABIC_ONLY &&
+              retriedSourceKeys.add(fallbackPlaylistKey)
+            ) {
+              val fallbackItems =
+                buildSyncedPlaylist(
+                  reciter = reciter,
+                  surah = surah,
+                  audioMode = activeAudioMode,
+                  ayahs = activeAyahs,
+                  arabicAyahAudioMap = activeArabicAudioUrls,
+                )
+              val curAyahNum = _state.value.currentAyahNumber ?: 1
+              val startIdx =
+                fallbackItems.indexOfFirst { it.mediaId.startsWith("ayah:$curAyahNum:") }
+                  .let { if (it < 0) 0 else it }
+              player.setMediaItems(fallbackItems, startIdx, 0L)
+              syncAyahFromMediaItem(fallbackItems.getOrNull(startIdx))
+              player.volume = if (isMutedState) 0f else 1f
+              player.prepare()
+              player.play()
+              return
+            }
+          }
+        }
+
         _state.update {
           it.copy(
             isPlaying = false,
@@ -449,6 +594,9 @@ class QuranPlaybackController(
     elevenLabsSynthesisJob?.cancel()
     isPlayingElevenLabsMp3 = false
     hasAttemptedCodecRecovery = false
+    wasPausedByMute = false
+    retriedSourceKeys.clear()
+    consecutiveSourceErrors = 0
     if (isMutedState) {
       isMutedState = false
       quranRepository.setAudioMuted(false)
@@ -458,6 +606,8 @@ class QuranPlaybackController(
     activeReciter = reciter
     activeSurah = surah
     activeAudioMode = audioMode
+    activeAyahs = ayahs
+    activeArabicAudioUrls = arabicAyahAudioMap
     activeOfflineSurahAyahCount = surah.ayahCount
     activeUseElevenLabs = useElevenLabsForSindhi && elevenLabsVoiceId.isNotBlank()
     activeElevenLabsVoiceId = elevenLabsVoiceId.trim()
@@ -592,6 +742,7 @@ class QuranPlaybackController(
         player.setMediaItem(item)
       }
 
+      player.volume = if (isMutedState) 0f else 1f
       player.setPlaybackSpeed(speed)
       player.prepare()
       player.play()
@@ -736,6 +887,7 @@ class QuranPlaybackController(
           .setMediaId("ayah:${ayah.numberInSurah}:${PlaybackPhase.ARABIC.name}")
           .setMediaMetadata(meta)
           .build()
+      player.volume = if (isMutedState) 0f else 1f
       player.setMediaItem(item)
       player.setPlaybackSpeed(_state.value.playbackSpeed)
       player.prepare()
@@ -837,6 +989,7 @@ class QuranPlaybackController(
                     .setMediaId("ayah:${ayah.numberInSurah}:${PlaybackPhase.TRANSLATION.name}")
                     .setMediaMetadata(meta)
                     .build()
+                player.volume = if (isMutedState) 0f else 1f
                 player.setMediaItem(item)
                 player.setPlaybackSpeed(_state.value.playbackSpeed)
                 player.prepare()
@@ -965,6 +1118,12 @@ class QuranPlaybackController(
   }
 
   fun jumpToAyah(ayahNumber: Int) {
+    wasPausedByMute = false
+    if (isMutedState) {
+      isMutedState = false
+      quranRepository.setAudioMuted(false)
+      _state.update { it.copy(isMuted = false) }
+    }
     _state.update { it.copy(isStopped = false) }
     if (isSindhiInterleavedActive && sindhiQueue.isNotEmpty()) {
       val idx =
@@ -974,6 +1133,7 @@ class QuranPlaybackController(
     }
 
     withController { player ->
+      player.volume = 1f
       val count = player.mediaItemCount
       if (count > 0) {
         val targetPrefix = "ayah:$ayahNumber:"
@@ -1052,6 +1212,13 @@ class QuranPlaybackController(
   }
 
   fun pausePlayback() {
+    pausePlaybackInternal(fromMute = false)
+  }
+
+  private fun pausePlaybackInternal(fromMute: Boolean) {
+    if (!fromMute) {
+      wasPausedByMute = false
+    }
     elevenLabsSynthesisJob?.cancel()
     releaseTranslationWakeLock()
     if (isSindhiInterleavedActive && isInTtsPhase) {
@@ -1061,10 +1228,16 @@ class QuranPlaybackController(
       return
     }
     mediaController?.pause()
-    _state.update { it.copy(isPlaying = false) }
+    _state.update { it.copy(isPlaying = false, isBuffering = false) }
   }
 
   fun resumePlayback() {
+    wasPausedByMute = false
+    if (isMutedState) {
+      isMutedState = false
+      quranRepository.setAudioMuted(false)
+      _state.update { it.copy(isMuted = false) }
+    }
     _state.update { it.copy(isStopped = false) }
     if (isSindhiInterleavedActive && isPausedDuringTts) {
       isPausedDuringTts = false
@@ -1072,6 +1245,7 @@ class QuranPlaybackController(
       return
     }
     withController { player ->
+      player.volume = 1f
       if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
         if (isSindhiInterleavedActive) {
           playSindhiQueueIndex(sindhiQueueIndex)
@@ -1089,14 +1263,33 @@ class QuranPlaybackController(
     }
   }
 
-  fun setMuted(muted: Boolean) {
+  fun setMuted(muted: Boolean, resumeIfAvailable: Boolean = true): Boolean {
     isMutedState = muted
     quranRepository.setAudioMuted(muted)
     mediaController?.volume = if (muted) 0f else 1f
-    if (muted && _state.value.isPlaying) {
-      pausePlayback()
+    if (muted) {
+      val wasActive = _state.value.isPlaying || _state.value.isBuffering || isInTtsPhase
+      if (wasActive) {
+        wasPausedByMute = true
+        pausePlaybackInternal(fromMute = true)
+      }
+      _state.update { it.copy(isMuted = true) }
+      return false
+    } else {
+      _state.update { it.copy(isMuted = false) }
+      val hasPlayableQueue =
+        isSindhiInterleavedActive || (mediaController?.mediaItemCount ?: 0) > 0
+      val shouldResume =
+        resumeIfAvailable &&
+          (wasPausedByMute || (_state.value.isVisible && !_state.value.isStopped)) &&
+          hasPlayableQueue
+      wasPausedByMute = false
+      if (shouldResume) {
+        resumePlayback()
+        return true
+      }
+      return false
     }
-    _state.update { it.copy(isMuted = muted) }
   }
 
   fun togglePlayPause() {
@@ -1104,13 +1297,18 @@ class QuranPlaybackController(
       pausePlayback()
     } else {
       if (isMutedState) {
-        setMuted(false)
+        val resumed = setMuted(false)
+        if (!resumed) {
+          resumePlayback()
+        }
+      } else {
+        resumePlayback()
       }
-      resumePlayback()
     }
   }
 
   fun stopPlayback() {
+    wasPausedByMute = false
     isSindhiInterleavedActive = false
     isSindhiOnlyActive = false
     isInTtsPhase = false

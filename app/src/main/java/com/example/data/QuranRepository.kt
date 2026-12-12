@@ -30,6 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -681,9 +682,10 @@ class QuranRepository(
 
       val autoFile =
         File(autoSurahAudioDir, "${safeToken(reciterId)}_${surahNumber.toString().padStart(3, '0')}.mp3")
-      if (autoFile.exists() && autoFile.length() > 0L) {
+      if (isValidAudioFile(autoFile)) {
         autoFile.absolutePath
       } else {
+        if (autoFile.exists()) runCatching { autoFile.delete() }
         null
       }
     }
@@ -952,6 +954,37 @@ class QuranRepository(
       }
     }
 
+  private fun isValidAudioFile(file: File): Boolean {
+    if (!file.exists() || file.length() < 512L) return false
+    return runCatching {
+      val head = ByteArray(16)
+      val read = file.inputStream().use { it.read(head) }
+      if (read <= 0) return@runCatching false
+      val prefix = String(head, 0, read, Charsets.UTF_8).trimStart().lowercase()
+      !prefix.startsWith("<html") &&
+        !prefix.startsWith("<!doctype") &&
+        !prefix.startsWith("<?xml") &&
+        !prefix.startsWith("{")
+    }.getOrDefault(false)
+  }
+
+  fun invalidateAutoCachedAudio(
+    reciterId: String,
+    surahNumber: Int,
+    ayahNumber: Int?,
+  ) {
+    val surahPadded = surahNumber.toString().padStart(3, '0')
+    val safeReciter = safeToken(reciterId)
+    if (ayahNumber != null) {
+      val ayahPadded = ayahNumber.toString().padStart(3, '0')
+      val ayahFile = File(autoAyahAudioDir, "${safeReciter}_${surahPadded}_${ayahPadded}.mp3")
+      if (ayahFile.exists()) runCatching { ayahFile.delete() }
+    } else {
+      val fullFile = File(autoSurahAudioDir, "${safeReciter}_${surahPadded}.mp3")
+      if (fullFile.exists()) runCatching { fullFile.delete() }
+    }
+  }
+
   fun getAutoCachedAyahFileIfExists(
     reciterId: String,
     surahNumber: Int,
@@ -960,7 +993,9 @@ class QuranRepository(
     val surahPadded = surahNumber.toString().padStart(3, '0')
     val ayahPadded = ayahNumber.toString().padStart(3, '0')
     val file = File(autoAyahAudioDir, "${safeToken(reciterId)}_${surahPadded}_${ayahPadded}.mp3")
-    return if (file.exists() && file.length() > 0L) file else null
+    if (isValidAudioFile(file)) return file
+    if (file.exists()) runCatching { file.delete() }
+    return null
   }
 
   private fun loadCachedUrlMap(reciterId: String, surahNumber: Int): Map<Int, String> {
@@ -1078,19 +1113,12 @@ class QuranRepository(
   ) =
     withContext(Dispatchers.IO) {
       if (reciter.isLocalCustom || reciter.id.startsWith("local_qari_")) return@withContext
+      // Let ExoPlayer establish the active ayah stream first before background caching
+      delay(1500L)
       val surahPadded = surah.number.toString().padStart(3, '0')
       val safeReciter = safeToken(reciter.id)
 
-      // 1. Pre-cache full-surah MP3 if reciter provides a serverUrl
-      val fullSurahUrl = reciter.surahAudioUrl(surah.number)
-      if (fullSurahUrl.isNotBlank()) {
-        val destFull = File(autoSurahAudioDir, "${safeReciter}_${surahPadded}.mp3")
-        if (!destFull.exists() || destFull.length() == 0L) {
-          downloadUrlToFileSilently(fullSurahUrl, destFull)
-        }
-      }
-
-      // 2. Pre-cache Ayah-by-Ayah MP3 files starting from startAyahNumber outward so repeat plays are instant
+      // 1. Pre-cache Ayah-by-Ayah MP3 files starting from startAyahNumber outward
       val orderedAyahs =
         ayahs.filter { it.numberInSurah >= startAyahNumber } +
           ayahs.filter { it.numberInSurah < startAyahNumber }
@@ -1099,8 +1127,20 @@ class QuranRepository(
         if (rawUrl.isBlank() || rawUrl.startsWith("file://")) continue
         val ayahPadded = ayah.numberInSurah.toString().padStart(3, '0')
         val destAyah = File(autoAyahAudioDir, "${safeReciter}_${surahPadded}_${ayahPadded}.mp3")
-        if (!destAyah.exists() || destAyah.length() == 0L) {
+        if (!isValidAudioFile(destAyah)) {
+          if (destAyah.exists()) runCatching { destAyah.delete() }
           downloadUrlToFileSilently(rawUrl, destAyah)
+          delay(120L)
+        }
+      }
+
+      // 2. Pre-cache full-surah MP3 afterward if reciter provides a serverUrl
+      val fullSurahUrl = reciter.surahAudioUrl(surah.number)
+      if (fullSurahUrl.isNotBlank()) {
+        val destFull = File(autoSurahAudioDir, "${safeReciter}_${surahPadded}.mp3")
+        if (!isValidAudioFile(destFull)) {
+          if (destFull.exists()) runCatching { destFull.delete() }
+          downloadUrlToFileSilently(fullSurahUrl, destFull)
         }
       }
     }
@@ -1108,9 +1148,21 @@ class QuranRepository(
   private fun downloadUrlToFileSilently(url: String, destFile: File) {
     val partFile = File(destFile.parentFile, "${destFile.name}.part")
     runCatching {
-      val request = Request.Builder().url(url).build()
+      val request =
+        Request.Builder()
+          .url(url)
+          .header("User-Agent", "QuranVision/1.0 (Android)")
+          .build()
       QuranNetworkClients.okHttpClient.newCall(request).execute().use { response ->
         if (!response.isSuccessful) return
+        val contentType = response.header("Content-Type")?.lowercase().orEmpty()
+        if (contentType.startsWith("text/") ||
+          contentType.contains("html") ||
+          contentType.contains("json") ||
+          contentType.contains("xml")
+        ) {
+          return
+        }
         val body = response.body ?: return
         if (partFile.exists()) partFile.delete()
         body.byteStream().use { input ->
@@ -1120,7 +1172,7 @@ class QuranRepository(
           }
         }
       }
-      if (partFile.exists() && partFile.length() > 0L) {
+      if (isValidAudioFile(partFile)) {
         if (destFile.exists()) destFile.delete()
         if (!partFile.renameTo(destFile)) {
           partFile.copyTo(destFile, overwrite = true)
