@@ -237,7 +237,7 @@ fun SingleAyahWordBody(
     else LayoutDirection.Rtl
 
   val showBismillah =
-    isFirstPage && surahNumber != 9 && displayMode != ReaderDisplayMode.TRANSLATION_ONLY
+    isFirstPage && surahNumber != 1 && surahNumber != 9 && displayMode != ReaderDisplayMode.TRANSLATION_ONLY
   val showArabic = displayMode != ReaderDisplayMode.TRANSLATION_ONLY
   val showTranslation = displayMode != ReaderDisplayMode.ARABIC_ONLY
 

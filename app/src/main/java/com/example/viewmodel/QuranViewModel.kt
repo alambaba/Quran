@@ -87,7 +87,7 @@ class QuranViewModel(
         _readerDisplayMode.asStateFlow()
 
     private val _wordByWordEnabled =
-        MutableStateFlow(quranRepository.isWordByWordEnabled())
+        MutableStateFlow(false)
     val wordByWordEnabled: StateFlow<Boolean> = _wordByWordEnabled.asStateFlow()
 
     private val _autoFitFontEnabled =
@@ -631,6 +631,7 @@ class QuranViewModel(
 
     fun selectSurah(surah: SurahInfo) {
         hasManualSurahSelectionThisSession = true
+        _wordByWordEnabled.value = false
         _selectedSurah.value = surah
         _currentReaderAyah.value =
             (_pendingTargetAyah.value ?: 1).coerceIn(1, surah.ayahCount)

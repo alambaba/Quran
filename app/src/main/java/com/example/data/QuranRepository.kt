@@ -227,7 +227,7 @@ class QuranRepository(
     prefs.edit().putString("audio_translation_mode", mode.code).apply()
   }
 
-  fun isWordByWordEnabled(): Boolean = prefs.getBoolean("word_by_word_enabled", true)
+  fun isWordByWordEnabled(): Boolean = prefs.getBoolean("word_by_word_enabled", false)
 
   fun setWordByWordEnabled(enabled: Boolean) {
     prefs.edit().putBoolean("word_by_word_enabled", enabled).apply()

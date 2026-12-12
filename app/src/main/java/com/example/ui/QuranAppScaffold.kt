@@ -133,6 +133,7 @@ fun QuranAppNavigation(
   val geminiState by viewModel.geminiState.collectAsStateWithLifecycle()
   val geminiTargetAyah by viewModel.geminiTargetAyah.collectAsStateWithLifecycle()
   val favoriteQuickSurahs by viewModel.favoriteQuickSurahs.collectAsStateWithLifecycle()
+  val favoriteAyahSlideItems by viewModel.favoriteAyahSlideItems.collectAsStateWithLifecycle()
 
   // On-Screen Play keeps screen awake while playing; Off-Screen Play lets screen turn off automatically
   DisposableEffect(offScreenPlayEnabled, playbackState.isPlaying, view, activity) {
@@ -155,6 +156,7 @@ fun QuranAppNavigation(
   var isGeminiSheetOpen by remember { mutableStateOf(false) }
   var isMoreOptionsSheetOpen by remember { mutableStateOf(false) }
   var isPickFavoriteSurahsSheetOpen by remember { mutableStateOf(false) }
+  var isPickDuasAndAyahsSheetOpen by remember { mutableStateOf(false) }
 
   val activeVoiceLabel =
     remember(elevenLabsVoices, selectedElevenLabsVoiceId) {
@@ -201,6 +203,7 @@ fun QuranAppNavigation(
     if (ayahNumber != null) {
       viewModel.setPendingTargetAyah(ayahNumber)
     }
+    viewModel.setWordByWordEnabled(false)
     viewModel.setImmersiveFullScreen(true)
     if (navController.currentDestination?.route != ROUTE_FULLSCREEN_READER) {
       navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
@@ -321,10 +324,13 @@ fun QuranAppNavigation(
               if (activeTab == HomeTab.DISCOVER) {
                 FavoriteSurahsAndDuasBar(
                   favoriteSurahs = favoriteQuickSurahs,
+                  favoriteAyahs = favoriteAyahSlideItems,
                   playback = playbackState,
                   onPlaySurah = viewModel::playFavoriteQuickSurah,
                   onPlayDua = viewModel::playQuranDua,
+                  onPlayAyah = viewModel::playFavoriteQuickAyah,
                   onOpenPickFavoriteSurahs = { isPickFavoriteSurahsSheetOpen = true },
+                  onOpenPickDuasAndAyahs = { isPickDuasAndAyahsSheetOpen = true },
                 )
               }
 
@@ -453,6 +459,7 @@ fun QuranAppNavigation(
                       },
                       onOpenFullScreenReader = { surah ->
                         viewModel.selectSurah(surah)
+                        viewModel.setWordByWordEnabled(false)
                         viewModel.setImmersiveFullScreen(false)
                         navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
                       },
@@ -474,6 +481,7 @@ fun QuranAppNavigation(
                       onToggleCurrentFavorite = { viewModel.toggleFavorite() },
                       onResumeBookmark = { bookmark, startAudio ->
                         viewModel.resumeFromBookmark(bookmark, startAudio = startAudio)
+                        viewModel.setWordByWordEnabled(false)
                         viewModel.setImmersiveFullScreen(startAudio)
                         navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
                       },
@@ -484,6 +492,7 @@ fun QuranAppNavigation(
                       },
                       onOpenFullScreenSurah = { surah ->
                         viewModel.selectSurah(surah)
+                        viewModel.setWordByWordEnabled(false)
                         viewModel.setImmersiveFullScreen(false)
                         navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
                       },
@@ -499,6 +508,7 @@ fun QuranAppNavigation(
                       },
                       onOpenFullScreenSurah = { surah ->
                         viewModel.selectSurah(surah)
+                        viewModel.setWordByWordEnabled(false)
                         viewModel.setImmersiveFullScreen(false)
                         navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
                       },
@@ -541,6 +551,7 @@ fun QuranAppNavigation(
         autoPhaseFullScreenEnabled = autoPhaseFullScreenEnabled,
         autoScrollEnabled = autoScrollEnabled,
         offScreenPlayEnabled = offScreenPlayEnabled,
+        isAudioMuted = isAudioMuted,
         fontSizeSp = readerFontSizeSp,
         playback = playbackState,
         bookmarks = bookmarksList,
@@ -572,6 +583,7 @@ fun QuranAppNavigation(
           viewModel.setActiveTab(HomeTab.DISCOVER)
           navController.popBackStack(ROUTE_DASHBOARD, inclusive = false)
         },
+        onToggleAudioMute = viewModel::toggleAudioMute,
         onSelectQuickLanguage = viewModel::switchQuickLanguage,
         onSelectSurah = viewModel::selectSurah,
         onOpenArabicQariPicker = { isArabicQariSheetOpen = true },
@@ -628,6 +640,7 @@ fun QuranAppNavigation(
       onSetFullScreenActive = { full ->
         viewModel.setImmersiveFullScreen(full)
         if (full && navController.currentDestination?.route != ROUTE_FULLSCREEN_READER) {
+          viewModel.setWordByWordEnabled(false)
           viewModel.openTranslationSheet(false)
           navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
         }
@@ -646,6 +659,7 @@ fun QuranAppNavigation(
         openFullScreenReaderForPlay()
       },
       onOpenReader = {
+        viewModel.setWordByWordEnabled(false)
         navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
       },
       onDismiss = { viewModel.openTranslationSheet(false) },
@@ -746,6 +760,16 @@ fun QuranAppNavigation(
       favoriteSurahs = favoriteQuickSurahs,
       onToggleFavoriteSurah = viewModel::togglePinnedFavoriteSurah,
       onDismiss = { isPickFavoriteSurahsSheetOpen = false },
+    )
+  }
+
+  if (isPickDuasAndAyahsSheetOpen) {
+    PickDuasAndSpecialAyahsSheet(
+      favoriteAyahs = favoriteAyahSlideItems,
+      initialSurah = selectedSurah,
+      initialAyahNumber = activeAyahForHome,
+      onToggleFavoriteAyah = viewModel::togglePinnedFavoriteAyah,
+      onDismiss = { isPickDuasAndAyahsSheetOpen = false },
     )
   }
 }
