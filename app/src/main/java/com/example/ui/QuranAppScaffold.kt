@@ -132,7 +132,7 @@ fun QuranAppNavigation(
   val geminiMessages by viewModel.geminiMessages.collectAsStateWithLifecycle()
   val geminiState by viewModel.geminiState.collectAsStateWithLifecycle()
   val geminiTargetAyah by viewModel.geminiTargetAyah.collectAsStateWithLifecycle()
-  val favoriteAyahSlideItems by viewModel.favoriteAyahSlideItems.collectAsStateWithLifecycle()
+  val favoriteQuickSurahs by viewModel.favoriteQuickSurahs.collectAsStateWithLifecycle()
 
   // On-Screen Play keeps screen awake while playing; Off-Screen Play lets screen turn off automatically
   DisposableEffect(offScreenPlayEnabled, playbackState.isPlaying, view, activity) {
@@ -154,7 +154,7 @@ fun QuranAppNavigation(
   var isArabicQariSheetOpen by remember { mutableStateOf(false) }
   var isGeminiSheetOpen by remember { mutableStateOf(false) }
   var isMoreOptionsSheetOpen by remember { mutableStateOf(false) }
-  var isPickFavoriteAyahsSheetOpen by remember { mutableStateOf(false) }
+  var isPickFavoriteSurahsSheetOpen by remember { mutableStateOf(false) }
 
   val activeVoiceLabel =
     remember(elevenLabsVoices, selectedElevenLabsVoiceId) {
@@ -319,12 +319,12 @@ fun QuranAppNavigation(
           bottomBar = {
             Column(modifier = Modifier.fillMaxWidth()) {
               if (activeTab == HomeTab.DISCOVER) {
-                FavoriteAyahsQuickSlideBar(
-                  favoriteAyahs = favoriteAyahSlideItems,
-                  selectedLanguage = selectedLanguage,
+                FavoriteSurahsAndDuasBar(
+                  favoriteSurahs = favoriteQuickSurahs,
                   playback = playbackState,
-                  onPlayAyah = viewModel::playFavoriteQuickAyah,
-                  onOpenPickFavoriteAyahs = { isPickFavoriteAyahsSheetOpen = true },
+                  onPlaySurah = viewModel::playFavoriteQuickSurah,
+                  onPlayDua = viewModel::playQuranDua,
+                  onOpenPickFavoriteSurahs = { isPickFavoriteSurahsSheetOpen = true },
                 )
               }
 
@@ -741,13 +741,11 @@ fun QuranAppNavigation(
     )
   }
 
-  if (isPickFavoriteAyahsSheetOpen) {
-    PickFavoriteAyahSheet(
-      favoriteAyahs = favoriteAyahSlideItems,
-      initialSurah = selectedSurah,
-      initialAyahNumber = activeAyahForHome,
-      onToggleFavoriteAyah = viewModel::togglePinnedFavoriteAyah,
-      onDismiss = { isPickFavoriteAyahsSheetOpen = false },
+  if (isPickFavoriteSurahsSheetOpen) {
+    PickFavoriteSurahsSheet(
+      favoriteSurahs = favoriteQuickSurahs,
+      onToggleFavoriteSurah = viewModel::togglePinnedFavoriteSurah,
+      onDismiss = { isPickFavoriteSurahsSheetOpen = false },
     )
   }
 }

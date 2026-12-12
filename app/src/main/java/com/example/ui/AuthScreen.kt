@@ -275,13 +275,15 @@ fun AuthScreen(
       ) {
         Column(modifier = Modifier.fillMaxWidth()) {
           Image(
-            painter = painterResource(id = R.drawable.img_mushaf_hero_1796262422868),
-            contentDescription = "قرآن مجيد مصحف",
+            painter = painterResource(id = R.drawable.img_quran_vision_logo),
+            contentDescription = stringResource(R.string.app_name),
             contentScale = ContentScale.Crop,
             modifier =
-              Modifier.fillMaxWidth()
-                .height(150.dp)
-                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)),
+              Modifier.padding(top = 18.dp)
+                .size(116.dp)
+                .align(Alignment.CenterHorizontally)
+                .clip(RoundedCornerShape(24.dp))
+                .testTag("auth_quran_vision_logo"),
           )
 
           Column(
@@ -290,16 +292,25 @@ fun AuthScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             Text(
+              text = stringResource(R.string.app_name),
+              style = MaterialTheme.typography.headlineSmall.copy(textDirection = TextDirection.Ltr),
+              fontWeight = FontWeight.ExtraBold,
+              color = MaterialTheme.colorScheme.primary,
+              textAlign = TextAlign.Center,
+              modifier = Modifier.testTag("auth_app_title"),
+            )
+
+            Text(
               text = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ",
               fontFamily = AmiriFontFamily,
-              style = MaterialTheme.typography.headlineSmall,
+              style = MaterialTheme.typography.titleLarge,
               color = MaterialTheme.colorScheme.primary,
               textAlign = TextAlign.Center,
             )
 
             Text(
               text = "قرآن پاڪ تلاوت ۽ ترجمو",
-              style = MaterialTheme.typography.titleLarge,
+              style = MaterialTheme.typography.titleMedium,
               fontWeight = FontWeight.Bold,
               color = MaterialTheme.colorScheme.onSurface,
               textAlign = TextAlign.Center,

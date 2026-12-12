@@ -111,6 +111,141 @@ data class FavoriteAyahQuickItem(
   val isFromBookmark: Boolean = false,
 )
 
+data class QuranDuaItem(
+  val id: String,
+  val titleSindhi: String,
+  val arabicText: String,
+  val sindhiMeaning: String,
+  val surahNumber: Int,
+  val ayahNumber: Int,
+)
+
+object QuranDuaCatalog {
+  val allDuas: List<QuranDuaItem> =
+    listOf(
+      QuranDuaItem(
+        id = "dua_1_6",
+        titleSindhi = "هدايت ۽ سڌي راهه",
+        arabicText = "اهْدِنَا الصِّرَاطَ الْمُسْتَقِيمَ",
+        sindhiMeaning = "اسان کي سڌي راهه تي هلاءِ",
+        surahNumber = 1,
+        ayahNumber = 6,
+      ),
+      QuranDuaItem(
+        id = "dua_2_201",
+        titleSindhi = "دنيا ۽ آخرت جي ڀلائي",
+        arabicText = "رَبَّنَا آتِنَا فِي الدُّنْيَا حَسَنَةً وَفِي الْآخِرَةِ حَسَنَةً وَقِنَا عَذَابَ النَّارِ",
+        sindhiMeaning = "اي اسان جا رب، اسان کي دنيا ۽ آخرت ۾ ڀلائي عطا فرماءِ",
+        surahNumber = 2,
+        ayahNumber = 201,
+      ),
+      QuranDuaItem(
+        id = "dua_2_127",
+        titleSindhi = "عبادت جي قبوليت",
+        arabicText = "رَبَّنَا تَقَبَّلْ مِنَّا ۖ إِنَّكَ أَنتَ السَّمِيعُ الْعَلِيمُ",
+        sindhiMeaning = "اي اسان جا رب، اسان کان هي عمل قبول فرماءِ",
+        surahNumber = 2,
+        ayahNumber = 127,
+      ),
+      QuranDuaItem(
+        id = "dua_2_250",
+        titleSindhi = "صبر ۽ ثابت قدمي",
+        arabicText = "رَبَّنَا أَفْرِغْ عَلَيْنَا صَبْرًا وَثَبِّتْ أَقْدَامَنَا",
+        sindhiMeaning = "اي اسان جا رب، اسان تي صبر نازل فرماءِ ۽ اسان جا قدم مضبوط رک",
+        surahNumber = 2,
+        ayahNumber = 250,
+      ),
+      QuranDuaItem(
+        id = "dua_2_286",
+        titleSindhi = "آساني ۽ بخشش",
+        arabicText = "رَبَّنَا لَا تُؤَاخِذْنَا إِن نَّسِينَا أَوْ أَخْطَأْنَا",
+        sindhiMeaning = "اي اسان جا رب، جيڪڏهن وساريون يا خطا ڪريون ته پڪڙ نه ڪجانءِ",
+        surahNumber = 2,
+        ayahNumber = 286,
+      ),
+      QuranDuaItem(
+        id = "dua_3_8",
+        titleSindhi = "دل جي هدايت",
+        arabicText = "رَبَّنَا لَا تُزِغْ قُلُوبَنَا بَعْدَ إِذْ هَدَيْتَنَا وَهَبْ لَنَا مِن لَّدُنكَ رَحْمَةً",
+        sindhiMeaning = "اي اسان جا رب، هدايت کان پوءِ اسان جون دليون نه ڦيراءِ",
+        surahNumber = 3,
+        ayahNumber = 8,
+      ),
+      QuranDuaItem(
+        id = "dua_3_147",
+        titleSindhi = "گناهن جي معافي",
+        arabicText = "رَبَّنَا اغْفِرْ لَنَا ذُنُوبَنَا وَإِسْرَافَنَا فِي أَمْرِنَا",
+        sindhiMeaning = "اي اسان جا رب، اسان جا گناهه ۽ زيادتيون معاف فرماءِ",
+        surahNumber = 3,
+        ayahNumber = 147,
+      ),
+      QuranDuaItem(
+        id = "dua_7_23",
+        titleSindhi = "توبه ۽ رحم",
+        arabicText = "رَبَّنَا ظَلَمْنَا أَنفُسَنَا وَإِن لَّمْ تَغْفِرْ لَنَا وَتَرْحَمْنَا لَنَكُونَنَّ مِنَ الْخَاسِرِينَ",
+        sindhiMeaning = "اي رب، اسان پاڻ تي ظلم ڪيو، جيڪڏهن معاف نه ڪندين ته نقصان ۾ رهنداسين",
+        surahNumber = 7,
+        ayahNumber = 23,
+      ),
+      QuranDuaItem(
+        id = "dua_14_40",
+        titleSindhi = "نماز جي توفيق",
+        arabicText = "رَبِّ اجْعَلْنِي مُقِيمَ الصَّلَاةِ وَمِن ذُرِّيَّتِي",
+        sindhiMeaning = "اي منهنجا رب، مون کي ۽ منهنجي اولاد کي نماز قائم ڪندڙ بڻاءِ",
+        surahNumber = 14,
+        ayahNumber = 40,
+      ),
+      QuranDuaItem(
+        id = "dua_20_114",
+        titleSindhi = "علم ۾ واڌ",
+        arabicText = "رَّبِّ زِدْنِي عِلْمًا",
+        sindhiMeaning = "اي منهنجا رب، منهنجي علم ۾ اضافو فرماءِ",
+        surahNumber = 20,
+        ayahNumber = 114,
+      ),
+      QuranDuaItem(
+        id = "dua_21_87",
+        titleSindhi = "مصيبت کان نجات",
+        arabicText = "لَّا إِلَٰهَ إِلَّا أَنتَ سُبْحَانَكَ إِنِّي كُنتُ مِنَ الظَّالِمِينَ",
+        sindhiMeaning = "توهان کانسواءِ ڪو معبود ناهي، تون پاڪ آهين، بيشڪ آءٌ خطاوارن مان آهيان",
+        surahNumber = 21,
+        ayahNumber = 87,
+      ),
+      QuranDuaItem(
+        id = "dua_23_118",
+        titleSindhi = "مغفرت ۽ رحمت",
+        arabicText = "رَّبِّ اغْفِرْ وَارْحَمْ وَأَنتَ خَيْرُ الرَّاحِمِينَ",
+        sindhiMeaning = "اي منهنجا رب، معاف فرماءِ ۽ رحم فرماءِ، تون بهترين رحم ڪندڙ آهين",
+        surahNumber = 23,
+        ayahNumber = 118,
+      ),
+      QuranDuaItem(
+        id = "dua_25_74",
+        titleSindhi = "نيڪ اولاد ۽ گهر",
+        arabicText = "رَبَّنَا هَبْ لَنَا مِنْ أَزْوَاجِنَا وَذُرِّيَّاتِنَا قُرَّةَ أَعْيُنٍ",
+        sindhiMeaning = "اي اسان جا رب، اسان کي گهروارن ۽ اولاد مان اکين جي ٿڌاڻ عطا فرماءِ",
+        surahNumber = 25,
+        ayahNumber = 74,
+      ),
+      QuranDuaItem(
+        id = "dua_28_24",
+        titleSindhi = "رزق ۽ خير جي دعا",
+        arabicText = "رَبِّ إِنِّي لِمَا أَنزَلْتَ إِلَيَّ مِنْ خَيْرٍ فَقِيرٌ",
+        sindhiMeaning = "اي منهنجا رب، جيڪا به ڀلائي تون مون ڏانهن نازل فرمائين آءٌ ان جو محتاج آهيان",
+        surahNumber = 28,
+        ayahNumber = 24,
+      ),
+      QuranDuaItem(
+        id = "dua_59_10",
+        titleSindhi = "سڀني مؤمنن لاءِ دعا",
+        arabicText = "رَبَّنَا اغْفِرْ لَنَا وَلِإِخْوَانِنَا الَّذِينَ سَبَقُونَا بِالْإِيمَانِ",
+        sindhiMeaning = "اي اسان جا رب، اسان کي ۽ اسان کان اڳ ايمان آڻيندڙ ڀائرن کي معاف فرماءِ",
+        surahNumber = 59,
+        ayahNumber = 10,
+      ),
+    )
+}
+
 data class AyahWordItem(
   val position: Int,
   val arabicWord: String,

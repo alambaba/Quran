@@ -18,6 +18,7 @@ import com.example.model.ElevenLabsVoice
 import com.example.model.FavoriteAyahQuickItem
 import com.example.model.FavoriteRecitation
 import com.example.model.PlaybackUiState
+import com.example.model.QuranDuaItem
 import com.example.model.ReaderDisplayMode
 import com.example.model.RecitationBookmark
 import com.example.model.Reciter
@@ -1807,6 +1808,39 @@ class QuranViewModel(
     fun playFavoriteQuickAyah(item: FavoriteAyahQuickItem) {
         val surah = SurahCatalog.findSurah(item.surahNumber)
         val cleanAyah = item.ayahNumber.coerceIn(1, surah.ayahCount)
+        val current = playbackState.value
+        val activeReciter = _selectedReciter.value
+        val sameContext =
+            current.isVisible &&
+                !current.isStopped &&
+                current.surah?.number == surah.number &&
+                current.currentAyahNumber == cleanAyah &&
+                current.reciter?.id == activeReciter.id &&
+                current.audioMode == _audioMode.value
+        if (current.isPlaying && sameContext) {
+            pausePlayback()
+        } else if (sameContext) {
+            resumePlayback()
+        } else {
+            hasManualSurahSelectionThisSession = true
+            _pendingTargetAyah.value = cleanAyah
+            if (_selectedSurah.value.number != surah.number) {
+                _selectedSurah.value = surah
+                loadSurahAyahs(surah.number)
+            }
+            _currentReaderAyah.value = cleanAyah
+            playSpecific(
+                reciter = activeReciter,
+                surah = surah,
+                language = _selectedLanguage.value,
+                startAyahNumber = cleanAyah,
+            )
+        }
+    }
+
+    fun playQuranDua(dua: QuranDuaItem) {
+        val surah = SurahCatalog.findSurah(dua.surahNumber)
+        val cleanAyah = dua.ayahNumber.coerceIn(1, surah.ayahCount)
         val current = playbackState.value
         val activeReciter = _selectedReciter.value
         val sameContext =
