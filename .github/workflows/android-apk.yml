@@ -1,3 +1,4 @@
+```yaml
 name: Build Quran Tilawat APK
 
 on:
@@ -28,7 +29,6 @@ jobs:
         uses: android-actions/setup-android@v4
         with:
           accept-android-sdk-licenses: true
-          log-accepted-android-sdk-licenses: false
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
@@ -41,7 +41,10 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+
         run: |
+          echo "Preparing configuration..."
+
           if [ -n "$ELEVENLABS_API_KEY" ]; then
             printf 'ELEVENLABS_API_KEY=%s\n' "$ELEVENLABS_API_KEY" > .env
           fi
@@ -59,17 +62,29 @@ jobs:
             exit 1
           fi
 
-          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
-          printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 --decode > debug.keystore
+          echo "Checking Debug Keystore..."
+
+          if [ -z "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "::error::DEBUG_KEYSTORE_BASE64 secret is EMPTY"
+            exit 1
           fi
 
-           if [ ! -s debug.keystore ]; then
-           echo "::error::Debug keystore is missing or invalid"
-           exit 1
-           fi
+          printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 --decode > debug.keystore
+
+          if [ ! -s debug.keystore ]; then
+            echo "::error::Decoded keystore is empty"
+            exit 1
+          fi
+
+          keytool -list \
+            -keystore debug.keystore \
+            -alias androiddebugkey \
+            -storepass android
+
+          echo "Debug Keystore verified successfully."
 
           if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
-            echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/my-upload-key.jks"
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/my-upload-key.jks"
             echo "KEYSTORE_PATH=$RUNNER_TEMP/my-upload-key.jks" >> "$GITHUB_ENV"
             echo "BUILD_RELEASE=true" >> "$GITHUB_ENV"
           else
@@ -86,31 +101,32 @@ jobs:
             -keypass android
 
       - name: Make Gradlew Executable
-        run: chmod +x gradlew
+        run: chmod +x ./gradlew
 
       - name: Build Release APK
         if: env.BUILD_RELEASE == 'true'
         env:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew assembleRelease
+        run: ./gradlew --no-daemon assembleRelease
 
       - name: Upload Release APK
         if: env.BUILD_RELEASE == 'true'
         uses: actions/upload-artifact@v6
         with:
-          name: Quran-Tilawat-Release-APK
-          path: app/build/outputs/apk/release/app-release.apk
+          name: Quran-Vision-Release-APK
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
       - name: Build Debug APK
         if: env.BUILD_RELEASE != 'true'
-        run: ./gradlew assembleDebug
+        run: ./gradlew --no-daemon assembleDebug
 
       - name: Upload Debug APK
         if: env.BUILD_RELEASE != 'true'
         uses: actions/upload-artifact@v6
         with:
-          name: Quran-Tilawat-Debug-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: Quran-Vision-Debug-APK
+          path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+```
