@@ -729,6 +729,16 @@ private fun computeFittedTypography(
     return totalH to overflowW
   }
 
+  val useWordChipMeasurement = wordNumberingEnabled && wordPairs.isNotEmpty() && wordPairs.size <= 65
+  val arabicWordStrings =
+    if (useWordChipMeasurement) wordPairs.map { it.arabicWord } else emptyList()
+  val translationWordStrings =
+    if (useWordChipMeasurement && showTranslation) {
+      wordPairs.map { wordMeaningForLanguage(it, effectiveTranslationLang) }
+    } else {
+      emptyList()
+    }
+
   fun measureTotalHeight(candSp: Float): Pair<Int, Boolean> {
     var totalH = extraGapPx
     var overflowW = false
@@ -752,10 +762,10 @@ private fun computeFittedTypography(
     }
 
     if (showArabic) {
-      if (wordNumberingEnabled && wordPairs.isNotEmpty()) {
+      if (useWordChipMeasurement) {
         val (arH, arOver) =
           estimateFlowHeightPx(
-            texts = wordPairs.map { it.arabicWord },
+            texts = arabicWordStrings,
             fontFamily = AmiriFontFamily,
             fontSp = candSp,
             lineHeightFactor = 1.38f,
@@ -763,6 +773,12 @@ private fun computeFittedTypography(
         totalH += arH
         if (arOver) overflowW = true
       } else {
+        val effectiveW =
+          if (wordNumberingEnabled && wordPairs.isNotEmpty()) {
+            (availWidthPx * 0.82f).toInt().coerceAtLeast(80)
+          } else {
+            availWidthPx
+          }
         val arLayout =
           textMeasurer.measure(
             text = styledArabicParagraph,
@@ -773,9 +789,15 @@ private fun computeFittedTypography(
                 lineHeight = (candSp * 1.48f).sp,
                 textAlign = TextAlign.Center,
               ),
-            constraints = Constraints(maxWidth = availWidthPx),
+            constraints = Constraints(maxWidth = effectiveW),
           )
-        totalH += arLayout.size.height
+        val extraChipVerticalPx =
+          if (wordNumberingEnabled && wordPairs.isNotEmpty()) {
+            arLayout.lineCount * (chipVertPadPx + chipGapPx)
+          } else {
+            0
+          }
+        totalH += arLayout.size.height + extraChipVerticalPx
         if (arLayout.didOverflowWidth) overflowW = true
       }
     }
@@ -787,10 +809,10 @@ private fun computeFittedTypography(
         } else {
           (candSp * 0.56f).coerceIn(13f, 26f)
         }
-      if (wordNumberingEnabled && wordPairs.isNotEmpty()) {
+      if (useWordChipMeasurement) {
         val (trH, trOver) =
           estimateFlowHeightPx(
-            texts = wordPairs.map { wordMeaningForLanguage(it, effectiveTranslationLang) },
+            texts = translationWordStrings,
             fontFamily = translationFamily,
             fontSp = trSp,
             lineHeightFactor = translationLineHeightFactor,
@@ -813,6 +835,12 @@ private fun computeFittedTypography(
           )
         totalH += sentenceLayout.size.height
       } else {
+        val effectiveW =
+          if (wordNumberingEnabled && wordPairs.isNotEmpty()) {
+            (availWidthPx * 0.82f).toInt().coerceAtLeast(80)
+          } else {
+            availWidthPx
+          }
         val trLayout =
           textMeasurer.measure(
             text = styledTranslationParagraph,
@@ -823,9 +851,15 @@ private fun computeFittedTypography(
                 lineHeight = (trSp * translationLineHeightFactor).sp,
                 textAlign = TextAlign.Center,
               ),
-            constraints = Constraints(maxWidth = availWidthPx),
+            constraints = Constraints(maxWidth = effectiveW),
           )
-        totalH += trLayout.size.height
+        val extraChipVerticalPx =
+          if (wordNumberingEnabled && wordPairs.isNotEmpty()) {
+            trLayout.lineCount * (chipVertPadPx + chipGapPx) + trLayout.size.height
+          } else {
+            0
+          }
+        totalH += trLayout.size.height + extraChipVerticalPx
         if (trLayout.didOverflowWidth) overflowW = true
       }
     }
@@ -836,7 +870,13 @@ private fun computeFittedTypography(
   var low = 11f
   var high = if (wordNumberingEnabled) 64f else 84f
   var best = 11f
-  repeat(12) {
+  val searchSteps =
+    when {
+      wordNumberingEnabled && wordPairs.size > 65 -> 6
+      wordNumberingEnabled && wordPairs.size > 35 -> 7
+      else -> 10
+    }
+  repeat(searchSteps) {
     val mid = (low + high) / 2f
     val (h, overflowW) = measureTotalHeight(mid)
     if (!overflowW && h <= targetMaxHeightPx) {

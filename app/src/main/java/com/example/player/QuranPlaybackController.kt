@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
@@ -58,7 +59,12 @@ class QuranPlaybackController(
   private var mediaController: MediaController? = null
   private var positionPollJob: Job? = null
   private var elevenLabsSynthesisJob: Job? = null
+  private var preparePlaybackJob: Job? = null
+  private var upgradeQueueJob: Job? = null
+  private var ttsInitTimeoutJob: Job? = null
   private var pendingAction: ((MediaController) -> Unit)? = null
+  private var pendingTtsSpeechAction: (() -> Unit)? = null
+  private var playbackGeneration: Long = 0L
 
   private val speedSteps = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
 
@@ -81,6 +87,7 @@ class QuranPlaybackController(
   private var activeUtteranceId: String = ""
   private var utteranceCounter: Long = 0L
   private var hasAttemptedCodecRecovery: Boolean = false
+  private var consecutiveTtsFailures: Int = 0
   private var ttsProgressJob: Job? = null
   private var hasReceivedTtsRange: Boolean = false
   private var activeTtsTextLength: Int = 0
@@ -121,99 +128,141 @@ class QuranPlaybackController(
     }
   }
 
+  private fun handleTtsUnavailableOrFailed(message: String) {
+    ttsInitTimeoutJob?.cancel()
+    ttsInitTimeoutJob = null
+    pendingTtsSpeechAction = null
+    ttsProgressJob?.cancel()
+    isInTtsPhase = false
+    isPlayingElevenLabsMp3 = false
+    isPausedDuringTts = false
+    releaseTranslationWakeLock()
+    _state.update {
+      it.copy(
+        isPlaying = false,
+        isBuffering = false,
+        errorMessage = message,
+      )
+    }
+  }
+
   private fun ensureTtsInitialized() {
     if (textToSpeech != null) return
     textToSpeech =
       TextToSpeech(appContext) { status ->
-        if (status == TextToSpeech.SUCCESS) {
-          val tts = textToSpeech ?: return@TextToSpeech
-          val preferredLocales =
-            listOf(
-              Locale("sd", "PK"),
-              Locale("sd"),
-              Locale("ur", "PK"),
-              Locale("ur"),
+        scope.launch {
+          ttsInitTimeoutJob?.cancel()
+          ttsInitTimeoutJob = null
+          if (status == TextToSpeech.SUCCESS) {
+            val tts = textToSpeech ?: return@launch
+            val preferredLocales =
+              listOf(
+                Locale("sd", "PK"),
+                Locale("sd"),
+                Locale("ur", "PK"),
+                Locale("ur"),
+              )
+            for (loc in preferredLocales) {
+              val res = tts.isLanguageAvailable(loc)
+              if (res >= TextToSpeech.LANG_AVAILABLE) {
+                tts.language = loc
+                break
+              }
+            }
+            tts.setOnUtteranceProgressListener(
+              object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {
+                  scope.launch {
+                    if (utteranceId != null && utteranceId == activeUtteranceId && !isPausedDuringTts) {
+                      consecutiveTtsFailures = 0
+                      val estDur = activeTtsEstimatedDurationMs.coerceAtLeast(1200L)
+                      _state.update {
+                        it.copy(
+                          currentPhase = PlaybackPhase.TRANSLATION,
+                          isBuffering = false,
+                          isPlaying = true,
+                          positionMs = 0L,
+                          durationMs = estDur,
+                          errorMessage = null,
+                        )
+                      }
+                      startTtsFallbackProgress(estDur)
+                    }
+                  }
+                }
+
+                override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
+                  scope.launch {
+                    if (utteranceId != null && utteranceId == activeUtteranceId && !isPausedDuringTts) {
+                      val totalChars = activeTtsTextLength.coerceAtLeast(1)
+                      val estDur = _state.value.durationMs.coerceAtLeast(1200L)
+                      hasReceivedTtsRange = true
+                      ttsProgressJob?.cancel()
+                      val pos = ((start.toDouble() / totalChars.toDouble()).coerceIn(0.0, 0.99) * estDur).toLong()
+                      _state.update {
+                        it.copy(
+                          currentPhase = PlaybackPhase.TRANSLATION,
+                          isBuffering = false,
+                          positionMs = pos,
+                          durationMs = estDur,
+                        )
+                      }
+                    }
+                  }
+                }
+
+                override fun onDone(utteranceId: String?) {
+                  scope.launch {
+                    if (utteranceId != null && utteranceId == activeUtteranceId) {
+                      consecutiveTtsFailures = 0
+                      ttsProgressJob?.cancel()
+                      advanceAfterSindhiTts()
+                    }
+                  }
+                }
+
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                  scope.launch {
+                    if (utteranceId != null && utteranceId == activeUtteranceId) {
+                      ttsProgressJob?.cancel()
+                      consecutiveTtsFailures += 1
+                      if (consecutiveTtsFailures >= 2) {
+                        handleTtsUnavailableOrFailed("فون TTS ترجمو پڙهڻ ۾ ناڪام — ElevenLabs چونڊيو يا فون TTS چيڪ ڪريو")
+                      } else {
+                        advanceAfterSindhiTts()
+                      }
+                    }
+                  }
+                }
+
+                override fun onError(utteranceId: String?, errorCode: Int) {
+                  scope.launch {
+                    if (utteranceId != null && utteranceId == activeUtteranceId) {
+                      ttsProgressJob?.cancel()
+                      consecutiveTtsFailures += 1
+                      if (consecutiveTtsFailures >= 2) {
+                        handleTtsUnavailableOrFailed("فون TTS ترجمو پڙهڻ ۾ ناڪام — ElevenLabs چونڊيو يا فون TTS چيڪ ڪريو")
+                      } else {
+                        advanceAfterSindhiTts()
+                      }
+                    }
+                  }
+                }
+              }
             )
-          for (loc in preferredLocales) {
-            val res = tts.isLanguageAvailable(loc)
-            if (res >= TextToSpeech.LANG_AVAILABLE) {
-              tts.language = loc
-              break
+            isTtsReady = true
+            val queued = pendingTtsSpeechAction
+            pendingTtsSpeechAction = null
+            queued?.invoke()
+          } else {
+            isTtsReady = false
+            val hadPending = pendingTtsSpeechAction != null
+            pendingTtsSpeechAction = null
+            if (hadPending) {
+              handleTtsUnavailableOrFailed("فون TTS انجڻ دستياب ناهي — ElevenLabs چونڊيو يا فون سيٽنگز ۾ TTS آن ڪريو")
             }
           }
-          tts.setOnUtteranceProgressListener(
-            object : UtteranceProgressListener() {
-              override fun onStart(utteranceId: String?) {
-                scope.launch {
-                  if (utteranceId != null && utteranceId == activeUtteranceId && !isPausedDuringTts) {
-                    val estDur = activeTtsEstimatedDurationMs.coerceAtLeast(1200L)
-                    _state.update {
-                      it.copy(
-                        currentPhase = PlaybackPhase.TRANSLATION,
-                        isBuffering = false,
-                        isPlaying = true,
-                        positionMs = 0L,
-                        durationMs = estDur,
-                        errorMessage = null,
-                      )
-                    }
-                    startTtsFallbackProgress(estDur)
-                  }
-                }
-              }
-
-              override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
-                scope.launch {
-                  if (utteranceId != null && utteranceId == activeUtteranceId && !isPausedDuringTts) {
-                    val totalChars = activeTtsTextLength.coerceAtLeast(1)
-                    val estDur = _state.value.durationMs.coerceAtLeast(1200L)
-                    hasReceivedTtsRange = true
-                    ttsProgressJob?.cancel()
-                    val pos = ((start.toDouble() / totalChars.toDouble()).coerceIn(0.0, 0.99) * estDur).toLong()
-                    _state.update {
-                      it.copy(
-                        currentPhase = PlaybackPhase.TRANSLATION,
-                        isBuffering = false,
-                        positionMs = pos,
-                        durationMs = estDur,
-                      )
-                    }
-                  }
-                }
-              }
-
-              override fun onDone(utteranceId: String?) {
-                scope.launch {
-                  if (utteranceId != null && utteranceId == activeUtteranceId) {
-                    ttsProgressJob?.cancel()
-                    advanceAfterSindhiTts()
-                  }
-                }
-              }
-
-              @Deprecated("Deprecated in Java")
-              override fun onError(utteranceId: String?) {
-                scope.launch {
-                  if (utteranceId != null && utteranceId == activeUtteranceId) {
-                    ttsProgressJob?.cancel()
-                    advanceAfterSindhiTts()
-                  }
-                }
-              }
-
-              override fun onError(utteranceId: String?, errorCode: Int) {
-                scope.launch {
-                  if (utteranceId != null && utteranceId == activeUtteranceId) {
-                    ttsProgressJob?.cancel()
-                    advanceAfterSindhiTts()
-                  }
-                }
-              }
-            }
-          )
-          isTtsReady = true
-        } else {
-          isTtsReady = false
         }
       }
   }
@@ -342,7 +391,18 @@ class QuranPlaybackController(
         if (isSindhiInterleavedActive) {
           if (isPlayingElevenLabsMp3) {
             isPlayingElevenLabsMp3 = false
-            advanceAfterSindhiTts()
+            consecutiveSourceErrors += 1
+            if (consecutiveSourceErrors >= 3) {
+              _state.update {
+                it.copy(
+                  isPlaying = false,
+                  isBuffering = false,
+                  errorMessage = "آڊيو هلائڻ ۾ رنڊڪ آئي: ${error.localizedMessage ?: "نيٽورڪ چيڪ ڪريو"}",
+                )
+              }
+            } else {
+              advanceAfterSindhiTts()
+            }
             return
           }
           if (!isInTtsPhase) {
@@ -368,7 +428,18 @@ class QuranPlaybackController(
                 return
               }
             }
-            onArabicAyahFinishedInSindhiMode()
+            consecutiveSourceErrors += 1
+            if (consecutiveSourceErrors >= 3) {
+              _state.update {
+                it.copy(
+                  isPlaying = false,
+                  isBuffering = false,
+                  errorMessage = "آڊيو هلائڻ ۾ رنڊڪ آئي: ${error.localizedMessage ?: "نيٽورڪ چيڪ ڪريو"}",
+                )
+              }
+            } else {
+              onArabicAyahFinishedInSindhiMode()
+            }
             return
           }
         }
@@ -466,23 +537,30 @@ class QuranPlaybackController(
               activeAudioMode == AudioTranslationMode.ARABIC_ONLY &&
               retriedSourceKeys.add(fallbackPlaylistKey)
             ) {
-              val fallbackItems =
-                buildSyncedPlaylist(
-                  reciter = reciter,
-                  surah = surah,
-                  audioMode = activeAudioMode,
-                  ayahs = activeAyahs,
-                  arabicAyahAudioMap = activeArabicAudioUrls,
-                )
+              val gen = playbackGeneration
+              val ayahsSnapshot = activeAyahs
+              val modeSnapshot = activeAudioMode
+              val urlsSnapshot = activeArabicAudioUrls
               val curAyahNum = _state.value.currentAyahNumber ?: 1
-              val startIdx =
-                fallbackItems.indexOfFirst { it.mediaId.startsWith("ayah:$curAyahNum:") }
-                  .let { if (it < 0) 0 else it }
-              player.setMediaItems(fallbackItems, startIdx, 0L)
-              syncAyahFromMediaItem(fallbackItems.getOrNull(startIdx))
-              player.volume = if (isMutedState) 0f else 1f
-              player.prepare()
-              player.play()
+              preparePlaybackJob?.cancel()
+              preparePlaybackJob =
+                scope.launch {
+                  val fallbackItems =
+                    withContext(Dispatchers.IO) {
+                      buildSyncedPlaylist(
+                        reciter = reciter,
+                        surah = surah,
+                        audioMode = modeSnapshot,
+                        ayahs = ayahsSnapshot,
+                        arabicAyahAudioMap = urlsSnapshot,
+                      )
+                    }
+                  if (!isActive || gen != playbackGeneration || mediaController !== player) return@launch
+                  val startIdx =
+                    fallbackItems.indexOfFirst { it.mediaId.startsWith("ayah:$curAyahNum:") }
+                      .let { if (it < 0) 0 else it }
+                  setPlaylistSafe(player, fallbackItems, startIdx, gen, _state.value.playbackSpeed)
+                }
               return
             }
           }
@@ -547,7 +625,7 @@ class QuranPlaybackController(
   }
 
   fun connect() {
-    if (controllerFuture != null) return
+    if (controllerFuture != null || mediaController != null) return
     val token = SessionToken(appContext, ComponentName(appContext, QuranPlaybackService::class.java))
     val future = MediaController.Builder(appContext, token).buildAsync()
     controllerFuture = future
@@ -556,10 +634,27 @@ class QuranPlaybackController(
         runCatching { future.get() }
           .onSuccess { controller ->
             mediaController = controller
-            controller.volume = if (isMutedState) 0f else 1f
-            controller.addListener(playerListener)
-            pendingAction?.invoke(controller)
+            runCatching {
+              controller.volume = if (isMutedState) 0f else 1f
+              controller.addListener(playerListener)
+            }
+            val action = pendingAction
             pendingAction = null
+            action?.invoke(controller)
+          }
+          .onFailure { err ->
+            Log.e("QuranPlayback", "Failed to connect MediaController", err)
+            if (controllerFuture === future) {
+              controllerFuture = null
+            }
+            pendingAction = null
+            _state.update {
+              it.copy(
+                isBuffering = false,
+                isPlaying = false,
+                errorMessage = "آڊيو سروس سان رابطو نه ٿي سگهيو: ${err.localizedMessage ?: "ٻيهر ڪوشش ڪريو"}",
+              )
+            }
           }
       },
       ContextCompat.getMainExecutor(appContext),
@@ -569,7 +664,14 @@ class QuranPlaybackController(
   private fun withController(action: (MediaController) -> Unit) {
     val controller = mediaController
     if (controller != null) {
-      action(controller)
+      runCatching { action(controller) }
+        .onFailure { err ->
+          Log.w("QuranPlayback", "Controller action failed, reconnecting", err)
+          mediaController = null
+          controllerFuture = null
+          pendingAction = action
+          connect()
+        }
     } else {
       pendingAction = action
       connect()
@@ -590,10 +692,17 @@ class QuranPlaybackController(
     elevenLabsVoiceName: String = "",
     elevenLabsModelId: String = ElevenLabsModelOption.ELEVEN_V4.modelId,
   ) {
+    playbackGeneration += 1L
+    val gen = playbackGeneration
+    preparePlaybackJob?.cancel()
+    upgradeQueueJob?.cancel()
+    ttsInitTimeoutJob?.cancel()
+    pendingTtsSpeechAction = null
     stopTtsOnly()
     elevenLabsSynthesisJob?.cancel()
     isPlayingElevenLabsMp3 = false
     hasAttemptedCodecRecovery = false
+    consecutiveTtsFailures = 0
     wasPausedByMute = false
     retriedSourceKeys.clear()
     consecutiveSourceErrors = 0
@@ -713,15 +822,25 @@ class QuranPlaybackController(
       return
     }
 
-    withController { player ->
-      if (useSyncedAyahs) {
-        val items = buildSyncedPlaylist(reciter, surah, audioMode, ayahs, arabicAyahAudioMap)
-        val targetPrefix = "ayah:$clampedStartAyah:"
-        val startIndex =
-          items.indexOfFirst { it.mediaId.startsWith(targetPrefix) }.let { if (it < 0) 0 else it }
-        player.setMediaItems(items, startIndex, 0L)
-        syncAyahFromMediaItem(items.getOrNull(startIndex))
-      } else {
+    if (useSyncedAyahs) {
+      preparePlaybackJob =
+        scope.launch {
+          val items =
+            withContext(Dispatchers.IO) {
+              buildSyncedPlaylist(reciter, surah, audioMode, ayahs, arabicAyahAudioMap)
+            }
+          if (!isActive || gen != playbackGeneration) return@launch
+          val targetPrefix = "ayah:$clampedStartAyah:"
+          val startIndex =
+            items.indexOfFirst { it.mediaId.startsWith(targetPrefix) }.let { if (it < 0) 0 else it }
+          withController { player ->
+            if (gen != playbackGeneration) return@withController
+            setPlaylistSafe(player, items, startIndex, gen, speed)
+          }
+        }
+    } else {
+      withController { player ->
+        if (gen != playbackGeneration) return@withController
         val metadata =
           MediaMetadata.Builder()
             .setTitle(surah.nameArabic)
@@ -740,13 +859,64 @@ class QuranPlaybackController(
             .setMediaMetadata(metadata)
             .build()
         player.setMediaItem(item)
+        player.volume = if (isMutedState) 0f else 1f
+        player.setPlaybackSpeed(speed)
+        player.prepare()
+        player.play()
       }
+    }
+  }
 
+  private fun setPlaylistSafe(
+    player: MediaController,
+    items: List<MediaItem>,
+    startIndex: Int,
+    gen: Long,
+    speed: Float,
+  ) {
+    if (items.isEmpty() || gen != playbackGeneration) return
+    val clampedStart = startIndex.coerceIn(0, items.lastIndex)
+    if (items.size <= 60) {
+      player.setMediaItems(items, clampedStart, 0L)
+      syncAyahFromMediaItem(items.getOrNull(clampedStart))
       player.volume = if (isMutedState) 0f else 1f
       player.setPlaybackSpeed(speed)
       player.prepare()
       player.play()
+      return
     }
+
+    // Play the target ayah immediately and chunk remaining MediaItems to avoid Binder TransactionTooLargeException
+    val anchorItem = items[clampedStart]
+    player.setMediaItems(listOf(anchorItem), 0, 0L)
+    syncAyahFromMediaItem(anchorItem)
+    player.volume = if (isMutedState) 0f else 1f
+    player.setPlaybackSpeed(speed)
+    player.prepare()
+    player.play()
+
+    val beforeItems = items.subList(0, clampedStart)
+    val afterItems = items.subList(clampedStart + 1, items.size)
+    upgradeQueueJob?.cancel()
+    upgradeQueueJob =
+      scope.launch {
+        var insertOffset = 0
+        for (chunk in beforeItems.chunked(60)) {
+          if (!isActive || gen != playbackGeneration || mediaController !== player) return@launch
+          runCatching {
+            player.addMediaItems(insertOffset, chunk)
+            insertOffset += chunk.size
+          }.onFailure { return@launch }
+          delay(12L)
+        }
+        for (chunk in afterItems.chunked(60)) {
+          if (!isActive || gen != playbackGeneration || mediaController !== player) return@launch
+          runCatching {
+            player.addMediaItems(chunk)
+          }.onFailure { return@launch }
+          delay(12L)
+        }
+      }
   }
 
   fun upgradeSingleAyahQueueToFullSurah(
@@ -789,27 +959,52 @@ class QuranPlaybackController(
       ?: currentState.currentAyahNumber
       ?: return
 
-    val fullItems = buildSyncedPlaylist(reciter, surah, audioMode, fullAyahs, arabicAyahAudioMap)
-    val anchorPrefix = "ayah:$currentAyahNum:"
-    val anchorStart = fullItems.indexOfFirst { it.mediaId.startsWith(anchorPrefix) }
-    if (anchorStart < 0) return
+    val gen = playbackGeneration
+    upgradeQueueJob?.cancel()
+    upgradeQueueJob =
+      scope.launch {
+        val fullItems =
+          withContext(Dispatchers.IO) {
+            buildSyncedPlaylist(reciter, surah, audioMode, fullAyahs, arabicAyahAudioMap)
+          }
+        if (!isActive || gen != playbackGeneration || mediaController !== player) return@launch
+        val anchorPrefix = "ayah:$currentAyahNum:"
+        val anchorStart = fullItems.indexOfFirst { it.mediaId.startsWith(anchorPrefix) }
+        if (anchorStart < 0) return@launch
 
-    var anchorEnd = anchorStart
-    while (anchorEnd < fullItems.size && fullItems[anchorEnd].mediaId.startsWith(anchorPrefix)) {
-      anchorEnd++
-    }
-    val beforeItems = fullItems.subList(0, anchorStart)
-    val afterItems = fullItems.subList(anchorEnd, fullItems.size)
-    if (beforeItems.isNotEmpty() && player.currentMediaItemIndex == 0) {
-      player.addMediaItems(0, beforeItems)
-    }
-    if (afterItems.isNotEmpty()) {
-      player.addMediaItems(afterItems)
-    }
+        var anchorEnd = anchorStart
+        while (anchorEnd < fullItems.size && fullItems[anchorEnd].mediaId.startsWith(anchorPrefix)) {
+          anchorEnd++
+        }
+        val beforeItems = fullItems.subList(0, anchorStart)
+        val afterItems = fullItems.subList(anchorEnd, fullItems.size)
+        if (beforeItems.isNotEmpty() && player.currentMediaItemIndex == 0) {
+          var insertOffset = 0
+          for (chunk in beforeItems.chunked(60)) {
+            if (!isActive || gen != playbackGeneration || mediaController !== player) return@launch
+            runCatching {
+              player.addMediaItems(insertOffset, chunk)
+              insertOffset += chunk.size
+            }.onFailure { break }
+            delay(12L)
+          }
+        }
+        if (afterItems.isNotEmpty()) {
+          for (chunk in afterItems.chunked(60)) {
+            if (!isActive || gen != playbackGeneration || mediaController !== player) return@launch
+            runCatching {
+              player.addMediaItems(chunk)
+            }.onFailure { break }
+            delay(12L)
+          }
+        }
+      }
   }
 
   fun playSampleAudioFile(file: File, title: String, subtitle: String) {
     stopPlayback()
+    playbackGeneration += 1L
+    val gen = playbackGeneration
     hasAttemptedCodecRecovery = false
     _state.update { it.copy(errorMessage = null, isBuffering = true) }
     withController { player ->
@@ -831,58 +1026,59 @@ class QuranPlaybackController(
     }
   }
 
-  private fun buildSyncedPlaylist(
+  private suspend fun buildSyncedPlaylist(
     reciter: Reciter,
     surah: SurahInfo,
     audioMode: AudioTranslationMode,
     ayahs: List<AyahItem>,
     arabicAyahAudioMap: Map<Int, String>,
-  ): List<MediaItem> {
-    val items = mutableListOf<MediaItem>()
-    ayahs.forEach { ayah ->
-      val cachedAyahUri =
-        quranRepository.getAutoCachedAyahFileIfExists(reciter.id, surah.number, ayah.numberInSurah)
-          ?.let { Uri.fromFile(it).toString() }
-      val arabicUrl =
-        cachedAyahUri
-          ?: arabicAyahAudioMap[ayah.numberInSurah]
-          ?: "https://cdn.islamic.network/quran/audio/128/ar.alafasy/${ayah.globalNumber}.mp3"
-      val urduUrl =
-        ayah.urduAudioUrl
-          ?: "https://cdn.islamic.network/quran/audio/64/ur.khan/${ayah.globalNumber}.mp3"
+  ): List<MediaItem> =
+    withContext(Dispatchers.IO) {
+      val items = mutableListOf<MediaItem>()
+      ayahs.forEach { ayah ->
+        val cachedAyahUri =
+          quranRepository.getAutoCachedAyahFileIfExists(reciter.id, surah.number, ayah.numberInSurah)
+            ?.let { Uri.fromFile(it).toString() }
+        val arabicUrl =
+          cachedAyahUri
+            ?: arabicAyahAudioMap[ayah.numberInSurah]
+            ?: "https://cdn.islamic.network/quran/audio/128/ar.alafasy/${ayah.globalNumber}.mp3"
+        val urduUrl =
+          ayah.urduAudioUrl
+            ?: "https://cdn.islamic.network/quran/audio/64/ur.khan/${ayah.globalNumber}.mp3"
 
-      if (audioMode != AudioTranslationMode.URDU_ONLY) {
-        val arMeta =
-          MediaMetadata.Builder()
-            .setTitle("${surah.nameArabic} — آيت ${ayah.numberInSurah}")
-            .setArtist(reciter.name)
-            .build()
-        items +=
-          MediaItem.Builder()
-            .setUri(arabicUrl)
-            .setMediaId("ayah:${ayah.numberInSurah}:${PlaybackPhase.ARABIC.name}")
-            .setMediaMetadata(arMeta)
-            .build()
-      }
+        if (audioMode != AudioTranslationMode.URDU_ONLY) {
+          val arMeta =
+            MediaMetadata.Builder()
+              .setTitle("${surah.nameArabic} — آيت ${ayah.numberInSurah}")
+              .setArtist(reciter.name)
+              .build()
+          items +=
+            MediaItem.Builder()
+              .setUri(arabicUrl)
+              .setMediaId("ayah:${ayah.numberInSurah}:${PlaybackPhase.ARABIC.name}")
+              .setMediaMetadata(arMeta)
+              .build()
+        }
 
-      if (audioMode == AudioTranslationMode.ARABIC_THEN_URDU ||
-        audioMode == AudioTranslationMode.URDU_ONLY
-      ) {
-        val urMeta =
-          MediaMetadata.Builder()
-            .setTitle("${surah.nameArabic} — آيت ${ayah.numberInSurah} (اردو ترجمو)")
-            .setArtist("اردو آڊيو — شمشاد علي خان")
-            .build()
-        items +=
-          MediaItem.Builder()
-            .setUri(urduUrl)
-            .setMediaId("ayah:${ayah.numberInSurah}:${PlaybackPhase.TRANSLATION.name}")
-            .setMediaMetadata(urMeta)
-            .build()
+        if (audioMode == AudioTranslationMode.ARABIC_THEN_URDU ||
+          audioMode == AudioTranslationMode.URDU_ONLY
+        ) {
+          val urMeta =
+            MediaMetadata.Builder()
+              .setTitle("${surah.nameArabic} — آيت ${ayah.numberInSurah} (اردو ترجمو)")
+              .setArtist("اردو آڊيو — شمشاد علي خان")
+              .build()
+          items +=
+            MediaItem.Builder()
+              .setUri(urduUrl)
+              .setMediaId("ayah:${ayah.numberInSurah}:${PlaybackPhase.TRANSLATION.name}")
+              .setMediaMetadata(urMeta)
+              .build()
+        }
       }
+      items
     }
-    return items
-  }
 
   private fun playSindhiQueueIndex(index: Int) {
     val ayah = sindhiQueue.getOrNull(index)
@@ -900,6 +1096,7 @@ class QuranPlaybackController(
 
     stopTtsOnly()
     elevenLabsSynthesisJob?.cancel()
+    preparePlaybackJob?.cancel()
     releaseTranslationWakeLock()
     hasAttemptedCodecRecovery = false
     sindhiQueueIndex = index
@@ -912,14 +1109,7 @@ class QuranPlaybackController(
       return
     }
 
-    val cachedAyahUri =
-      quranRepository.getAutoCachedAyahFileIfExists(reciter.id, surah.number, ayah.numberInSurah)
-        ?.let { Uri.fromFile(it).toString() }
-    val arabicUrl =
-      cachedAyahUri
-        ?: sindhiArabicAudioUrls[ayah.numberInSurah]
-        ?: "https://cdn.islamic.network/quran/audio/128/ar.alafasy/${ayah.globalNumber}.mp3"
-
+    val gen = playbackGeneration
     _state.update {
       it.copy(
         currentAyahNumber = ayah.numberInSurah,
@@ -932,26 +1122,45 @@ class QuranPlaybackController(
       )
     }
 
-    withController { player ->
-      val voiceSuffix =
-        if (activeUseElevenLabs) "ElevenLabs" else "سنڌي آڊيو"
-      val meta =
-        MediaMetadata.Builder()
-          .setTitle("${surah.nameArabic} — آيت ${ayah.numberInSurah}")
-          .setArtist("${reciter.name} + $voiceSuffix")
-          .build()
-      val item =
-        MediaItem.Builder()
-          .setUri(arabicUrl)
-          .setMediaId("ayah:${ayah.numberInSurah}:${PlaybackPhase.ARABIC.name}")
-          .setMediaMetadata(meta)
-          .build()
-      player.volume = if (isMutedState) 0f else 1f
-      player.setMediaItem(item)
-      player.setPlaybackSpeed(_state.value.playbackSpeed)
-      player.prepare()
-      player.play()
-    }
+    preparePlaybackJob =
+      scope.launch {
+        val cachedAyahUri =
+          withContext(Dispatchers.IO) {
+            quranRepository.getAutoCachedAyahFileIfExists(reciter.id, surah.number, ayah.numberInSurah)
+              ?.let { Uri.fromFile(it).toString() }
+          }
+        if (!isActive || gen != playbackGeneration || !isSindhiInterleavedActive || isPausedDuringTts) {
+          return@launch
+        }
+        val arabicUrl =
+          cachedAyahUri
+            ?: sindhiArabicAudioUrls[ayah.numberInSurah]
+            ?: "https://cdn.islamic.network/quran/audio/128/ar.alafasy/${ayah.globalNumber}.mp3"
+
+        withController { player ->
+          if (gen != playbackGeneration || !isSindhiInterleavedActive || isPausedDuringTts) {
+            return@withController
+          }
+          val voiceSuffix =
+            if (activeUseElevenLabs) "ElevenLabs" else "سنڌي آڊيو"
+          val meta =
+            MediaMetadata.Builder()
+              .setTitle("${surah.nameArabic} — آيت ${ayah.numberInSurah}")
+              .setArtist("${reciter.name} + $voiceSuffix")
+              .build()
+          val item =
+            MediaItem.Builder()
+              .setUri(arabicUrl)
+              .setMediaId("ayah:${ayah.numberInSurah}:${PlaybackPhase.ARABIC.name}")
+              .setMediaMetadata(meta)
+              .build()
+          player.volume = if (isMutedState) 0f else 1f
+          player.setMediaItem(item)
+          player.setPlaybackSpeed(_state.value.playbackSpeed)
+          player.prepare()
+          player.play()
+        }
+      }
   }
 
   private fun resolveTargetTranslationLanguage(): TranslationLanguage =
@@ -1088,10 +1297,40 @@ class QuranPlaybackController(
     targetLang: TranslationLanguage = TranslationLanguage.SINDHI,
   ) {
     releaseIdleExoPlayerCodec()
+    if (textToSpeech == null) {
+      ensureTtsInitialized()
+    }
     val tts = textToSpeech
     if (tts == null || !isTtsReady) {
-      releaseTranslationWakeLock()
-      advanceAfterSindhiTts()
+      isInTtsPhase = true
+      isPlayingElevenLabsMp3 = false
+      isPausedDuringTts = false
+      _state.update {
+        it.copy(
+          currentAyahNumber = ayah.numberInSurah,
+          currentPhase =
+            if (isSindhiOnlyActive) PlaybackPhase.TRANSLATION else it.currentPhase,
+          isBuffering = true,
+          isPlaying = true,
+          positionMs = 0L,
+          durationMs = 0L,
+          errorMessage = null,
+        )
+      }
+      val gen = playbackGeneration
+      pendingTtsSpeechAction = {
+        if (gen == playbackGeneration && isSindhiInterleavedActive && !isPausedDuringTts) {
+          speakWithDeviceTts(ayah, translationText, targetLang)
+        }
+      }
+      ttsInitTimeoutJob?.cancel()
+      ttsInitTimeoutJob =
+        scope.launch {
+          delay(5000L)
+          if (gen == playbackGeneration && !isTtsReady && pendingTtsSpeechAction != null) {
+            handleTtsUnavailableOrFailed("فون TTS تيار نه ٿي سگهيو — ElevenLabs چونڊيو يا فون TTS چيڪ ڪريو")
+          }
+        }
       return
     }
 
@@ -1143,7 +1382,12 @@ class QuranPlaybackController(
     val result = tts.speak(translationText, TextToSpeech.QUEUE_FLUSH, null, uttId)
     if (result != TextToSpeech.SUCCESS) {
       releaseTranslationWakeLock()
-      advanceAfterSindhiTts()
+      consecutiveTtsFailures += 1
+      if (consecutiveTtsFailures >= 2) {
+        handleTtsUnavailableOrFailed("فون TTS هلائڻ ۾ ناڪام — ElevenLabs چونڊيو يا فون TTS سيٽنگز چيڪ ڪريو")
+      } else {
+        advanceAfterSindhiTts()
+      }
     }
   }
 
@@ -1157,7 +1401,7 @@ class QuranPlaybackController(
           _state.update {
             it.copy(positionMs = elapsed, durationMs = estimatedDurationMs)
           }
-          delay(120L)
+          delay(160L)
         }
       }
   }
@@ -1167,7 +1411,13 @@ class QuranPlaybackController(
     if (!isSindhiInterleavedActive || isPausedDuringTts) return
     val nextIdx = sindhiQueueIndex + 1
     if (nextIdx < sindhiQueue.size) {
-      playSindhiQueueIndex(nextIdx)
+      val gen = playbackGeneration
+      scope.launch {
+        delay(24L)
+        if (isActive && gen == playbackGeneration && isSindhiInterleavedActive && !isPausedDuringTts) {
+          playSindhiQueueIndex(nextIdx)
+        }
+      }
     } else {
       isInTtsPhase = false
       isPlayingElevenLabsMp3 = false
@@ -1367,6 +1617,11 @@ class QuranPlaybackController(
   }
 
   fun stopPlayback() {
+    playbackGeneration += 1L
+    preparePlaybackJob?.cancel()
+    upgradeQueueJob?.cancel()
+    ttsInitTimeoutJob?.cancel()
+    pendingTtsSpeechAction = null
     wasPausedByMute = false
     isSindhiInterleavedActive = false
     isSindhiOnlyActive = false
@@ -1374,6 +1629,7 @@ class QuranPlaybackController(
     isPlayingElevenLabsMp3 = false
     isPausedDuringTts = false
     hasAttemptedCodecRecovery = false
+    consecutiveTtsFailures = 0
     pendingInitialSeekAyah = 0
     elevenLabsSynthesisJob?.cancel()
     releaseTranslationWakeLock()
@@ -1467,12 +1723,28 @@ class QuranPlaybackController(
             val pos = if (isReady) player.currentPosition.coerceAtLeast(0L) else 0L
             val dur = if (isReady) player.duration.coerceAtLeast(0L) else 0L
             val currentItem = player.currentMediaItem
-            if (currentItem != null && currentItem.mediaId.startsWith("ayah:")) {
+            val mediaId = currentItem?.mediaId
+            if (mediaId != null && mediaId.startsWith("ayah:")) {
               if (isReady) {
-                syncAyahFromMediaItem(currentItem, player = player, allowPhaseSwitch = true)
-                _state.update { it.copy(positionMs = pos, durationMs = dur, isBuffering = false) }
+                val parts = mediaId.split(":")
+                val ayahNum = parts.getOrNull(1)?.toIntOrNull()
+                val phase =
+                  if (parts.getOrNull(2) == PlaybackPhase.TRANSLATION.name) {
+                    PlaybackPhase.TRANSLATION
+                  } else {
+                    PlaybackPhase.ARABIC
+                  }
+                _state.update { cur ->
+                  cur.copy(
+                    currentAyahNumber = ayahNum ?: cur.currentAyahNumber,
+                    currentPhase = phase,
+                    positionMs = pos,
+                    durationMs = dur,
+                    isBuffering = false,
+                  )
+                }
               }
-            } else if (currentItem != null && !currentItem.mediaId.startsWith("voice_preview_")) {
+            } else if (mediaId != null && !mediaId.startsWith("voice_preview_")) {
               // Full-Surah offline MP3 proportional Ayah tracking for auto-scroll
               val total = activeOfflineSurahAyahCount.coerceAtLeast(1)
               val estAyah =
@@ -1490,7 +1762,7 @@ class QuranPlaybackController(
               }
             }
           }
-          delay(100L)
+          delay(250L)
         }
       }
   }
@@ -1501,7 +1773,12 @@ class QuranPlaybackController(
   }
 
   fun release() {
+    playbackGeneration += 1L
     stopPositionPolling()
+    preparePlaybackJob?.cancel()
+    upgradeQueueJob?.cancel()
+    ttsInitTimeoutJob?.cancel()
+    pendingTtsSpeechAction = null
     ttsProgressJob?.cancel()
     elevenLabsSynthesisJob?.cancel()
     releaseTranslationWakeLock()

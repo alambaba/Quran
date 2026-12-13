@@ -65,20 +65,25 @@ class QuranViewModel(
 ) : ViewModel() {
 
     private val _reciters =
-        MutableStateFlow(
-            quranRepository.getLocalCustomReciters() + SurahCatalog.famousFallbackReciters
-        )
+        MutableStateFlow(SurahCatalog.famousFallbackReciters)
     val reciters: StateFlow<List<Reciter>> = _reciters.asStateFlow()
 
     private val _selectedReciter =
-        MutableStateFlow(_reciters.value.first())
+        MutableStateFlow(
+            quranRepository.getLastReciterId()?.let { savedId ->
+                _reciters.value.firstOrNull { it.id == savedId }
+            } ?: _reciters.value.first()
+        )
     val selectedReciter: StateFlow<Reciter> = _selectedReciter.asStateFlow()
 
-    private val _selectedSurah = MutableStateFlow(SurahCatalog.findSurah(1))
+    private val _selectedSurah =
+        MutableStateFlow(
+            SurahCatalog.findSurah(quranRepository.getLastSurahNumber() ?: 1)
+        )
     val selectedSurah: StateFlow<SurahInfo> = _selectedSurah.asStateFlow()
 
     private val _selectedLanguage =
-        MutableStateFlow(TranslationLanguage.SINDHI)
+        MutableStateFlow(quranRepository.getPreferredLanguage())
     val selectedLanguage: StateFlow<TranslationLanguage> =
         _selectedLanguage.asStateFlow()
 
@@ -199,7 +204,7 @@ class QuranViewModel(
     val isTranslationSheetOpen: StateFlow<Boolean> =
         _isTranslationSheetOpen.asStateFlow()
 
-    private val _readerFontSizeSp = MutableStateFlow(30)
+    private val _readerFontSizeSp = MutableStateFlow(quranRepository.getReaderFontSizeSp())
     val readerFontSizeSp: StateFlow<Int> = _readerFontSizeSp.asStateFlow()
 
     private val _ayahsState =
@@ -367,10 +372,10 @@ class QuranViewModel(
 
     val favoriteAyahSlideItems: StateFlow<List<FavoriteAyahQuickItem>> =
         combine(
-            quranRepository.observePinnedFavoriteAyahs(),
+            quranRepository.observeLocalFavoriteAyahItems(),
             bookmarksState,
             resolvedAyahSnippets,
-        ) { pinnedPairs, bookmarksUi, resolvedMap ->
+        ) { pinnedItems, bookmarksUi, resolvedMap ->
             val savedBookmarks =
                 (bookmarksUi as? UiState.Success)?.data.orEmpty()
                     .filter {
@@ -386,11 +391,13 @@ class QuranViewModel(
                     sNum to aNum
                 }
 
-            val orderedKeys = (pinnedPairs + bookmarkMap.keys).distinct()
+            val pinnedMap = pinnedItems.associateBy { it.surahNumber to it.ayahNumber }
+            val orderedKeys = (pinnedItems.map { it.surahNumber to it.ayahNumber } + bookmarkMap.keys).distinct()
             orderedKeys.map { key ->
                 val (sNum, aNum) = key
                 val surah = SurahCatalog.findSurah(sNum)
                 val bookmark = bookmarkMap[key]
+                val pinned = pinnedMap[key]
                 val resolved = resolvedMap[key]
                 val starter = quranRepository.starterFavoriteAyahPreset(sNum, aNum)
                 FavoriteAyahQuickItem(
@@ -398,12 +405,13 @@ class QuranViewModel(
                     ayahNumber = aNum,
                     arabicSnippet =
                         resolved?.arabicSnippet
+                            ?: pinned?.arabicSnippet?.takeIf { it.isNotBlank() }
                             ?: starter?.arabicSnippet
                             ?: bookmark?.ayahSnippet?.takeIf { it.isNotBlank() }
                             ?: "${surah.nameArabic} • آيت $aNum",
-                    sindhiSnippet = resolved?.sindhiSnippet ?: starter?.sindhiSnippet,
-                    urduSnippet = resolved?.urduSnippet ?: starter?.urduSnippet,
-                    englishSnippet = resolved?.englishSnippet ?: starter?.englishSnippet,
+                    sindhiSnippet = resolved?.sindhiSnippet ?: pinned?.sindhiSnippet ?: starter?.sindhiSnippet,
+                    urduSnippet = resolved?.urduSnippet ?: pinned?.urduSnippet ?: starter?.urduSnippet,
+                    englishSnippet = resolved?.englishSnippet ?: pinned?.englishSnippet ?: starter?.englishSnippet,
                     isFromBookmark = bookmark != null,
                 )
             }
@@ -433,6 +441,8 @@ class QuranViewModel(
 
     private fun observeAndResolveFavoriteAyahSnippets() {
         viewModelScope.launch {
+            val attemptedKeys = mutableSetOf<Pair<Int, Int>>()
+            val inFlightKeys = mutableSetOf<Pair<Int, Int>>()
             favoriteAyahSlideItems.collect { items ->
                 items.forEach { item ->
                     val key = item.surahNumber to item.ayahNumber
@@ -441,17 +451,22 @@ class QuranViewModel(
                             (!item.sindhiSnippet.isNullOrBlank() &&
                                 !item.urduSnippet.isNullOrBlank() &&
                                 !item.englishSnippet.isNullOrBlank())
-                    if (!alreadyHasTranslations) {
+                    if (!alreadyHasTranslations && key !in attemptedKeys && inFlightKeys.add(key)) {
                         launch {
-                            val resolved =
-                                quranRepository.resolveFavoriteAyahSnippet(
-                                    item.surahNumber,
-                                    item.ayahNumber,
-                                )
-                            if (resolved != null) {
-                                resolvedAyahSnippets.update { current ->
-                                    current + (key to resolved)
+                            try {
+                                val resolved =
+                                    quranRepository.resolveFavoriteAyahSnippet(
+                                        item.surahNumber,
+                                        item.ayahNumber,
+                                    )
+                                if (resolved != null) {
+                                    resolvedAyahSnippets.update { current ->
+                                        current + (key to resolved)
+                                    }
                                 }
+                            } finally {
+                                inFlightKeys.remove(key)
+                                attemptedKeys.add(key)
                             }
                         }
                     }
@@ -549,6 +564,13 @@ class QuranViewModel(
         viewModelScope.launch {
             val list = quranRepository.fetchReciters()
             _reciters.value = list
+            if (!hasManualReciterSelectionThisSession) {
+                val savedId = quranRepository.getLastReciterId()
+                val match = savedId?.let { id -> list.firstOrNull { it.id == id } }
+                if (match != null) {
+                    _selectedReciter.value = match
+                }
+            }
         }
     }
 
@@ -1253,7 +1275,7 @@ class QuranViewModel(
                     text = sampleText,
                     voiceId = cleanId,
                     modelId = _selectedElevenLabsModel.value.modelId,
-                    forceRefresh = true,
+                    forceRefresh = false,
                 )
 
             _isTestingVoice.value = false
@@ -1338,6 +1360,11 @@ class QuranViewModel(
     }
 
     private fun persistPreferences() {
+        quranRepository.setReaderFontSizeSp(_readerFontSizeSp.value)
+        quranRepository.setPreferredLanguage(_selectedLanguage.value)
+        quranRepository.setLastReciterId(_selectedReciter.value.id)
+        quranRepository.setLastSurahNumber(_selectedSurah.value.number)
+
         val repo = favoritesRepository ?: return
 
         viewModelScope.launch {
@@ -1890,15 +1917,6 @@ class QuranViewModel(
                 .any { it.id == docId }
         val targetBookmarked = !currentlySaved
 
-        quranRepository.setLocalAyahBookmarkState(
-            surah = surah,
-            ayahNumber = ayah.numberInSurah,
-            ayahSnippet = snippet,
-            reciter = reciter,
-            language = language,
-            isBookmarked = targetBookmarked,
-        )
-
         _statusMessage.value =
             if (targetBookmarked) {
                 "آيت ${ayah.numberInSurah} نشاني طور محفوظ ٿي وئي"
@@ -1907,6 +1925,15 @@ class QuranViewModel(
             }
 
         viewModelScope.launch {
+            quranRepository.setLocalAyahBookmarkState(
+                surah = surah,
+                ayahNumber = ayah.numberInSurah,
+                ayahSnippet = snippet,
+                reciter = reciter,
+                language = language,
+                isBookmarked = targetBookmarked,
+            )
+
             if (targetBookmarked) {
                 saveResumeBookmarkInternal(
                     repo = favoritesRepository,
@@ -1935,12 +1962,11 @@ class QuranViewModel(
     }
 
     fun removeBookmark(bookmarkId: String) {
-        quranRepository.removeLocalBookmark(bookmarkId)
         _statusMessage.value = "نشاني ختم ڪئي وئي"
 
-        val repo = favoritesRepository ?: return
         viewModelScope.launch {
-            repo.removeBookmark(currentUserId, bookmarkId)
+            quranRepository.removeLocalBookmark(bookmarkId)
+            favoritesRepository?.removeBookmark(currentUserId, bookmarkId)
         }
     }
 
@@ -2072,13 +2098,15 @@ class QuranViewModel(
     }
 
     fun togglePinnedFavoriteSurah(surah: SurahInfo) {
-        val added = quranRepository.togglePinnedFavoriteSurah(surah.number)
-        _statusMessage.value =
-            if (added) {
-                "${surah.nameArabic} پسنديده سورتن ۾ شامل ٿي وئي"
-            } else {
-                "${surah.nameArabic} پسنديده سورتن مان هٽائي وئي"
-            }
+        viewModelScope.launch {
+            val added = quranRepository.togglePinnedFavoriteSurah(surah.number)
+            _statusMessage.value =
+                if (added) {
+                    "${surah.nameArabic} پسنديده سورتن ۾ شامل ٿي وئي"
+                } else {
+                    "${surah.nameArabic} پسنديده سورتن مان هٽائي وئي"
+                }
+        }
     }
 
     fun togglePinnedFavoriteAyah(
@@ -2087,13 +2115,15 @@ class QuranViewModel(
     ) {
         val surah = SurahCatalog.findSurah(surahNumber)
         val cleanAyah = ayahNumber.coerceIn(1, surah.ayahCount)
-        val added = quranRepository.togglePinnedFavoriteAyah(surah.number, cleanAyah)
-        _statusMessage.value =
-            if (added) {
-                "${surah.nameArabic} آيت $cleanAyah پسنديده آيات ۾ شامل ٿي وئي"
-            } else {
-                "${surah.nameArabic} آيت $cleanAyah پسنديده آيات مان هٽائي وئي"
-            }
+        viewModelScope.launch {
+            val added = quranRepository.togglePinnedFavoriteAyah(surah.number, cleanAyah)
+            _statusMessage.value =
+                if (added) {
+                    "${surah.nameArabic} آيت $cleanAyah پسنديده آيات ۾ شامل ٿي وئي"
+                } else {
+                    "${surah.nameArabic} آيت $cleanAyah پسنديده آيات مان هٽائي وئي"
+                }
+        }
     }
 
     fun playFavoriteQuickAyah(item: FavoriteAyahQuickItem) {
@@ -2195,15 +2225,6 @@ class QuranViewModel(
                 .any { it.id == docId }
         val targetFav = !currentlyFav
 
-        quranRepository.setLocalFavoriteState(
-            reciter = reciter,
-            surah = surah,
-            language = language,
-            isFavorite = targetFav,
-        )
-        if (targetFav) {
-            quranRepository.setPinnedFavoriteSurah(surah.number, true)
-        }
         _statusMessage.value =
             if (targetFav) {
                 "پسنديده تلاوتن ۾ محفوظ ٿي وئي"
@@ -2211,8 +2232,18 @@ class QuranViewModel(
                 "پسنديده مان هٽائي وئي"
             }
 
-        val repo = favoritesRepository ?: return
         viewModelScope.launch {
+            quranRepository.setLocalFavoriteState(
+                reciter = reciter,
+                surah = surah,
+                language = language,
+                isFavorite = targetFav,
+            )
+            if (targetFav) {
+                quranRepository.setPinnedFavoriteSurah(surah.number, true)
+            }
+
+            val repo = favoritesRepository ?: return@launch
             if (targetFav) {
                 repo.toggleFavorite(
                     currentUserId,
@@ -2227,12 +2258,11 @@ class QuranViewModel(
     }
 
     fun removeFavorite(favoriteId: String) {
-        quranRepository.removeLocalFavorite(favoriteId)
         _statusMessage.value = "پسنديده مان هٽائي وئي"
 
-        val repo = favoritesRepository ?: return
         viewModelScope.launch {
-            repo.removeFavorite(currentUserId, favoriteId)
+            quranRepository.removeLocalFavorite(favoriteId)
+            favoritesRepository?.removeFavorite(currentUserId, favoriteId)
         }
     }
 

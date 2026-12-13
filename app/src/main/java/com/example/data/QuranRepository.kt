@@ -6,6 +6,10 @@ import com.example.BuildConfig
 import com.example.ai.QuranSindhiWordTranslator
 import com.example.data.local.CachedAyahEntity
 import com.example.data.local.DownloadedSurahEntity
+import com.example.data.local.LocalBookmarkEntity
+import com.example.data.local.LocalFavoriteAyahEntity
+import com.example.data.local.LocalFavoriteEntity
+import com.example.data.local.LocalFavoriteSurahEntity
 import com.example.data.local.QuranDao
 import com.example.data.local.QuranDatabase
 import com.example.data.remote.ElevenLabsTtsRequest
@@ -26,15 +30,18 @@ import com.example.model.SurahInfo
 import com.example.model.TranslationLanguage
 import com.google.firebase.Timestamp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import org.json.JSONArray
@@ -42,6 +49,7 @@ import org.json.JSONObject
 import retrofit2.HttpException
 import java.io.File
 import java.io.FileOutputStream
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 
 class MissingElevenLabsKeyException :
@@ -58,6 +66,8 @@ class QuranRepository(
 ) {
   val appContext: Context
     get() = context.applicationContext
+
+  private val repoIoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
   private val prefs by lazy {
     context.applicationContext.getSharedPreferences("quran_reader_prefs", Context.MODE_PRIVATE)
@@ -83,34 +93,38 @@ class QuranRepository(
     File(context.applicationContext.filesDir, "local_qaris").apply { mkdirs() }
   }
 
+  private val recitersCacheFile: File by lazy {
+    File(context.applicationContext.filesDir, "cached_reciters_v1.json")
+  }
+
   private val surahAyahsMemoryCache = ConcurrentHashMap<Int, List<AyahItem>>()
 
   private val elevenLabsCacheDir: File by lazy {
-    File(context.applicationContext.cacheDir, "elevenlabs_tts").apply { mkdirs() }
+    File(context.applicationContext.filesDir, "elevenlabs_tts").apply { mkdirs() }
   }
 
-  private val localFavoritesState by lazy {
-    MutableStateFlow(loadLocalFavoritesFromPrefs())
+  private val legacyElevenLabsCacheDir: File by lazy {
+    File(context.applicationContext.cacheDir, "elevenlabs_tts")
   }
 
-  private val localBookmarksState by lazy {
-    MutableStateFlow(loadLocalBookmarksFromPrefs())
-  }
-
-  private val pinnedFavoriteSurahsState by lazy {
-    MutableStateFlow(loadPinnedFavoriteSurahsFromPrefs())
-  }
-
-  private val pinnedFavoriteAyahsState by lazy {
-    MutableStateFlow(loadPinnedFavoriteAyahsFromPrefs())
-  }
+  @Volatile
+  private var cachedResumeBookmark: RecitationBookmark? = null
 
   private val sindhiWordTranslator by lazy {
     QuranSindhiWordTranslator(context.applicationContext)
   }
 
+  private val roomSeedJob: Job
+
   init {
-    ArabicSindhiDictionary.init(context.applicationContext)
+    roomSeedJob =
+      repoIoScope.launch {
+        runCatching { ArabicSindhiDictionary.init(context.applicationContext) }
+        runCatching { migrateLegacyPrefsToRoomIfNeeded() }
+        runCatching {
+          cachedResumeBookmark = dao.getResumeBookmark()?.toModel()
+        }
+      }
     val customIds = getCustomElevenLabsVoices().map { it.voiceId }.toSet()
     if (!prefs.getBoolean("user_clone_voice_removed_v1", false)) {
       val editor = prefs.edit().putBoolean("user_clone_voice_removed_v1", true)
@@ -266,6 +280,33 @@ class QuranRepository(
     prefs.edit().putBoolean("audio_muted", muted).apply()
   }
 
+  fun getReaderFontSizeSp(): Int = prefs.getInt("reader_font_size_sp", 30).coerceIn(20, 48)
+
+  fun setReaderFontSizeSp(sp: Int) {
+    prefs.edit().putInt("reader_font_size_sp", sp.coerceIn(20, 48)).apply()
+  }
+
+  fun getPreferredLanguage(): TranslationLanguage =
+    TranslationLanguage.fromCode(prefs.getString("preferred_language", null))
+
+  fun setPreferredLanguage(language: TranslationLanguage) {
+    prefs.edit().putString("preferred_language", language.code).apply()
+  }
+
+  fun getLastReciterId(): String? =
+    prefs.getString("last_reciter_id", null)?.takeIf { it.isNotBlank() }
+
+  fun setLastReciterId(reciterId: String) {
+    prefs.edit().putString("last_reciter_id", reciterId.trim()).apply()
+  }
+
+  fun getLastSurahNumber(): Int? =
+    prefs.getInt("last_surah_number", 0).takeIf { it in 1..114 }
+
+  fun setLastSurahNumber(surahNumber: Int) {
+    prefs.edit().putInt("last_surah_number", surahNumber.coerceIn(1, 114)).apply()
+  }
+
   fun isUseElevenLabsForSindhi(): Boolean {
     val explicitlyDisabled = prefs.getBoolean("use_elevenlabs_explicit_off", false)
     if (explicitlyDisabled) return false
@@ -331,6 +372,27 @@ class QuranRepository(
     prefs.edit().putString("custom_elevenlabs_voices", arr.toString()).apply()
   }
 
+  private fun sha256ShortHex(text: String): String {
+    val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
+    return digest.joinToString("") { "%02x".format(it) }.take(24)
+  }
+
+  private fun findLegacyCachedElevenLabsFile(safeVoice: String, safeModel: String, safeKey: String): File? {
+    val dirs = listOf(elevenLabsCacheDir, legacyElevenLabsCacheDir).filter { it.exists() }
+    for (dir in dirs) {
+      val exact = File(dir, "${safeVoice}_${safeModel}_${safeKey}.mp3")
+      if (exact.exists() && exact.length() > 0L) return exact
+      val prefix = "${safeVoice}_"
+      val suffix = "_${safeKey}.mp3"
+      val anyModelMatch =
+        dir.listFiles()?.firstOrNull { file ->
+          file.name.startsWith(prefix) && file.name.endsWith(suffix) && file.length() > 0L
+        }
+      if (anyModelMatch != null) return anyModelMatch
+    }
+    return null
+  }
+
   suspend fun synthesizeSindhiElevenLabsAudio(
     cacheKey: String,
     text: String,
@@ -340,11 +402,8 @@ class QuranRepository(
   ): Result<File> =
     withContext(Dispatchers.IO) {
       try {
-        if (!hasElevenLabsApiKey()) {
-          return@withContext Result.failure(MissingElevenLabsKeyException())
-        }
         val cleanVoiceId = voiceId.trim()
-        val cleanText = text.trim()
+        val cleanText = text.replace(Regex("\\s+"), " ").trim()
         if (cleanVoiceId.isEmpty() || cleanText.isEmpty()) {
           return@withContext Result.failure(IllegalArgumentException("آواز ID يا متن خالي آهي"))
         }
@@ -352,15 +411,37 @@ class QuranRepository(
         val safeVoice = cleanVoiceId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
         val safeModel = modelId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
         val safeKey = cacheKey.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
-        val destFile = File(elevenLabsCacheDir, "${safeVoice}_${safeModel}_${safeKey}.mp3")
-        if (!forceRefresh && destFile.exists() && destFile.length() > 0L) {
-          return@withContext Result.success(destFile)
+        val textHash = sha256ShortHex(cleanText)
+
+        // Content-hashed filename in permanent filesDir: identical verses/phrases & model changes never re-pay credits
+        val destFile = File(elevenLabsCacheDir, "${safeVoice}_${textHash}.mp3")
+        if (!forceRefresh) {
+          if (destFile.exists() && destFile.length() > 0L) {
+            return@withContext Result.success(destFile)
+          }
+          val legacyHit = findLegacyCachedElevenLabsFile(safeVoice, safeModel, safeKey)
+          if (legacyHit != null) {
+            runCatching {
+              legacyHit.copyTo(destFile, overwrite = true)
+              if (legacyHit.parentFile == legacyElevenLabsCacheDir) {
+                legacyHit.delete()
+              }
+            }
+            if (destFile.exists() && destFile.length() > 0L) {
+              return@withContext Result.success(destFile)
+            }
+            return@withContext Result.success(legacyHit)
+          }
         }
 
+        if (!hasElevenLabsApiKey()) {
+          return@withContext Result.failure(MissingElevenLabsKeyException())
+        }
         val apiKey = resolveElevenLabsApiKey()
         if (apiKey.isEmpty()) {
           return@withContext Result.failure(MissingElevenLabsKeyException())
         }
+
         val attempts =
           buildList {
             add(modelId to ElevenLabsVoiceSettings())
@@ -368,13 +449,10 @@ class QuranRepository(
             if (modelId != ElevenLabsModelOption.ELEVEN_V3.modelId) {
               add(ElevenLabsModelOption.ELEVEN_V3.modelId to null)
             }
-            if (modelId != ElevenLabsModelOption.MULTILINGUAL_V2.modelId) {
-              add(ElevenLabsModelOption.MULTILINGUAL_V2.modelId to ElevenLabsVoiceSettings())
-            }
           }
 
         var lastError: Exception? = null
-        val tempFile = File(elevenLabsCacheDir, "${safeVoice}_${safeModel}_${safeKey}.part")
+        val tempFile = File(elevenLabsCacheDir, "${safeVoice}_${textHash}.part")
 
         for ((candidateModel, candidateSettings) in attempts) {
           try {
@@ -411,15 +489,12 @@ class QuranRepository(
             val code = http.code()
             val detail = parseElevenLabsHttpError(http)
             lastError = ElevenLabsSynthesisException(code, detail)
-            // Stop immediately on auth / quota / missing-voice errors where switching models won't help
-            val isUnrecoverable =
-              code == 401 ||
-                code == 402 ||
-                code == 403 ||
-                code == 429 ||
-                detail.contains("voice_not_found", ignoreCase = true) ||
-                detail.contains("voice does not exist", ignoreCase = true)
-            if (isUnrecoverable) {
+            // Only retry on parameter/model compatibility errors (400/404/422) when voice exists
+            val isModelOrSettingsIssue =
+              (code == 400 || code == 404 || code == 422) &&
+                !detail.contains("voice_not_found", ignoreCase = true) &&
+                !detail.contains("voice does not exist", ignoreCase = true)
+            if (!isModelOrSettingsIssue) {
               break
             }
           } catch (e: Exception) {
@@ -690,10 +765,73 @@ class QuranRepository(
       }
     }
 
+  private fun loadCachedRemoteReciters(): List<Reciter> {
+    if (!recitersCacheFile.exists() || recitersCacheFile.length() <= 0L) return emptyList()
+    return runCatching {
+      val arr = JSONArray(recitersCacheFile.readText())
+      buildList {
+        for (i in 0 until arr.length()) {
+          val obj = arr.optJSONObject(i) ?: continue
+          val id = obj.optString("id").trim()
+          val name = obj.optString("name").trim()
+          val serverUrl = obj.optString("serverUrl").trim()
+          if (id.isBlank() || name.isBlank() || serverUrl.isBlank()) continue
+          val surahsArr = obj.optJSONArray("availableSurahs")
+          val surahSet =
+            buildSet {
+              if (surahsArr != null) {
+                for (j in 0 until surahsArr.length()) {
+                  val num = surahsArr.optInt(j, 0)
+                  if (num in 1..114) add(num)
+                }
+              }
+            }.ifEmpty { (1..114).toSet() }
+          add(
+            Reciter(
+              id = id,
+              name = name,
+              riwayat = obj.optString("riwayat").ifBlank { "حفص عن عاصم" },
+              serverUrl = serverUrl,
+              availableSurahs = surahSet,
+              countrySindhi = obj.optString("countrySindhi").ifBlank { "عالم اسلام" },
+            )
+          )
+        }
+      }
+    }.getOrDefault(emptyList())
+  }
+
+  private fun saveCachedRemoteReciters(extraReciters: List<Reciter>) {
+    if (extraReciters.isEmpty()) return
+    runCatching {
+      val arr = JSONArray()
+      extraReciters.forEach { reciter ->
+        arr.put(
+          JSONObject().apply {
+            put("id", reciter.id)
+            put("name", reciter.name)
+            put("riwayat", reciter.riwayat)
+            put("serverUrl", reciter.serverUrl)
+            put("countrySindhi", reciter.countrySindhi)
+            put("availableSurahs", JSONArray(reciter.availableSurahs.sorted()))
+          }
+        )
+      }
+      recitersCacheFile.writeText(arr.toString())
+    }
+  }
+
   suspend fun fetchReciters(): List<Reciter> =
     withContext(Dispatchers.IO) {
       val localCustom = getLocalCustomReciters()
       val curated = SurahCatalog.famousFallbackReciters
+      val cachedExtra = loadCachedRemoteReciters()
+      val cacheAgeMs = System.currentTimeMillis() - recitersCacheFile.lastModified()
+      val sevenDaysMs = 7L * 24L * 60L * 60L * 1000L
+      if (cachedExtra.isNotEmpty() && cacheAgeMs in 0L..sevenDaysMs) {
+        return@withContext localCustom + curated + cachedExtra
+      }
+
       try {
         val response = QuranNetworkClients.mp3QuranApi.getReciters(language = "ar")
         val remoteReciters =
@@ -716,16 +854,17 @@ class QuranRepository(
             )
           }
         if (remoteReciters.isEmpty()) {
-          localCustom + curated
+          localCustom + curated + cachedExtra
         } else {
           val curatedNames = curated.map { it.name.take(12) }.toSet()
           val extra = remoteReciters.filter { it.name.take(12) !in curatedNames }
+          saveCachedRemoteReciters(extra)
           localCustom + curated + extra
         }
       } catch (e: CancellationException) {
         throw e
       } catch (_: Exception) {
-        localCustom + curated
+        localCustom + curated + cachedExtra
       }
     }
 
@@ -866,9 +1005,7 @@ class QuranRepository(
         ?.let { return@withContext Result.success(it) }
 
       val cachedRow =
-        runCatching {
-          dao.getCachedAyahs(surahNumber).firstOrNull { it.numberInSurah == ayahNumber }
-        }.getOrNull()
+        runCatching { dao.getCachedAyah(surahNumber, ayahNumber) }.getOrNull()
       if (cachedRow != null && !cachedRow.arabicText.isBlank()) {
         return@withContext Result.success(cachedRow.toModel())
       }
@@ -910,6 +1047,29 @@ class QuranRepository(
                 englishText = englishText,
               ),
           )
+        if (arabicText.isNotBlank()) {
+          runCatching {
+            dao.upsertAyah(
+              CachedAyahEntity(
+                id = "${surahNumber}_${ayahNumber}",
+                surahNumber = surahNumber,
+                numberInSurah = ayahNumber,
+                globalNumber = globalNum,
+                arabicText = arabicText,
+                sindhiText = sindhiText,
+                urduText = urduText,
+                englishText = englishText,
+                urduAudioUrl = item.urduAudioUrl,
+                juz = item.juz,
+                page = item.page,
+                ruku = item.ruku,
+                manzil = item.manzil,
+                hizbQuarter = item.hizbQuarter,
+                wordsJson = WordAlignmentHelper.encodeWordsJson(item.words),
+              )
+            )
+          }
+        }
         Result.success(item)
       } catch (e: CancellationException) {
         throw e
@@ -942,6 +1102,8 @@ class QuranRepository(
       val wordsEnglishByAyah = wordsEnglishDeferred.await()
       if (wordsUrduByAyah.isEmpty() && wordsEnglishByAyah.isEmpty()) return@withContext null
 
+      val existingCached = runCatching { dao.getCachedAyahs(surahNumber).associateBy { it.numberInSurah } }.getOrDefault(emptyMap())
+      val updatedEntities = mutableListOf<CachedAyahEntity>()
       val updated =
         ayahs.map { ayah ->
           val remoteUr = wordsUrduByAyah[ayah.numberInSurah].orEmpty()
@@ -958,9 +1120,33 @@ class QuranRepository(
                 englishText = ayah.englishText,
                 remoteEnglishWords = remoteEn,
               )
-            ayah.copy(words = mergedWords)
+            val updatedAyah = ayah.copy(words = mergedWords)
+            val wasAiVerified = WordAlignmentHelper.isAiVerifiedWordsJson(existingCached[ayah.numberInSurah]?.wordsJson)
+            updatedEntities.add(
+              CachedAyahEntity(
+                id = "${surahNumber}_${ayah.numberInSurah}",
+                surahNumber = surahNumber,
+                numberInSurah = ayah.numberInSurah,
+                globalNumber = ayah.globalNumber,
+                arabicText = ayah.arabicText,
+                sindhiText = ayah.sindhiText,
+                urduText = ayah.urduText,
+                englishText = ayah.englishText,
+                urduAudioUrl = ayah.urduAudioUrl,
+                juz = ayah.juz,
+                page = ayah.page,
+                ruku = ayah.ruku,
+                manzil = ayah.manzil,
+                hizbQuarter = ayah.hizbQuarter,
+                wordsJson = WordAlignmentHelper.encodeWordsJson(mergedWords, aiVerified = wasAiVerified),
+              )
+            )
+            updatedAyah
           }
         }
+      if (updatedEntities.isNotEmpty()) {
+        runCatching { dao.upsertAyahs(updatedEntities) }
+      }
       surahAyahsMemoryCache[surahNumber] = updated
       updated
     }
@@ -1494,38 +1680,268 @@ class QuranRepository(
   fun ayahBookmarkDocId(surahNumber: Int, ayahNumber: Int): String =
     "ayah_${surahNumber}_$ayahNumber"
 
-  fun observeLocalFavorites(): Flow<List<FavoriteRecitation>> = localFavoritesState.asStateFlow()
+  fun observeLocalFavorites(): Flow<List<FavoriteRecitation>> =
+    dao.observeLocalFavorites().map { entities -> entities.map { it.toModel() } }
 
-  fun observeLocalBookmarks(): Flow<List<RecitationBookmark>> = localBookmarksState.asStateFlow()
+  fun observeLocalBookmarks(): Flow<List<RecitationBookmark>> =
+    dao.observeLocalBookmarks()
+      .map { entities -> entities.map { it.toModel() } }
+      .onEach { list ->
+        cachedResumeBookmark =
+          list.firstOrNull {
+            it.id == RecitationBookmark.RESUME_DOC_ID ||
+              it.bookmarkType == RecitationBookmark.TYPE_RESUME
+          } ?: list.firstOrNull()
+      }
 
-  fun observePinnedFavoriteSurahs(): Flow<List<Int>> = pinnedFavoriteSurahsState.asStateFlow()
+  fun observePinnedFavoriteSurahs(): Flow<List<Int>> =
+    dao.observeLocalFavoriteSurahs().map { list -> list.map { it.surahNumber } }
 
-  fun togglePinnedFavoriteSurah(surahNumber: Int): Boolean {
-    val cleanNum = surahNumber.coerceIn(1, 114)
-    val current = pinnedFavoriteSurahsState.value
-    val added = cleanNum !in current
-    val updated =
+  suspend fun togglePinnedFavoriteSurah(surahNumber: Int): Boolean =
+    withContext(Dispatchers.IO) {
+      roomSeedJob.join()
+      val cleanNum = surahNumber.coerceIn(1, 114)
+      val current = dao.getLocalFavoriteSurahsOnce()
+      val added = current.none { it.surahNumber == cleanNum }
       if (added) {
-        listOf(cleanNum) + current.filterNot { it == cleanNum }
+        val minOrder = (current.minOfOrNull { it.pinnedOrder } ?: 0) - 1
+        dao.upsertFavoriteSurah(
+          LocalFavoriteSurahEntity(
+            surahNumber = cleanNum,
+            pinnedOrder = minOrder,
+            createdAtMs = System.currentTimeMillis(),
+          )
+        )
       } else {
-        current.filterNot { it == cleanNum }
+        dao.deleteFavoriteSurah(cleanNum)
       }
-    pinnedFavoriteSurahsState.value = updated
-    persistPinnedFavoriteSurahsToPrefs(updated)
-    return added
-  }
+      added
+    }
 
-  fun setPinnedFavoriteSurah(surahNumber: Int, pinned: Boolean) {
-    val cleanNum = surahNumber.coerceIn(1, 114)
-    val current = pinnedFavoriteSurahsState.value
-    val updated =
+  suspend fun setPinnedFavoriteSurah(surahNumber: Int, pinned: Boolean) =
+    withContext(Dispatchers.IO) {
+      roomSeedJob.join()
+      val cleanNum = surahNumber.coerceIn(1, 114)
       if (pinned) {
-        if (cleanNum in current) current else listOf(cleanNum) + current
+        val current = dao.getLocalFavoriteSurahsOnce()
+        if (current.none { it.surahNumber == cleanNum }) {
+          val minOrder = (current.minOfOrNull { it.pinnedOrder } ?: 0) - 1
+          dao.upsertFavoriteSurah(
+            LocalFavoriteSurahEntity(
+              surahNumber = cleanNum,
+              pinnedOrder = minOrder,
+              createdAtMs = System.currentTimeMillis(),
+            )
+          )
+        }
       } else {
-        current.filterNot { it == cleanNum }
+        dao.deleteFavoriteSurah(cleanNum)
       }
-    pinnedFavoriteSurahsState.value = updated
-    persistPinnedFavoriteSurahsToPrefs(updated)
+    }
+
+  fun observeLocalFavoriteAyahItems(): Flow<List<FavoriteAyahQuickItem>> =
+    dao.observeLocalFavoriteAyahs().map { entities ->
+      entities.map { entity ->
+        FavoriteAyahQuickItem(
+          surahNumber = entity.surahNumber,
+          ayahNumber = entity.ayahNumber,
+          arabicSnippet = entity.arabicSnippet,
+          sindhiSnippet = entity.sindhiSnippet,
+          urduSnippet = entity.urduSnippet,
+          englishSnippet = entity.englishSnippet,
+          isFromBookmark = false,
+        )
+      }
+    }
+
+  fun observePinnedFavoriteAyahs(): Flow<List<Pair<Int, Int>>> =
+    dao.observeLocalFavoriteAyahs().map { entities ->
+      entities.map { it.surahNumber to it.ayahNumber }
+    }
+
+  suspend fun togglePinnedFavoriteAyah(surahNumber: Int, ayahNumber: Int): Boolean =
+    withContext(Dispatchers.IO) {
+      roomSeedJob.join()
+      val surah = SurahCatalog.findSurah(surahNumber)
+      val cleanSurah = surah.number
+      val cleanAyah = ayahNumber.coerceIn(1, surah.ayahCount)
+      val existing = dao.getFavoriteAyah(cleanSurah, cleanAyah)
+      if (existing != null) {
+        dao.deleteFavoriteAyah(cleanSurah, cleanAyah)
+        false
+      } else {
+        val cached = dao.getCachedAyah(cleanSurah, cleanAyah)
+        val starter = STARTER_FAVORITE_AYAHS[cleanSurah to cleanAyah]
+        val nowMs = System.currentTimeMillis()
+        dao.upsertFavoriteAyah(
+          LocalFavoriteAyahEntity(
+            keyId = "${cleanSurah}_${cleanAyah}",
+            surahNumber = cleanSurah,
+            ayahNumber = cleanAyah,
+            arabicSnippet =
+              cached?.arabicText?.takeIf { it.isNotBlank() }
+                ?: starter?.arabicSnippet
+                ?: "${surah.nameArabic} • آيت $cleanAyah",
+            sindhiSnippet = cached?.sindhiText ?: starter?.sindhiSnippet,
+            urduSnippet = cached?.urduText ?: starter?.urduSnippet,
+            englishSnippet = cached?.englishText ?: starter?.englishSnippet,
+            pinnedOrder = -((nowMs / 1000L).toInt()),
+            createdAtMs = nowMs,
+          )
+        )
+        true
+      }
+    }
+
+  fun starterFavoriteAyahPreset(surahNumber: Int, ayahNumber: Int): FavoriteAyahQuickItem? =
+    STARTER_FAVORITE_AYAHS[surahNumber to ayahNumber]
+
+  suspend fun resolveFavoriteAyahSnippet(
+    surahNumber: Int,
+    ayahNumber: Int,
+  ): FavoriteAyahQuickItem? =
+    withContext(Dispatchers.IO) {
+      roomSeedJob.join()
+      val surah = SurahCatalog.findSurah(surahNumber)
+      val cleanAyah = ayahNumber.coerceIn(1, surah.ayahCount)
+
+      val savedFav = dao.getFavoriteAyah(surah.number, cleanAyah)
+      if (savedFav != null &&
+        !savedFav.sindhiSnippet.isNullOrBlank() &&
+        !savedFav.urduSnippet.isNullOrBlank() &&
+        !savedFav.englishSnippet.isNullOrBlank()
+      ) {
+        return@withContext FavoriteAyahQuickItem(
+          surahNumber = surah.number,
+          ayahNumber = cleanAyah,
+          arabicSnippet = savedFav.arabicSnippet,
+          sindhiSnippet = savedFav.sindhiSnippet,
+          urduSnippet = savedFav.urduSnippet,
+          englishSnippet = savedFav.englishSnippet,
+        )
+      }
+
+      val cached = dao.getCachedAyah(surah.number, cleanAyah)
+      val resolved: FavoriteAyahQuickItem? =
+        if (cached != null && !cached.arabicText.isBlank()) {
+          FavoriteAyahQuickItem(
+            surahNumber = surah.number,
+            ayahNumber = cleanAyah,
+            arabicSnippet = cached.arabicText,
+            sindhiSnippet = cached.sindhiText,
+            urduSnippet = cached.urduText,
+            englishSnippet = cached.englishText,
+          )
+        } else {
+          val single = fetchSingleAyah(surah.number, cleanAyah).getOrNull()
+          if (single != null && single.arabicText.isNotBlank()) {
+            FavoriteAyahQuickItem(
+              surahNumber = surah.number,
+              ayahNumber = cleanAyah,
+              arabicSnippet = single.arabicText,
+              sindhiSnippet = single.sindhiText,
+              urduSnippet = single.urduText,
+              englishSnippet = single.englishText,
+            )
+          } else {
+            STARTER_FAVORITE_AYAHS[surah.number to cleanAyah]
+          }
+        }
+
+      // Persist resolved snippets locally in Room so they never need to be re-fetched
+      if (resolved != null && savedFav != null) {
+        dao.upsertFavoriteAyah(
+          savedFav.copy(
+            arabicSnippet = resolved.arabicSnippet,
+            sindhiSnippet = resolved.sindhiSnippet ?: savedFav.sindhiSnippet,
+            urduSnippet = resolved.urduSnippet ?: savedFav.urduSnippet,
+            englishSnippet = resolved.englishSnippet ?: savedFav.englishSnippet,
+          )
+        )
+      }
+      resolved
+    }
+
+  private suspend fun migrateLegacyPrefsToRoomIfNeeded() {
+    if (prefs.getBoolean("room_local_migrated_v1", false)) return
+
+    val legacyBookmarks = loadLocalBookmarksFromPrefs()
+    if (legacyBookmarks.isNotEmpty()) {
+      dao.insertBookmarksIfAbsent(
+        legacyBookmarks.map { bm ->
+          LocalBookmarkEntity(
+            id = bm.id,
+            surahNumber = bm.surahNumber.toInt().coerceIn(1, 114),
+            surahName = bm.surahName,
+            ayahNumber = bm.ayahNumber.toInt().coerceAtLeast(1),
+            ayahSnippet = bm.ayahSnippet,
+            reciterId = bm.reciterId,
+            reciterName = bm.reciterName,
+            translationLanguage = bm.translationLanguage,
+            bookmarkType = bm.bookmarkType,
+            note = bm.note,
+            createdAtSec = bm.createdAt?.seconds ?: 0L,
+            updatedAtSec = bm.updatedAt?.seconds ?: 0L,
+          )
+        }
+      )
+    }
+
+    val legacyFavorites = loadLocalFavoritesFromPrefs()
+    if (legacyFavorites.isNotEmpty()) {
+      dao.insertFavoritesIfAbsent(
+        legacyFavorites.map { fav ->
+          LocalFavoriteEntity(
+            id = fav.id,
+            reciterId = fav.reciterId,
+            reciterName = fav.reciterName,
+            surahNumber = fav.surahNumber.toInt().coerceIn(1, 114),
+            surahName = fav.surahName,
+            translationLanguage = fav.translationLanguage,
+            audioUrl = fav.audioUrl,
+            createdAtSec = fav.createdAt?.seconds ?: 0L,
+          )
+        }
+      )
+    }
+
+    val pinnedSurahs = loadPinnedFavoriteSurahsFromPrefs()
+    if (pinnedSurahs.isNotEmpty()) {
+      val nowMs = System.currentTimeMillis()
+      dao.insertFavoriteSurahsIfAbsent(
+        pinnedSurahs.mapIndexed { idx, surahNum ->
+          LocalFavoriteSurahEntity(
+            surahNumber = surahNum,
+            pinnedOrder = idx,
+            createdAtMs = nowMs - idx,
+          )
+        }
+      )
+    }
+
+    val pinnedAyahs = loadPinnedFavoriteAyahsFromPrefs()
+    if (pinnedAyahs.isNotEmpty()) {
+      val nowMs = System.currentTimeMillis()
+      dao.insertFavoriteAyahsIfAbsent(
+        pinnedAyahs.mapIndexed { idx, (sNum, aNum) ->
+          val starter = STARTER_FAVORITE_AYAHS[sNum to aNum]
+          val surah = SurahCatalog.findSurah(sNum)
+          LocalFavoriteAyahEntity(
+            keyId = "${sNum}_${aNum}",
+            surahNumber = sNum,
+            ayahNumber = aNum,
+            arabicSnippet = starter?.arabicSnippet ?: "${surah.nameArabic} • آيت $aNum",
+            sindhiSnippet = starter?.sindhiSnippet,
+            urduSnippet = starter?.urduSnippet,
+            englishSnippet = starter?.englishSnippet,
+            pinnedOrder = idx,
+            createdAtMs = nowMs - idx,
+          )
+        }
+      )
+    }
+
+    prefs.edit().putBoolean("room_local_migrated_v1", true).apply()
   }
 
   private fun loadPinnedFavoriteSurahsFromPrefs(): List<Int> {
@@ -1540,69 +1956,6 @@ class QuranRepository(
       .filter { it in 1..114 }
       .distinct()
   }
-
-  private fun persistPinnedFavoriteSurahsToPrefs(numbers: List<Int>) {
-    prefs.edit()
-      .putBoolean("pinned_favorite_surahs_customized_v1", true)
-      .putString("pinned_favorite_surahs_v1", numbers.joinToString(","))
-      .apply()
-  }
-
-  fun observePinnedFavoriteAyahs(): Flow<List<Pair<Int, Int>>> =
-    pinnedFavoriteAyahsState.asStateFlow()
-
-  fun togglePinnedFavoriteAyah(surahNumber: Int, ayahNumber: Int): Boolean {
-    val surah = SurahCatalog.findSurah(surahNumber)
-    val cleanSurah = surah.number
-    val cleanAyah = ayahNumber.coerceIn(1, surah.ayahCount)
-    val key = cleanSurah to cleanAyah
-    val current = pinnedFavoriteAyahsState.value
-    val added = key !in current
-    val updated =
-      if (added) {
-        listOf(key) + current.filterNot { it == key }
-      } else {
-        current.filterNot { it == key }
-      }
-    pinnedFavoriteAyahsState.value = updated
-    persistPinnedFavoriteAyahsToPrefs(updated)
-    return added
-  }
-
-  fun starterFavoriteAyahPreset(surahNumber: Int, ayahNumber: Int): FavoriteAyahQuickItem? =
-    STARTER_FAVORITE_AYAHS[surahNumber to ayahNumber]
-
-  suspend fun resolveFavoriteAyahSnippet(
-    surahNumber: Int,
-    ayahNumber: Int,
-  ): FavoriteAyahQuickItem? =
-    withContext(Dispatchers.IO) {
-      val surah = SurahCatalog.findSurah(surahNumber)
-      val cleanAyah = ayahNumber.coerceIn(1, surah.ayahCount)
-      val cached = dao.getCachedAyahs(surah.number).firstOrNull { it.numberInSurah == cleanAyah }
-      if (cached != null) {
-        return@withContext FavoriteAyahQuickItem(
-          surahNumber = surah.number,
-          ayahNumber = cleanAyah,
-          arabicSnippet = cached.arabicText,
-          sindhiSnippet = cached.sindhiText,
-          urduSnippet = cached.urduText,
-          englishSnippet = cached.englishText,
-        )
-      }
-      val fetched = fetchSurahAyahs(surah.number).getOrNull()?.firstOrNull { it.numberInSurah == cleanAyah }
-      if (fetched != null) {
-        return@withContext FavoriteAyahQuickItem(
-          surahNumber = surah.number,
-          ayahNumber = cleanAyah,
-          arabicSnippet = fetched.arabicText,
-          sindhiSnippet = fetched.sindhiText,
-          urduSnippet = fetched.urduText,
-          englishSnippet = fetched.englishText,
-        )
-      }
-      STARTER_FAVORITE_AYAHS[surah.number to cleanAyah]
-    }
 
   private fun loadPinnedFavoriteAyahsFromPrefs(): List<Pair<Int, Int>> {
     val isCustomized = prefs.getBoolean("pinned_favorite_ayahs_customized_v1", false)
@@ -1621,13 +1974,6 @@ class QuranRepository(
         sNum to aNum
       }
       .distinct()
-  }
-
-  private fun persistPinnedFavoriteAyahsToPrefs(items: List<Pair<Int, Int>>) {
-    prefs.edit()
-      .putBoolean("pinned_favorite_ayahs_customized_v1", true)
-      .putString("pinned_favorite_ayahs_v1", items.joinToString(",") { "${it.first}:${it.second}" })
-      .apply()
   }
 
   companion object {
@@ -1694,62 +2040,62 @@ class QuranRepository(
       ).associateBy { it.surahNumber to it.ayahNumber }
   }
 
-  fun getLocalResumeBookmark(): RecitationBookmark? =
-    localBookmarksState.value.firstOrNull {
-      it.id == RecitationBookmark.RESUME_DOC_ID ||
-        it.bookmarkType == RecitationBookmark.TYPE_RESUME
-    } ?: localBookmarksState.value.firstOrNull()
+  fun getLocalResumeBookmark(): RecitationBookmark? = cachedResumeBookmark
 
-  fun setLocalFavoriteState(
+  suspend fun getLocalResumeBookmarkAsync(): RecitationBookmark? =
+    withContext(Dispatchers.IO) {
+      roomSeedJob.join()
+      dao.getResumeBookmark()?.toModel()?.also { cachedResumeBookmark = it }
+    }
+
+  suspend fun setLocalFavoriteState(
     reciter: Reciter,
     surah: SurahInfo,
     language: TranslationLanguage,
     isFavorite: Boolean,
-  ) {
-    val docId = favoriteDocId(reciter.id, surah.number, language)
-    val safeReciterId =
-      reciter.id.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(40).ifBlank { "qari" }
-    val updated =
+  ) =
+    withContext(Dispatchers.IO) {
+      roomSeedJob.join()
+      val docId = favoriteDocId(reciter.id, surah.number, language)
+      val safeReciterId =
+        reciter.id.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(40).ifBlank { "qari" }
       if (isFavorite) {
         val nowSeconds = System.currentTimeMillis() / 1000L
-        val item =
-          FavoriteRecitation(
+        dao.upsertFavorite(
+          LocalFavoriteEntity(
             id = docId,
-            userId = "local",
             reciterId = safeReciterId,
             reciterName = reciter.name.trim().take(120).ifBlank { "قاري" },
-            surahNumber = surah.number.toLong(),
+            surahNumber = surah.number,
             surahName = surah.nameArabic.trim().take(120).ifBlank { "سورة ${surah.number}" },
             translationLanguage = language.code,
             audioUrl = reciter.surahAudioUrl(surah.number).take(500),
-            createdAt = Timestamp(nowSeconds, 0),
+            createdAtSec = nowSeconds,
           )
-        (listOf(item) + localFavoritesState.value.filterNot { it.id == docId })
-          .sortedByDescending { it.createdAt?.seconds ?: 0L }
+        )
       } else {
-        localFavoritesState.value.filterNot { it.id == docId }
+        dao.deleteFavorite(docId)
       }
-    localFavoritesState.value = updated
-    persistLocalFavoritesToPrefs(updated)
-  }
+    }
 
-  fun removeLocalFavorite(favoriteId: String) {
-    val updated = localFavoritesState.value.filterNot { it.id == favoriteId }
-    localFavoritesState.value = updated
-    persistLocalFavoritesToPrefs(updated)
-  }
+  suspend fun removeLocalFavorite(favoriteId: String) =
+    withContext(Dispatchers.IO) {
+      roomSeedJob.join()
+      dao.deleteFavorite(favoriteId)
+    }
 
-  fun setLocalAyahBookmarkState(
+  suspend fun setLocalAyahBookmarkState(
     surah: SurahInfo,
     ayahNumber: Int,
     ayahSnippet: String,
     reciter: Reciter,
     language: TranslationLanguage,
     isBookmarked: Boolean,
-  ) {
-    val boundedAyah = ayahNumber.coerceIn(1, surah.ayahCount.coerceIn(1, 286))
-    val docId = ayahBookmarkDocId(surah.number, boundedAyah)
-    val updated =
+  ) =
+    withContext(Dispatchers.IO) {
+      roomSeedJob.join()
+      val boundedAyah = ayahNumber.coerceIn(1, surah.ayahCount.coerceIn(1, 286))
+      val docId = ayahBookmarkDocId(surah.number, boundedAyah)
       if (isBookmarked) {
         val nowSeconds = System.currentTimeMillis() / 1000L
         val safeSurahName = surah.nameArabic.trim().take(120).ifBlank { "سورة ${surah.number}" }
@@ -1757,78 +2103,98 @@ class QuranRepository(
         val safeReciterId =
           reciter.id.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(64).ifBlank { "qari" }
         val safeReciterName = reciter.name.trim().take(120).ifBlank { "قاري" }
-        val existingCreated =
-          localBookmarksState.value.firstOrNull { it.id == docId }?.createdAt
-            ?: Timestamp(nowSeconds, 0)
-        val item =
-          RecitationBookmark(
+        val existingCreated = dao.getBookmarkById(docId)?.createdAtSec ?: nowSeconds
+        dao.upsertBookmark(
+          LocalBookmarkEntity(
             id = docId,
-            userId = "local",
-            surahNumber = surah.number.toLong(),
+            surahNumber = surah.number,
             surahName = safeSurahName,
-            ayahNumber = boundedAyah.toLong(),
+            ayahNumber = boundedAyah,
             ayahSnippet = safeSnippet,
             reciterId = safeReciterId,
             reciterName = safeReciterName,
             translationLanguage = language.code,
             bookmarkType = RecitationBookmark.TYPE_SAVED,
-            createdAt = existingCreated,
-            updatedAt = Timestamp(nowSeconds, 0),
+            createdAtSec = existingCreated,
+            updatedAtSec = nowSeconds,
           )
-        (listOf(item) + localBookmarksState.value.filterNot { it.id == docId })
-          .sortedByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
+        )
       } else {
-        localBookmarksState.value.filterNot { it.id == docId }
+        dao.deleteBookmark(docId)
       }
-    localBookmarksState.value = updated
-    persistLocalBookmarksToPrefs(updated)
-  }
+    }
 
-  fun saveLocalResumeBookmark(
+  suspend fun saveLocalResumeBookmark(
     surah: SurahInfo,
     ayahNumber: Int,
     ayahSnippet: String,
     reciter: Reciter,
     language: TranslationLanguage,
-  ) {
-    val boundedAyah = ayahNumber.coerceIn(1, surah.ayahCount.coerceIn(1, 286))
-    val docId = RecitationBookmark.RESUME_DOC_ID
-    val nowSeconds = System.currentTimeMillis() / 1000L
-    val safeSurahName = surah.nameArabic.trim().take(120).ifBlank { "سورة ${surah.number}" }
-    val safeSnippet = ayahSnippet.trim().take(280).ifBlank { "$safeSurahName • آيت $boundedAyah" }
-    val safeReciterId =
-      reciter.id.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(64).ifBlank { "qari" }
-    val safeReciterName = reciter.name.trim().take(120).ifBlank { "قاري" }
-    val existingCreated =
-      localBookmarksState.value.firstOrNull { it.id == docId }?.createdAt
-        ?: Timestamp(nowSeconds, 0)
-    val item =
-      RecitationBookmark(
-        id = docId,
-        userId = "local",
-        surahNumber = surah.number.toLong(),
-        surahName = safeSurahName,
-        ayahNumber = boundedAyah.toLong(),
-        ayahSnippet = safeSnippet,
-        reciterId = safeReciterId,
-        reciterName = safeReciterName,
-        translationLanguage = language.code,
-        bookmarkType = RecitationBookmark.TYPE_RESUME,
-        createdAt = existingCreated,
-        updatedAt = Timestamp(nowSeconds, 0),
-      )
-    val updated =
-      (listOf(item) + localBookmarksState.value.filterNot { it.id == docId })
-        .sortedByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
-    localBookmarksState.value = updated
-    persistLocalBookmarksToPrefs(updated)
-  }
+  ) =
+    withContext(Dispatchers.IO) {
+      roomSeedJob.join()
+      val boundedAyah = ayahNumber.coerceIn(1, surah.ayahCount.coerceIn(1, 286))
+      val docId = RecitationBookmark.RESUME_DOC_ID
+      val nowSeconds = System.currentTimeMillis() / 1000L
+      val safeSurahName = surah.nameArabic.trim().take(120).ifBlank { "سورة ${surah.number}" }
+      val safeSnippet = ayahSnippet.trim().take(280).ifBlank { "$safeSurahName • آيت $boundedAyah" }
+      val safeReciterId =
+        reciter.id.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(64).ifBlank { "qari" }
+      val safeReciterName = reciter.name.trim().take(120).ifBlank { "قاري" }
+      val existingCreated = dao.getBookmarkById(docId)?.createdAtSec ?: nowSeconds
+      val entity =
+        LocalBookmarkEntity(
+          id = docId,
+          surahNumber = surah.number,
+          surahName = safeSurahName,
+          ayahNumber = boundedAyah,
+          ayahSnippet = safeSnippet,
+          reciterId = safeReciterId,
+          reciterName = safeReciterName,
+          translationLanguage = language.code,
+          bookmarkType = RecitationBookmark.TYPE_RESUME,
+          createdAtSec = existingCreated,
+          updatedAtSec = nowSeconds,
+        )
+      dao.upsertBookmark(entity)
+      cachedResumeBookmark = entity.toModel()
+    }
 
-  fun removeLocalBookmark(bookmarkId: String) {
-    val updated = localBookmarksState.value.filterNot { it.id == bookmarkId }
-    localBookmarksState.value = updated
-    persistLocalBookmarksToPrefs(updated)
-  }
+  suspend fun removeLocalBookmark(bookmarkId: String) =
+    withContext(Dispatchers.IO) {
+      roomSeedJob.join()
+      dao.deleteBookmark(bookmarkId)
+    }
+
+  private fun LocalFavoriteEntity.toModel(): FavoriteRecitation =
+    FavoriteRecitation(
+      id = id,
+      userId = "local",
+      reciterId = reciterId,
+      reciterName = reciterName,
+      surahNumber = surahNumber.toLong(),
+      surahName = surahName,
+      translationLanguage = translationLanguage,
+      audioUrl = audioUrl,
+      createdAt = if (createdAtSec > 0L) Timestamp(createdAtSec, 0) else null,
+    )
+
+  private fun LocalBookmarkEntity.toModel(): RecitationBookmark =
+    RecitationBookmark(
+      id = id,
+      userId = "local",
+      surahNumber = surahNumber.toLong(),
+      surahName = surahName,
+      ayahNumber = ayahNumber.toLong(),
+      ayahSnippet = ayahSnippet,
+      reciterId = reciterId,
+      reciterName = reciterName,
+      translationLanguage = translationLanguage,
+      bookmarkType = bookmarkType,
+      note = note,
+      createdAt = if (createdAtSec > 0L) Timestamp(createdAtSec, 0) else null,
+      updatedAt = if (updatedAtSec > 0L) Timestamp(updatedAtSec, 0) else null,
+    )
 
   private fun loadLocalFavoritesFromPrefs(): List<FavoriteRecitation> {
     val raw = prefs.getString("local_favorites_v1", null) ?: return emptyList()
@@ -1859,26 +2225,6 @@ class QuranRepository(
     }.getOrDefault(emptyList())
   }
 
-  private fun persistLocalFavoritesToPrefs(items: List<FavoriteRecitation>) {
-    val arr = JSONArray()
-    items.forEach { fav ->
-      arr.put(
-        JSONObject().apply {
-          put("id", fav.id)
-          put("userId", fav.userId)
-          put("reciterId", fav.reciterId)
-          put("reciterName", fav.reciterName)
-          put("surahNumber", fav.surahNumber)
-          put("surahName", fav.surahName)
-          put("translationLanguage", fav.translationLanguage)
-          put("audioUrl", fav.audioUrl)
-          put("createdAtSec", fav.createdAt?.seconds ?: 0L)
-        }
-      )
-    }
-    prefs.edit().putString("local_favorites_v1", arr.toString()).apply()
-  }
-
   private fun loadLocalBookmarksFromPrefs(): List<RecitationBookmark> {
     val raw = prefs.getString("local_bookmarks_v1", null) ?: return emptyList()
     return runCatching {
@@ -1893,7 +2239,7 @@ class QuranRepository(
           add(
             RecitationBookmark(
               id = id,
-              userId = obj.optString("userId", "local"),
+              userId = "local",
               surahNumber = obj.optLong("surahNumber", 1L),
               surahName = obj.optString("surahName"),
               ayahNumber = obj.optLong("ayahNumber", 1L),
@@ -1911,29 +2257,5 @@ class QuranRepository(
         }
       }.sortedByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
     }.getOrDefault(emptyList())
-  }
-
-  private fun persistLocalBookmarksToPrefs(items: List<RecitationBookmark>) {
-    val arr = JSONArray()
-    items.forEach { bm ->
-      arr.put(
-        JSONObject().apply {
-          put("id", bm.id)
-          put("userId", bm.userId)
-          put("surahNumber", bm.surahNumber)
-          put("surahName", bm.surahName)
-          put("ayahNumber", bm.ayahNumber)
-          put("ayahSnippet", bm.ayahSnippet)
-          put("reciterId", bm.reciterId)
-          put("reciterName", bm.reciterName)
-          put("translationLanguage", bm.translationLanguage)
-          put("bookmarkType", bm.bookmarkType)
-          put("note", bm.note.orEmpty())
-          put("createdAtSec", bm.createdAt?.seconds ?: 0L)
-          put("updatedAtSec", bm.updatedAt?.seconds ?: 0L)
-        }
-      )
-    }
-    prefs.edit().putString("local_bookmarks_v1", arr.toString()).apply()
   }
 }
