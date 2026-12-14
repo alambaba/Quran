@@ -190,11 +190,63 @@ fun SingleAyahWordBody(
     }
   }
 
+  val weightedWordEndFractions =
+    remember(wordPairs, playbackPhase, effectiveTranslationLang) {
+      if (wordPairs.isEmpty()) {
+        DoubleArray(0)
+      } else {
+        val weights = DoubleArray(wordPairs.size)
+        var total = 0.0
+        wordPairs.forEachIndexed { idx, w ->
+          val text =
+            if (playbackPhase == PlaybackPhase.TRANSLATION) {
+              when (effectiveTranslationLang) {
+                TranslationLanguage.URDU -> w.urduTranslation
+                TranslationLanguage.ENGLISH -> w.englishTranslation
+                TranslationLanguage.SINDHI,
+                TranslationLanguage.NONE -> w.sindhiTranslation
+              }?.takeIf { it.isNotBlank() } ?: w.arabicWord
+            } else {
+              w.arabicWord
+            }
+          var charWeight = 0.0
+          for (ch in text) {
+            charWeight +=
+              when {
+                ch.isWhitespace() -> 0.25
+                ch == '\u0651' || ch == '\u0653' || ch == '\u0670' -> 1.5
+                ch == '\u0627' || ch == '\u0648' || ch == '\u064A' || ch == '\u0649' -> 1.2
+                else -> 1.0
+              }
+          }
+          val itemWeight = (charWeight + 2.0).coerceAtLeast(3.0)
+          weights[idx] = itemWeight
+          total += itemWeight
+        }
+        val cumulative = DoubleArray(wordPairs.size)
+        var running = 0.0
+        for (i in weights.indices) {
+          running += weights[i]
+          cumulative[i] = (running / total.coerceAtLeast(1.0)).coerceIn(0.0, 1.0)
+        }
+        cumulative[cumulative.lastIndex] = 1.0
+        cumulative
+      }
+    }
+
   val liveWordPosition: Int? =
     if (wordNumberingEnabled && isCurrentAyahPlaying && wordPairs.isNotEmpty()) {
-      if (playbackDurationMs > 0L) {
-        val ratio = (playbackPositionMs.toDouble() / playbackDurationMs.toDouble()).coerceIn(0.0, 0.9999)
-        (ratio * wordPairs.size).toInt().coerceIn(0, wordPairs.lastIndex) + 1
+      if (playbackDurationMs > 0L && weightedWordEndFractions.size == wordPairs.size) {
+        val rawRatio = (playbackPositionMs.toDouble() / playbackDurationMs.toDouble()).coerceIn(0.0, 1.0)
+        val speechProgress = ((rawRatio - 0.04) / (0.95 - 0.04)).coerceIn(0.0, 0.9999)
+        var matchedIdx = wordPairs.lastIndex
+        for (i in weightedWordEndFractions.indices) {
+          if (speechProgress < weightedWordEndFractions[i]) {
+            matchedIdx = i
+            break
+          }
+        }
+        matchedIdx + 1
       } else {
         ttsTickWordPosition.takeIf { it in 1..wordPairs.size }
       }

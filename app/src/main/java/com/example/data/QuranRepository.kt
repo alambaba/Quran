@@ -37,10 +37,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Request
@@ -1426,6 +1428,7 @@ class QuranRepository(
         ayahs.filter { it.numberInSurah >= startAyahNumber } +
           ayahs.filter { it.numberInSurah < startAyahNumber }
       for (ayah in orderedAyahs) {
+        if (!currentCoroutineContext().isActive) return@withContext
         val rawUrl = arabicAyahAudioMap[ayah.numberInSurah].orEmpty()
         if (rawUrl.isBlank() || rawUrl.startsWith("file://")) continue
         val ayahPadded = ayah.numberInSurah.toString().padStart(3, '0')
@@ -1433,10 +1436,11 @@ class QuranRepository(
         if (!isValidAudioFile(destAyah)) {
           if (destAyah.exists()) runCatching { destAyah.delete() }
           downloadUrlToFileSilently(rawUrl, destAyah)
-          delay(120L)
+          delay(180L)
         }
       }
 
+      if (!currentCoroutineContext().isActive) return@withContext
       // 2. Pre-cache full-surah MP3 afterward if reciter provides a serverUrl
       val fullSurahUrl = reciter.surahAudioUrl(surah.number)
       if (fullSurahUrl.isNotBlank()) {
@@ -1448,15 +1452,16 @@ class QuranRepository(
       }
     }
 
-  private fun downloadUrlToFileSilently(url: String, destFile: File) {
+  private suspend fun downloadUrlToFileSilently(url: String, destFile: File) {
     val partFile = File(destFile.parentFile, "${destFile.name}.part")
-    runCatching {
-      val request =
-        Request.Builder()
-          .url(url)
-          .header("User-Agent", "QuranVision/1.0 (Android)")
-          .build()
-      QuranNetworkClients.okHttpClient.newCall(request).execute().use { response ->
+    val request =
+      Request.Builder()
+        .url(url)
+        .header("User-Agent", "QuranVision/1.0 (Android)")
+        .build()
+    val call = QuranNetworkClients.okHttpClient.newCall(request)
+    try {
+      call.execute().use { response ->
         if (!response.isSuccessful) return
         val contentType = response.header("Content-Type")?.lowercase().orEmpty()
         if (contentType.startsWith("text/") ||
@@ -1468,9 +1473,18 @@ class QuranRepository(
         }
         val body = response.body ?: return
         if (partFile.exists()) partFile.delete()
+        val buffer = ByteArray(16 * 1024)
         body.byteStream().use { input ->
           FileOutputStream(partFile).use { output ->
-            input.copyTo(output)
+            while (true) {
+              if (!currentCoroutineContext().isActive) {
+                call.cancel()
+                throw CancellationException("Audio pre-cache cancelled")
+              }
+              val read = input.read(buffer)
+              if (read == -1) break
+              output.write(buffer, 0, read)
+            }
             output.flush()
           }
         }
@@ -1484,9 +1498,12 @@ class QuranRepository(
       } else {
         partFile.delete()
       }
-    }.onFailure { err ->
+    } catch (err: CancellationException) {
+      runCatching { call.cancel() }
       runCatching { partFile.delete() }
-      if (err is CancellationException) throw err
+      throw err
+    } catch (_: Throwable) {
+      runCatching { partFile.delete() }
     }
   }
 
@@ -1605,39 +1622,54 @@ class QuranRepository(
         val destFile = File(downloadsDir, fileName)
         val tempFile = File(downloadsDir, "$fileName.part")
 
-        val url = reciter.surahAudioUrl(surah.number)
-        val request = Request.Builder().url(url).build()
-        QuranNetworkClients.okHttpClient.newCall(request).execute().use { response ->
-          if (!response.isSuccessful) {
-            error("HTTP ${response.code}: ڊائون لوڊ ناڪام ٿيو")
-          }
-          val body = response.body ?: error("آڊيو فائل خالي آهي")
-          val totalBytes = body.contentLength()
-          var downloadedBytes = 0L
-          val buffer = ByteArray(16 * 1024)
+        val localQariFile =
+          getLocalQariSurahAudioPath(reciter.id, surah.number)?.let(::File)?.takeIf { isValidAudioFile(it) }
+        val autoCachedSurahFile =
+          File(autoSurahAudioDir, "${safeToken(reciter.id)}_${surah.number.toString().padStart(3, '0')}.mp3")
+            .takeIf { isValidAudioFile(it) }
+        val existingLocalSource = localQariFile ?: autoCachedSurahFile
 
-          body.byteStream().use { input ->
-            FileOutputStream(tempFile).use { output ->
-              while (true) {
-                val read = input.read(buffer)
-                if (read == -1) break
-                output.write(buffer, 0, read)
-                downloadedBytes += read
-                if (totalBytes > 0L) {
-                  onProgress((downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f))
-                } else {
-                  onProgress(0.5f)
+        if (existingLocalSource != null) {
+          existingLocalSource.copyTo(destFile, overwrite = true)
+          onProgress(1f)
+        } else {
+          val url = reciter.surahAudioUrl(surah.number)
+          if (url.isBlank()) {
+            error("هن قاريءَ جي پوري سورة جي ڊائون لوڊ لنڪ دستياب ناهي")
+          }
+          val request = Request.Builder().url(url).build()
+          QuranNetworkClients.okHttpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+              error("HTTP ${response.code}: ڊائون لوڊ ناڪام ٿيو")
+            }
+            val body = response.body ?: error("آڊيو فائل خالي آهي")
+            val totalBytes = body.contentLength()
+            var downloadedBytes = 0L
+            val buffer = ByteArray(16 * 1024)
+
+            body.byteStream().use { input ->
+              FileOutputStream(tempFile).use { output ->
+                while (true) {
+                  val read = input.read(buffer)
+                  if (read == -1) break
+                  output.write(buffer, 0, read)
+                  downloadedBytes += read
+                  if (totalBytes > 0L) {
+                    onProgress((downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f))
+                  } else {
+                    onProgress(0.5f)
+                  }
                 }
+                output.flush()
               }
-              output.flush()
             }
           }
-        }
 
-        if (destFile.exists()) destFile.delete()
-        if (!tempFile.renameTo(destFile)) {
-          tempFile.copyTo(destFile, overwrite = true)
-          tempFile.delete()
+          if (destFile.exists()) destFile.delete()
+          if (!tempFile.renameTo(destFile)) {
+            tempFile.copyTo(destFile, overwrite = true)
+            tempFile.delete()
+          }
         }
 
         val entity =

@@ -344,10 +344,15 @@ fun FullScreenSurahReaderScreen(
     if (!autoScrollEnabled || activeAyahNum == null || ayahsList.isEmpty()) return@LaunchedEffect
     val ayahIdx = ayahsList.indexOfFirst { it.numberInSurah == activeAyahNum }
     if (ayahIdx >= 0 && ayahIdx != pagerState.currentPage) {
-      pagerState.animateScrollToPage(
-        page = ayahIdx,
-        animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
-      )
+      val distance = kotlin.math.abs(ayahIdx - pagerState.currentPage)
+      if (distance > 2) {
+        pagerState.scrollToPage(ayahIdx)
+      } else {
+        pagerState.animateScrollToPage(
+          page = ayahIdx,
+          animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+        )
+      }
     }
   }
 
@@ -1175,8 +1180,10 @@ fun FullScreenSurahReaderScreen(
                       pageScrollState = pageScrollState,
                       isCurrentAyahPlaying =
                         isCurrentAyah && playback.isPlaying && !playback.isBuffering,
-                      playbackPositionMs = playback.positionMs,
-                      playbackDurationMs = playback.durationMs,
+                      playbackPositionMs =
+                        if (wordByWordEnabled && isCurrentAyah) playback.positionMs else 0L,
+                      playbackDurationMs =
+                        if (wordByWordEnabled && isCurrentAyah) playback.durationMs else 0L,
                       playbackPhase = playback.currentPhase,
                       isImmersiveFullScreen = isImmersiveFullScreen,
                       onFullScreenTouch = { onSetImmersiveFullScreen(false) },

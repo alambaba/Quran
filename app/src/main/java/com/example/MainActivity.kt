@@ -47,7 +47,6 @@ private fun AppRootContent() {
             QuranViewModel(
               currentUserId = "local_mode",
               quranRepository = repo,
-              favoritesRepository = null,
               playbackController = QuranPlaybackController(app, repo),
             )
           }

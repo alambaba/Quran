@@ -1014,7 +1014,7 @@ fun FavoritesTabContent(
           tint = MaterialTheme.colorScheme.secondary,
         )
         Text(
-          text = "محفوظ آيت جون نشانيون (Bookmarks)",
+          text = "محفوظ نشانيون • فون ميموري (Bookmarks)",
           style = MaterialTheme.typography.titleLarge,
           color = MaterialTheme.colorScheme.primary,
         )
@@ -1187,7 +1187,7 @@ fun FavoritesTabContent(
           tint = MaterialTheme.colorScheme.primary,
         )
         Text(
-          text = "پسنديده تلاوتون (Favorites)",
+          text = "پسنديده تلاوتون • فون ميموري (Favorites)",
           style = MaterialTheme.typography.titleLarge,
           color = MaterialTheme.colorScheme.primary,
         )

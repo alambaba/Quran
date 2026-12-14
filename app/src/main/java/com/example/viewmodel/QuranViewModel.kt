@@ -7,7 +7,6 @@ import java.io.File
 import com.example.ai.GeminiChatMessage
 import com.example.ai.GeminiUiState
 import com.example.ai.QuranAiAssistant
-import com.example.data.FavoritesRepository
 import com.example.data.MissingElevenLabsKeyException
 import com.example.data.QuranRepository
 import com.example.data.SurahCatalog
@@ -28,7 +27,6 @@ import com.example.model.SurahInfo
 import com.example.model.TranslationLanguage
 import com.example.model.UiState
 import com.example.player.QuranPlaybackController
-import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
@@ -39,13 +37,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -60,7 +55,6 @@ enum class HomeTab(val titleSindhi: String) {
 class QuranViewModel(
     private val currentUserId: String,
     private val quranRepository: QuranRepository,
-    private val favoritesRepository: FavoritesRepository?,
     private val playbackController: QuranPlaybackController,
 ) : ViewModel() {
 
@@ -249,42 +243,15 @@ class QuranViewModel(
     private var autoCacheAudioJob: Job? = null
 
     val bookmarksState: StateFlow<UiState<List<RecitationBookmark>>> =
-        run {
-            val localFlow = quranRepository.observeLocalBookmarks()
-            val cloudFlow =
-                favoritesRepository
-                    ?.observeBookmarks(currentUserId)
-                    ?.map<List<RecitationBookmark>, List<RecitationBookmark>?> { it }
-                    ?.catch { error ->
-                        val firestoreError =
-                            generateSequence(error) { it.cause }
-                                .filterIsInstance<FirebaseFirestoreException>()
-                                .firstOrNull()
-
-                        if (firestoreError == null &&
-                            error is CancellationException
-                        ) throw error
-
-                        Log.w("QuranViewModel", "Cloud bookmarks stream fallback to local", error)
-                        emit(null)
+        quranRepository
+            .observeLocalBookmarks()
+            .map<List<RecitationBookmark>, UiState<List<RecitationBookmark>>> { localList ->
+                UiState.Success(
+                    localList.sortedByDescending {
+                        it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L
                     }
-                    ?.onStart { emit(null) }
-                    ?: flowOf(null)
-
-            combine(localFlow, cloudFlow) { localList, cloudList ->
-                val merged =
-                    if (cloudList == null) {
-                        localList
-                    } else {
-                        (cloudList + localList)
-                            .distinctBy { it.id }
-                            .sortedByDescending {
-                                it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L
-                            }
-                    }
-                UiState.Success(merged)
+                )
             }
-        }
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
@@ -308,40 +275,13 @@ class QuranViewModel(
             )
 
     val favoritesState: StateFlow<UiState<List<FavoriteRecitation>>> =
-        run {
-            val localFlow = quranRepository.observeLocalFavorites()
-            val cloudFlow =
-                favoritesRepository
-                    ?.observeFavorites(currentUserId)
-                    ?.map<List<FavoriteRecitation>, List<FavoriteRecitation>?> { it }
-                    ?.catch { error ->
-                        val firestoreError =
-                            generateSequence(error) { it.cause }
-                                .filterIsInstance<FirebaseFirestoreException>()
-                                .firstOrNull()
-
-                        if (firestoreError == null &&
-                            error is CancellationException
-                        ) throw error
-
-                        Log.w("QuranViewModel", "Cloud favorites stream fallback to local", error)
-                        emit(null)
-                    }
-                    ?.onStart { emit(null) }
-                    ?: flowOf(null)
-
-            combine(localFlow, cloudFlow) { localList, cloudList ->
-                val merged =
-                    if (cloudList == null) {
-                        localList
-                    } else {
-                        (cloudList + localList)
-                            .distinctBy { it.id }
-                            .sortedByDescending { it.createdAt?.seconds ?: 0L }
-                    }
-                UiState.Success(merged)
+        quranRepository
+            .observeLocalFavorites()
+            .map<List<FavoriteRecitation>, UiState<List<FavoriteRecitation>>> { localList ->
+                UiState.Success(
+                    localList.sortedByDescending { it.createdAt?.seconds ?: 0L }
+                )
             }
-        }
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
@@ -434,7 +374,6 @@ class QuranViewModel(
         playbackController.connect()
         loadReciters()
         loadSurahAyahs(_selectedSurah.value.number)
-        observeCloudPreferences()
         observePlaybackPositionForBookmark()
         observeAndResolveFavoriteAyahSnippets()
     }
@@ -504,57 +443,12 @@ class QuranViewModel(
                         val snippet = findAyahSnippet(surah.number, ayahNum)
 
                         saveResumeBookmarkInternal(
-                            repo = favoritesRepository,
                             surah = surah,
                             ayahNumber = ayahNum,
                             ayahSnippet = snippet,
                             reciter = reciter,
                             language = _selectedLanguage.value,
                         )
-                    }
-                }
-        }
-    }
-
-    private fun observeCloudPreferences() {
-        val repo = favoritesRepository ?: return
-
-        viewModelScope.launch {
-            repo
-                .observePreferences(currentUserId)
-                .catch { error ->
-                    val firestoreError =
-                        generateSequence(error) { it.cause }
-                            .filterIsInstance<FirebaseFirestoreException>()
-                            .firstOrNull()
-
-                    if (firestoreError == null &&
-                        error is CancellationException
-                    ) throw error
-                }
-                .collect { prefs ->
-                    if (prefs != null) {
-                        _readerFontSizeSp.value =
-                            prefs.readerFontSizeSp.toInt().coerceIn(20, 48)
-
-                        val cloudLang = TranslationLanguage.fromCode(prefs.preferredLanguage)
-                        _selectedLanguage.value = cloudLang
-                        if (_audioMode.value != AudioTranslationMode.ARABIC_ONLY &&
-                            cloudLang != TranslationLanguage.NONE
-                        ) {
-                            syncAudioModeToLanguage(cloudLang)
-                        }
-
-                        val savedSurah = prefs.lastSurahNumber?.toInt()
-
-                        if (savedSurah != null &&
-                            savedSurah in 1..114 &&
-                            savedSurah != _selectedSurah.value.number
-                        ) {
-                            val surah = SurahCatalog.findSurah(savedSurah)
-                            _selectedSurah.value = surah
-                            loadSurahAyahs(surah.number)
-                        }
                     }
                 }
         }
@@ -642,6 +536,10 @@ class QuranViewModel(
             result
                 .onSuccess { ayahs ->
                     _ayahsState.value = UiState.Success(ayahs)
+                    val curPlayback = playbackState.value
+                    if (curPlayback.isVisible && curPlayback.surah?.number == surahNumber) {
+                        playbackController.updateSurahAyahsMetadata(surahNumber, ayahs)
+                    }
                     if (_wordByWordEnabled.value) {
                         launchWordEnrichmentForSurah(surahNumber, ayahs)
                     }
@@ -1364,18 +1262,6 @@ class QuranViewModel(
         quranRepository.setPreferredLanguage(_selectedLanguage.value)
         quranRepository.setLastReciterId(_selectedReciter.value.id)
         quranRepository.setLastSurahNumber(_selectedSurah.value.number)
-
-        val repo = favoritesRepository ?: return
-
-        viewModelScope.launch {
-            repo.savePreferences(
-                userId = currentUserId,
-                fontSizeSp = _readerFontSizeSp.value,
-                preferredLanguage = _selectedLanguage.value,
-                lastReciterId = _selectedReciter.value.id,
-                lastSurahNumber = _selectedSurah.value.number,
-            )
-        }
     }
 
     fun playCurrentSelection(startAyahNumber: Int = 1) {
@@ -1400,8 +1286,7 @@ class QuranViewModel(
             !current.isStopped &&
             current.surah?.number == _selectedSurah.value.number &&
             current.reciter?.id == _selectedReciter.value.id &&
-            current.audioMode == _audioMode.value &&
-            !current.isOfflineSource
+            current.audioMode == _audioMode.value
         ) {
             playbackController.jumpToAyah(clampedAyah)
         } else {
@@ -1643,13 +1528,18 @@ class QuranViewModel(
             autoCacheAudioJob?.cancel()
             autoCacheAudioJob =
                 viewModelScope.launch {
-                    quranRepository.precachePlayedSurahAudio(
-                        reciter = reciter,
-                        surah = surah,
-                        ayahs = ayahs,
-                        arabicAyahAudioMap = arabicAyahAudioMap,
-                        startAyahNumber = clampedStart,
-                    )
+                    runCatching {
+                        quranRepository.precachePlayedSurahAudio(
+                            reciter = reciter,
+                            surah = surah,
+                            ayahs = ayahs,
+                            arabicAyahAudioMap = arabicAyahAudioMap,
+                            startAyahNumber = clampedStart,
+                        )
+                    }.onFailure { err ->
+                        if (err is CancellationException) throw err
+                        Log.w(TAG, "Background audio pre-cache failed safely", err)
+                    }
                 }
 
             persistPreferences()
@@ -1676,6 +1566,11 @@ class QuranViewModel(
         _selectedLanguage.value = lang
         _audioMode.value = AudioTranslationMode.ARABIC_ONLY
 
+        val cachedAyahs =
+            (_ayahsState.value as? UiState.Success)?.data
+                ?.takeIf { _selectedSurah.value.number == surah.number && it.size == surah.ayahCount }
+                .orEmpty()
+
         loadSurahAyahs(surah.number)
 
         playbackController.playRecitation(
@@ -1683,6 +1578,7 @@ class QuranViewModel(
             surah = surah,
             translationLanguage = lang,
             audioMode = AudioTranslationMode.ARABIC_ONLY,
+            ayahs = cachedAyahs,
             localAudioPath = entity.localAudioPath,
         )
     }
@@ -1764,6 +1660,7 @@ class QuranViewModel(
     }
 
     fun stopPlayback() {
+        autoCacheAudioJob?.cancel()
         flushActivePlaybackResumePosition()
         playbackController.stopPlayback()
     }
@@ -1831,6 +1728,7 @@ class QuranViewModel(
         playbackController.setExpanded(expanded)
 
     fun closePlayer() {
+        autoCacheAudioJob?.cancel()
         flushActivePlaybackResumePosition()
         playbackController.closePlayer()
     }
@@ -1861,7 +1759,6 @@ class QuranViewModel(
                 delay(1200L)
 
                 saveResumeBookmarkInternal(
-                    repo = favoritesRepository,
                     surah = surah,
                     ayahNumber = ayahNumber,
                     ayahSnippet = ayahSnippet,
@@ -1882,7 +1779,6 @@ class QuranViewModel(
         viewModelScope.launch {
             val result =
                 saveResumeBookmarkInternal(
-                    repo = favoritesRepository,
                     surah = surah,
                     ayahNumber = ayahNumber,
                     ayahSnippet = ayahSnippet,
@@ -1894,7 +1790,7 @@ class QuranViewModel(
                 result
                     .onSuccess {
                         _statusMessage.value =
-                            "تلاوت جي جاءِ (${surah.nameArabic} : آيت $ayahNumber) محفوظ ٿي وئي"
+                            "تلاوت جي جاءِ (${surah.nameArabic} : آيت $ayahNumber) فون ميموري ۾ محفوظ ٿي وئي"
                     }
                     .onFailure {
                         _statusMessage.value =
@@ -1919,7 +1815,7 @@ class QuranViewModel(
 
         _statusMessage.value =
             if (targetBookmarked) {
-                "آيت ${ayah.numberInSurah} نشاني طور محفوظ ٿي وئي"
+                "آيت ${ayah.numberInSurah} فون ميموري ۾ نشاني طور محفوظ ٿي وئي"
             } else {
                 "آيت ${ayah.numberInSurah} جي نشاني هٽائي وئي"
             }
@@ -1936,27 +1832,12 @@ class QuranViewModel(
 
             if (targetBookmarked) {
                 saveResumeBookmarkInternal(
-                    repo = favoritesRepository,
                     surah = surah,
                     ayahNumber = ayah.numberInSurah,
                     ayahSnippet = snippet,
                     reciter = reciter,
                     language = language,
                 )
-            }
-
-            val repo = favoritesRepository ?: return@launch
-            if (targetBookmarked) {
-                repo.toggleAyahBookmark(
-                    userId = currentUserId,
-                    surah = surah,
-                    ayahNumber = ayah.numberInSurah,
-                    ayahSnippet = snippet,
-                    reciter = reciter,
-                    language = language,
-                )
-            } else {
-                repo.removeBookmark(currentUserId, docId)
             }
         }
     }
@@ -1966,7 +1847,6 @@ class QuranViewModel(
 
         viewModelScope.launch {
             quranRepository.removeLocalBookmark(bookmarkId)
-            favoritesRepository?.removeBookmark(currentUserId, bookmarkId)
         }
     }
 
@@ -2025,7 +1905,6 @@ class QuranViewModel(
 
         viewModelScope.launch {
             saveResumeBookmarkInternal(
-                repo = favoritesRepository,
                 surah = surah,
                 ayahNumber = ayahNum,
                 ayahSnippet = snippet,
@@ -2036,7 +1915,6 @@ class QuranViewModel(
     }
 
     private suspend fun saveResumeBookmarkInternal(
-        repo: FavoritesRepository?,
         surah: SurahInfo,
         ayahNumber: Int,
         ayahSnippet: String,
@@ -2058,25 +1936,8 @@ class QuranViewModel(
             language = language,
         )
 
-        val result =
-            if (repo != null) {
-                repo.saveResumeBookmark(
-                    userId = currentUserId,
-                    surah = surah,
-                    ayahNumber = ayahNumber,
-                    ayahSnippet = ayahSnippet,
-                    reciter = reciter,
-                    language = language,
-                )
-            } else {
-                Result.success(Unit)
-            }
-
-        if (result.isSuccess || repo == null) {
-            lastSavedResumeKey = key
-        }
-
-        return result
+        lastSavedResumeKey = key
+        return Result.success(Unit)
     }
 
     private fun findAyahSnippet(
@@ -2227,7 +2088,7 @@ class QuranViewModel(
 
         _statusMessage.value =
             if (targetFav) {
-                "پسنديده تلاوتن ۾ محفوظ ٿي وئي"
+                "پسنديده تلاوت فون ميموري ۾ محفوظ ٿي وئي"
             } else {
                 "پسنديده مان هٽائي وئي"
             }
@@ -2242,18 +2103,6 @@ class QuranViewModel(
             if (targetFav) {
                 quranRepository.setPinnedFavoriteSurah(surah.number, true)
             }
-
-            val repo = favoritesRepository ?: return@launch
-            if (targetFav) {
-                repo.toggleFavorite(
-                    currentUserId,
-                    reciter,
-                    surah,
-                    language,
-                )
-            } else {
-                repo.removeFavorite(currentUserId, docId)
-            }
         }
     }
 
@@ -2262,7 +2111,6 @@ class QuranViewModel(
 
         viewModelScope.launch {
             quranRepository.removeLocalFavorite(favoriteId)
-            favoritesRepository?.removeFavorite(currentUserId, favoriteId)
         }
     }
 
@@ -2434,6 +2282,11 @@ class QuranViewModel(
 
     override fun onCleared() {
         super.onCleared()
+        autoCacheAudioJob?.cancel()
+        wordEnrichmentJob?.cancel()
+        playSpecificJob?.cancel()
+        loadSurahJob?.cancel()
+        debouncedResumeSaveJob?.cancel()
         geminiJob?.cancel()
         playbackController.release()
     }

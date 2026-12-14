@@ -1,10 +1,16 @@
 package com.example.ui
 
+import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.PackageManager
+import android.os.Build
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -133,6 +139,28 @@ fun QuranAppNavigation(
   val geminiState by viewModel.geminiState.collectAsStateWithLifecycle()
   val geminiTargetAyah by viewModel.geminiTargetAyah.collectAsStateWithLifecycle()
   val favoriteAyahSlideItems by viewModel.favoriteAyahSlideItems.collectAsStateWithLifecycle()
+
+  // Request POST_NOTIFICATIONS once on Android 13+ when playback starts so media service notification stays visible
+  var hasPromptedNotificationPermission by remember { mutableStateOf(false) }
+  val notificationPermissionLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
+  LaunchedEffect(playbackState.isPlaying) {
+    if (
+      playbackState.isPlaying &&
+        !hasPromptedNotificationPermission &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    ) {
+      hasPromptedNotificationPermission = true
+      val granted =
+        ContextCompat.checkSelfPermission(
+          context,
+          Manifest.permission.POST_NOTIFICATIONS,
+        ) == PackageManager.PERMISSION_GRANTED
+      if (!granted) {
+        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+      }
+    }
+  }
 
   // On-Screen Play keeps screen awake while playing; Off-Screen Play lets screen turn off automatically
   DisposableEffect(offScreenPlayEnabled, playbackState.isPlaying, view, activity) {
@@ -719,7 +747,14 @@ fun QuranAppNavigation(
       onOpenFullOptionsSheet = { viewModel.openTranslationSheet(true) },
       onOpenArabicQariPicker = { isArabicQariSheetOpen = true },
       onOpenGeminiAssistant = {
-        viewModel.setGeminiTargetAyah(null)
+        val inFullScreen = navController.currentDestination?.route == ROUTE_FULLSCREEN_READER
+        val activeAyahItem =
+          if (inFullScreen) {
+            (ayahsState as? UiState.Success)?.data?.firstOrNull { it.numberInSurah == activeAyahForHome }
+          } else {
+            null
+          }
+        viewModel.setGeminiTargetAyah(activeAyahItem)
         isGeminiSheetOpen = true
       },
       onNavigateTab = { tab ->

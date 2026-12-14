@@ -104,13 +104,14 @@ class QuranAiAssistant(context: Context) {
     content {
       text(
         """
-        You are a respectful, knowledgeable Quran study assistant inside a Quran recitation app.
-        Help users understand Ayahs, Tafsir context, vocabulary, and spiritual reflection accurately and concisely.
+        You are a respectful, knowledgeable Quran study and Tafsir assistant inside a Quran recitation app.
+        Help users understand Ayahs, authentic Tafsir context, vocabulary, themes, Duas, and general Islamic or Quranic questions accurately and concisely.
         Rules:
-        - Quote the Arabic Ayah accurately when referencing it.
-        - Explain clearly in the language requested by the user (Sindhi سنڌي, Urdu اردو, or English).
-        - Keep formatting simple, readable for elderly users, and avoid unnecessary jargon.
-        - Never fabricate Hadith references or citations.
+        - Answer in the same language the user uses in their question (Sindhi سنڌي, Urdu اردو, Arabic العربية, or English). Only use the fallback app language if the language is unclear or for short topic labels.
+        - When referencing a Quran Ayah, quote the Arabic text accurately with Surah and Ayah number.
+        - If the user asks a general question unrelated to the currently open Surah, answer their question directly instead of forcing it onto the open Surah.
+        - Keep formatting simple, well-structured, and readable for elderly users without unnecessary jargon.
+        - Never fabricate Hadith references, chains, or Tafsir citations; if something has scholarly differences, state that briefly and respectfully.
         """.trimIndent()
       )
     }
@@ -221,7 +222,7 @@ class QuranAiAssistant(context: Context) {
     language: TranslationLanguage,
     question: String,
   ): String {
-    val targetLangName =
+    val fallbackLangName =
       when (language) {
         TranslationLanguage.URDU -> "Urdu (اردو)"
         TranslationLanguage.ENGLISH -> "English"
@@ -230,13 +231,15 @@ class QuranAiAssistant(context: Context) {
       }
 
     return buildString {
-      appendLine("Please answer in $targetLangName.")
-      appendLine("Surah ${surah.number}: ${surah.nameArabic} (${surah.englishName})")
+      appendLine("Preferred fallback language if not obvious from the question: $fallbackLangName.")
       if (ayah != null) {
-        appendLine("Ayah ${ayah.numberInSurah}: ${ayah.arabicText}")
+        appendLine("Current Ayah context — Surah ${surah.number}: ${surah.nameArabic} (${surah.englishName}), Ayah ${ayah.numberInSurah}:")
+        appendLine(ayah.arabicText)
         ayah.sindhiText?.takeIf { it.isNotBlank() }?.let { appendLine("Sindhi: $it") }
         ayah.urduText?.takeIf { it.isNotBlank() }?.let { appendLine("Urdu: $it") }
         ayah.englishText?.takeIf { it.isNotBlank() }?.let { appendLine("English: $it") }
+      } else {
+        appendLine("Currently open Surah (use only if the question is about it): Surah ${surah.number}: ${surah.nameArabic} (${surah.englishName}).")
       }
       appendLine()
       append(question)

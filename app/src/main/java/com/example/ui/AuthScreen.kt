@@ -318,7 +318,7 @@ fun AuthScreen(
 
             Text(
               text =
-                "مشهور قارين جي تلاوت، سنڌي ۽ اردو ترجمي سان گڏ، آف لائن ڊائون لوڊ، پوري اسڪرين تي وڏي فونٽ ۾ تلاوت پڙهڻ ۽ پسنديده تلاوتن کي ڪلائوڊ تي محفوظ ڪرڻ لاءِ گوگل اڪائونٽ سان داخل ٿيو.",
+                "مشهور قارين جي تلاوت، سنڌي ۽ اردو ترجمي سان گڏ، آف لائن ڊائون لوڊ، پوري اسڪرين تي وڏي فونٽ ۾ تلاوت پڙهڻ ۽ پسنديده تلاوتون ۽ نشانيون فون ميموري ۾ محفوظ ڪرڻ.",
               style = MaterialTheme.typography.bodyMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               textAlign = TextAlign.Center,
@@ -332,7 +332,7 @@ fun AuthScreen(
               FeatureBadge(icon = Icons.Rounded.MenuBook, label = "مشهور قاري")
               FeatureBadge(icon = Icons.Rounded.Translate, label = "سنڌي ۽ اردو ترجمو")
               FeatureBadge(icon = Icons.Rounded.DownloadForOffline, label = "آف لائن ڊائون لوڊ")
-              FeatureBadge(icon = Icons.Rounded.Favorite, label = "ڪلائوڊ پسنديده")
+              FeatureBadge(icon = Icons.Rounded.Favorite, label = "فون ۾ محفوظ پسنديده")
             }
           }
         }
