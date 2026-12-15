@@ -161,7 +161,14 @@ enum class ElevenLabsModelOption(val modelId: String, val sindhiLabel: String) {
 }
 
 object ElevenLabsDefaults {
-  val builtInVoices: List<ElevenLabsVoice> = emptyList()
+  val builtInVoices: List<ElevenLabsVoice> =
+    listOf(
+      ElevenLabsVoice(
+        voiceId = "pNInz6obpgDQGcFmaJgB",
+        name = "آدم (معياري قدرتي آواز)",
+        isCustom = false,
+      )
+    )
 }
 
 data class Reciter(
@@ -477,6 +484,7 @@ data class PlaybackUiState(
   val durationMs: Long = 0L,
   val playbackSpeed: Float = 1.0f,
   val isMuted: Boolean = false,
+  val isLooping: Boolean = false,
   val isOfflineSource: Boolean = false,
   val errorMessage: String? = null,
 )

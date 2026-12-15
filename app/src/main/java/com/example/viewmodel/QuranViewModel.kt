@@ -14,6 +14,7 @@ import com.example.data.local.DownloadedSurahEntity
 import com.example.model.AudioTranslationMode
 import com.example.model.AyahItem
 import com.example.model.DownloadState
+import com.example.model.ElevenLabsDefaults
 import com.example.model.ElevenLabsModelOption
 import com.example.model.ElevenLabsVoice
 import com.example.model.FavoriteAyahQuickItem
@@ -142,7 +143,10 @@ class QuranViewModel(
         _selectedElevenLabsModel.asStateFlow()
 
     private val _elevenLabsVoices =
-        MutableStateFlow(quranRepository.getCustomElevenLabsVoices())
+        MutableStateFlow(
+            (quranRepository.getCustomElevenLabsVoices() + ElevenLabsDefaults.builtInVoices)
+                .distinctBy { it.voiceId }
+        )
     val elevenLabsVoices: StateFlow<List<ElevenLabsVoice>> =
         _elevenLabsVoices.asStateFlow()
 
@@ -674,11 +678,28 @@ class QuranViewModel(
     fun selectSurah(surah: SurahInfo) {
         hasManualSurahSelectionThisSession = true
         _wordByWordEnabled.value = false
+        val currentPlayback = playbackState.value
+        val isSwitchingPlaybackSurah = currentPlayback.surah?.number != surah.number
         _selectedSurah.value = surah
-        _currentReaderAyah.value =
+        val targetAyah =
             (_pendingTargetAyah.value ?: 1).coerceIn(1, surah.ayahCount)
+        _currentReaderAyah.value = targetAyah
         loadSurahAyahs(surah.number)
         persistPreferences()
+
+        if (isSwitchingPlaybackSurah) {
+            if (currentPlayback.isPlaying) {
+                playSpecific(
+                    reciter = _selectedReciter.value,
+                    surah = surah,
+                    language = _selectedLanguage.value,
+                    startAyahNumber = targetAyah,
+                )
+            } else if (currentPlayback.isVisible && !currentPlayback.isStopped) {
+                playSpecificJob?.cancel()
+                playbackController.stopPlayback()
+            }
+        }
     }
 
     fun selectLanguage(language: TranslationLanguage) {
@@ -1083,7 +1104,8 @@ class QuranViewModel(
 
         quranRepository.saveCustomElevenLabsVoices(updatedCustom)
 
-        _elevenLabsVoices.value = updatedCustom
+        _elevenLabsVoices.value =
+            (updatedCustom + ElevenLabsDefaults.builtInVoices).distinctBy { it.voiceId }
 
         _selectedElevenLabsVoiceId.value = cleanId
         quranRepository.setSelectedElevenLabsVoiceId(cleanId)
@@ -1106,10 +1128,17 @@ class QuranViewModel(
 
         quranRepository.saveCustomElevenLabsVoices(updatedCustom)
 
-        _elevenLabsVoices.value = updatedCustom
+        _elevenLabsVoices.value =
+            (updatedCustom + ElevenLabsDefaults.builtInVoices).distinctBy { it.voiceId }
 
         if (_selectedElevenLabsVoiceId.value == voiceId) {
-            val fallback = updatedCustom.firstOrNull()?.voiceId ?: ""
+            val fallback =
+                updatedCustom.firstOrNull()?.voiceId
+                    ?: if (quranRepository.hasElevenLabsApiKey()) {
+                        ElevenLabsDefaults.builtInVoices.firstOrNull()?.voiceId.orEmpty()
+                    } else {
+                        ""
+                    }
 
             _selectedElevenLabsVoiceId.value = fallback
             quranRepository.setSelectedElevenLabsVoiceId(fallback)
@@ -1332,6 +1361,7 @@ class QuranViewModel(
         language: TranslationLanguage = _selectedLanguage.value,
         startAyahNumber: Int = 1,
         singleAyahOnly: Boolean = false,
+        loopEnabled: Boolean = false,
     ) {
         if (_isAudioMuted.value) {
             _isAudioMuted.value = false
@@ -1363,6 +1393,9 @@ class QuranViewModel(
 
         val activeAudioMode = _audioMode.value
         val selectedVoiceId = _selectedElevenLabsVoiceId.value
+        val preferCustomClonedVoice =
+            selectedVoiceId.isNotBlank() &&
+                quranRepository.getCustomElevenLabsVoices().any { it.voiceId == selectedVoiceId }
         val selectedVoiceName =
             _elevenLabsVoices.value
                 .firstOrNull { it.voiceId == selectedVoiceId }?.name
@@ -1370,6 +1403,13 @@ class QuranViewModel(
         val selectedModelId = _selectedElevenLabsModel.value.modelId
 
         playSpecificJob?.cancel()
+        playbackController.prepareSwitchTransition(
+            reciter = reciter,
+            surah = surah,
+            startAyahNumber = clampedStart,
+            audioMode = activeAudioMode,
+            translationLanguage = language,
+        )
         playSpecificJob = viewModelScope.launch {
             if (singleAyahOnly) {
                 val singleAyah =
@@ -1413,6 +1453,8 @@ class QuranViewModel(
                     elevenLabsVoiceId = selectedVoiceId,
                     elevenLabsVoiceName = selectedVoiceName,
                     elevenLabsModelId = selectedModelId,
+                    preferCustomClonedVoice = preferCustomClonedVoice,
+                    loopEnabled = loopEnabled,
                 )
 
                 if (!singleUrl.isNullOrBlank()) {
@@ -1488,6 +1530,8 @@ class QuranViewModel(
                             elevenLabsVoiceId = selectedVoiceId,
                             elevenLabsVoiceName = selectedVoiceName,
                             elevenLabsModelId = selectedModelId,
+                            preferCustomClonedVoice = preferCustomClonedVoice,
+                            loopEnabled = loopEnabled,
                         )
                     }
                 }
@@ -1550,6 +1594,7 @@ class QuranViewModel(
                     fullAyahs = ayahs,
                     arabicAyahAudioMap = arabicAyahAudioMap,
                 )
+                playbackController.setLoopEnabled(loopEnabled)
             } else {
                 playbackController.playRecitation(
                     reciter = reciter,
@@ -1564,6 +1609,8 @@ class QuranViewModel(
                     elevenLabsVoiceId = selectedVoiceId,
                     elevenLabsVoiceName = selectedVoiceName,
                     elevenLabsModelId = selectedModelId,
+                    preferCustomClonedVoice = preferCustomClonedVoice,
+                    loopEnabled = loopEnabled,
                 )
             }
 
@@ -1654,6 +1701,81 @@ class QuranViewModel(
             TranslationLanguage.fromCode(fav.translationLanguage)
 
         playSpecific(reciter, surah, lang)
+    }
+
+    fun loopFavorite(fav: FavoriteRecitation) {
+        val surahNum = fav.surahNumber.toInt().coerceIn(1, 114)
+        val reciter =
+            _reciters.value.firstOrNull {
+                it.id == fav.reciterId ||
+                    it.name == fav.reciterName
+            } ?: Reciter(
+                id = fav.reciterId,
+                name = fav.reciterName,
+                riwayat = "حفص عن عاصم",
+                serverUrl = fav.audioUrl.substringBeforeLast("/") + "/",
+            )
+        val surah = SurahCatalog.findSurah(surahNum)
+        val lang = TranslationLanguage.fromCode(fav.translationLanguage)
+        val current = playbackState.value
+        val sameContext =
+            current.isVisible &&
+                !current.isStopped &&
+                current.surah?.number == surah.number &&
+                current.reciter?.id == reciter.id &&
+                current.translationLanguage == lang
+        if (sameContext && current.isPlaying) {
+            playbackController.setLoopEnabled(!current.isLooping)
+        } else {
+            playSpecific(
+                reciter = reciter,
+                surah = surah,
+                language = lang,
+                startAyahNumber = 1,
+                singleAyahOnly = false,
+                loopEnabled = true,
+            )
+        }
+    }
+
+    fun loopBookmarkAyah(bookmark: RecitationBookmark) {
+        val surahNum = bookmark.surahNumber.toInt().coerceIn(1, 114)
+        val surah = SurahCatalog.findSurah(surahNum)
+        val ayahNum = bookmark.ayahNumber.toInt().coerceIn(1, surah.ayahCount)
+        val reciter =
+            if (hasManualReciterSelectionThisSession) {
+                _selectedReciter.value
+            } else {
+                _reciters.value.firstOrNull {
+                    it.id == bookmark.reciterId ||
+                        it.name == bookmark.reciterName
+                } ?: _selectedReciter.value
+            }
+        val lang = TranslationLanguage.fromCode(bookmark.translationLanguage)
+        val current = playbackState.value
+        val sameContext =
+            current.isVisible &&
+                !current.isStopped &&
+                current.surah?.number == surah.number &&
+                current.currentAyahNumber == ayahNum &&
+                current.reciter?.id == reciter.id
+        if (sameContext && current.isPlaying) {
+            playbackController.setLoopEnabled(!current.isLooping)
+        } else {
+            hasManualSurahSelectionThisSession = false
+            _selectedReciter.value = reciter
+            _selectedLanguage.value = lang
+            _pendingTargetAyah.value = ayahNum
+            _currentReaderAyah.value = ayahNum
+            playSpecific(
+                reciter = reciter,
+                surah = surah,
+                language = lang,
+                startAyahNumber = ayahNum,
+                singleAyahOnly = true,
+                loopEnabled = true,
+            )
+        }
     }
 
     fun togglePlayPause() {
@@ -2069,6 +2191,35 @@ class QuranViewModel(
         }
     }
 
+    fun loopFavoriteQuickAyah(item: FavoriteAyahQuickItem) {
+        val surah = SurahCatalog.findSurah(item.surahNumber)
+        val cleanAyah = item.ayahNumber.coerceIn(1, surah.ayahCount)
+        val current = playbackState.value
+        val activeReciter = _selectedReciter.value
+        val sameContext =
+            current.isVisible &&
+                !current.isStopped &&
+                current.surah?.number == surah.number &&
+                current.currentAyahNumber == cleanAyah &&
+                current.reciter?.id == activeReciter.id &&
+                current.audioMode == _audioMode.value
+        if (current.isPlaying && sameContext) {
+            playbackController.setLoopEnabled(!current.isLooping)
+        } else {
+            hasManualSurahSelectionThisSession = true
+            _pendingTargetAyah.value = cleanAyah
+            _currentReaderAyah.value = cleanAyah
+            playSpecific(
+                reciter = activeReciter,
+                surah = surah,
+                language = _selectedLanguage.value,
+                startAyahNumber = cleanAyah,
+                singleAyahOnly = true,
+                loopEnabled = true,
+            )
+        }
+    }
+
     fun playQuranDua(dua: QuranDuaItem) {
         val surah = SurahCatalog.findSurah(dua.surahNumber)
         val cleanAyah = dua.ayahNumber.coerceIn(1, surah.ayahCount)
@@ -2099,6 +2250,35 @@ class QuranViewModel(
         }
     }
 
+    fun loopQuranDua(dua: QuranDuaItem) {
+        val surah = SurahCatalog.findSurah(dua.surahNumber)
+        val cleanAyah = dua.ayahNumber.coerceIn(1, surah.ayahCount)
+        val current = playbackState.value
+        val activeReciter = _selectedReciter.value
+        val sameContext =
+            current.isVisible &&
+                !current.isStopped &&
+                current.surah?.number == surah.number &&
+                current.currentAyahNumber == cleanAyah &&
+                current.reciter?.id == activeReciter.id &&
+                current.audioMode == _audioMode.value
+        if (current.isPlaying && sameContext) {
+            playbackController.setLoopEnabled(!current.isLooping)
+        } else {
+            hasManualSurahSelectionThisSession = true
+            _pendingTargetAyah.value = cleanAyah
+            _currentReaderAyah.value = cleanAyah
+            playSpecific(
+                reciter = activeReciter,
+                surah = surah,
+                language = _selectedLanguage.value,
+                startAyahNumber = cleanAyah,
+                singleAyahOnly = true,
+                loopEnabled = true,
+            )
+        }
+    }
+
     fun playFavoriteQuickSurah(surah: SurahInfo) {
         val current = playbackState.value
         val activeReciter = _selectedReciter.value
@@ -2123,6 +2303,33 @@ class QuranViewModel(
                 surah = surah,
                 language = _selectedLanguage.value,
                 startAyahNumber = 1,
+            )
+        }
+    }
+
+    fun loopCurrentFavoriteSurah() {
+        val surah = _selectedSurah.value
+        val activeReciter = _selectedReciter.value
+        val current = playbackState.value
+        val sameContext =
+            current.isVisible &&
+                !current.isStopped &&
+                current.surah?.number == surah.number &&
+                current.reciter?.id == activeReciter.id &&
+                current.audioMode == _audioMode.value
+        if (current.isPlaying && sameContext) {
+            playbackController.setLoopEnabled(!current.isLooping)
+        } else {
+            hasManualSurahSelectionThisSession = true
+            _pendingTargetAyah.value = null
+            _currentReaderAyah.value = 1
+            playSpecific(
+                reciter = activeReciter,
+                surah = surah,
+                language = _selectedLanguage.value,
+                startAyahNumber = 1,
+                singleAyahOnly = false,
+                loopEnabled = true,
             )
         }
     }

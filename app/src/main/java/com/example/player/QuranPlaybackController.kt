@@ -18,6 +18,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.example.data.MissingElevenLabsKeyException
 import com.example.data.QuranRepository
+import com.example.data.SurahCatalog
 import com.example.model.AudioTranslationMode
 import com.example.model.AyahItem
 import com.example.model.ElevenLabsModelOption
@@ -128,6 +129,7 @@ class QuranPlaybackController(
   private var activeElevenLabsVoiceId: String = ""
   private var activeElevenLabsVoiceName: String = ""
   private var activeElevenLabsModelId: String = ElevenLabsModelOption.ELEVEN_V4.modelId
+  private var activeLoopEnabled: Boolean = false
 
   private data class ParsedAyahMediaId(
     val surahNumber: Int?,
@@ -606,13 +608,27 @@ class QuranPlaybackController(
             if (ayah != null) {
               val cdnFallbackUrl =
                 if (phaseName == PlaybackPhase.TRANSLATION.name) {
-                  "https://cdn.islamic.network/quran/audio/64/ur.khan/${ayah.globalNumber}.mp3"
+                  val gNum =
+                    if (ayah.globalNumber > 0) ayah.globalNumber
+                    else SurahCatalog.globalAyahNumber(surah.number, ayah.numberInSurah)
+                  if (activeAudioMode == AudioTranslationMode.ARABIC_THEN_ENGLISH ||
+                    activeAudioMode == AudioTranslationMode.ENGLISH_ONLY
+                  ) {
+                    val sPad = surah.number.toString().padStart(3, '0')
+                    val aPad = ayah.numberInSurah.toString().padStart(3, '0')
+                    "https://everyayah.com/data/English/Sahih_Intnl_Ibrahim_Walk_192kbps/${sPad}${aPad}.mp3"
+                  } else {
+                    "https://cdn.islamic.network/quran/audio/64/ur.khan/$gNum.mp3"
+                  }
                 } else {
                   val mapped = activeArabicAudioUrls[ayah.numberInSurah]
                   if (!mapped.isNullOrBlank() && mapped != failingUri && !mapped.startsWith("file://")) {
                     mapped
                   } else {
-                    "https://cdn.islamic.network/quran/audio/128/ar.alafasy/${ayah.globalNumber}.mp3"
+                    val gNum =
+                      if (ayah.globalNumber > 0) ayah.globalNumber
+                      else SurahCatalog.globalAyahNumber(surah.number, ayah.numberInSurah)
+                    "https://cdn.islamic.network/quran/audio/128/ar.alafasy/$gNum.mp3"
                   }
                 }
               val cdnKey = "cdn_${currentIdx}_$cdnFallbackUrl"
@@ -843,6 +859,65 @@ class QuranPlaybackController(
     }
   }
 
+  fun prepareSwitchTransition(
+    reciter: Reciter,
+    surah: SurahInfo,
+    startAyahNumber: Int,
+    audioMode: AudioTranslationMode,
+    translationLanguage: TranslationLanguage,
+  ) {
+    playbackGeneration += 1L
+    stopPositionPolling()
+    preparePlaybackJob?.cancel()
+    upgradeQueueJob?.cancel()
+    ttsInitTimeoutJob?.cancel()
+    pendingTtsSpeechAction = null
+    stopTtsOnly()
+    elevenLabsSynthesisJob?.cancel()
+    isSindhiInterleavedActive = false
+    isSindhiOnlyActive = false
+    isInTtsPhase = false
+    isPlayingElevenLabsMp3 = false
+    isPausedDuringTts = false
+    activeLoopEnabled = false
+    releaseTranslationWakeLock()
+    stopServiceKeepAlive()
+    mediaController?.let { activePlayer ->
+      if (activePlayer.isConnected) {
+        runCatching {
+          activePlayer.pause()
+          activePlayer.clearMediaItems()
+          activePlayer.repeatMode = Player.REPEAT_MODE_OFF
+        }
+      }
+    }
+    activeReciter = reciter
+    activeSurah = surah
+    activeAudioMode = audioMode
+    val isTranslationOnlyMode =
+      audioMode == AudioTranslationMode.SINDHI_ONLY ||
+        audioMode == AudioTranslationMode.URDU_ONLY ||
+        audioMode == AudioTranslationMode.ENGLISH_ONLY
+    _state.update {
+      it.copy(
+        isVisible = true,
+        isStopped = false,
+        isBuffering = true,
+        isLooping = false,
+        reciter = reciter,
+        surah = surah,
+        translationLanguage = translationLanguage,
+        audioMode = audioMode,
+        currentAyahNumber = startAyahNumber.coerceIn(1, surah.ayahCount),
+        currentPhase =
+          if (isTranslationOnlyMode) PlaybackPhase.TRANSLATION else PlaybackPhase.ARABIC,
+        positionMs = 0L,
+        durationMs = 0L,
+        errorMessage = null,
+      )
+    }
+  }
+
   fun playRecitation(
     reciter: Reciter,
     surah: SurahInfo,
@@ -856,6 +931,8 @@ class QuranPlaybackController(
     elevenLabsVoiceId: String = "",
     elevenLabsVoiceName: String = "",
     elevenLabsModelId: String = ElevenLabsModelOption.ELEVEN_V4.modelId,
+    preferCustomClonedVoice: Boolean = false,
+    loopEnabled: Boolean = false,
   ) {
     playbackGeneration += 1L
     val gen = playbackGeneration
@@ -897,6 +974,7 @@ class QuranPlaybackController(
     activeElevenLabsVoiceId = elevenLabsVoiceId.trim()
     activeElevenLabsVoiceName = elevenLabsVoiceName
     activeElevenLabsModelId = elevenLabsModelId
+    activeLoopEnabled = loopEnabled
 
     val speed = _state.value.playbackSpeed
     val hasLocalFile = localAudioPath != null && File(localAudioPath).exists()
@@ -905,30 +983,31 @@ class QuranPlaybackController(
     val hasAnyCachedPerAyahFiles =
       ayahs.isNotEmpty() &&
         ayahs.any { quranRepository.getAutoCachedAyahFileIfExists(reciter.id, surah.number, it.numberInSurah) != null }
+    val isArabicOnlyMode = audioMode == AudioTranslationMode.ARABIC_ONLY
     val isTranslationOnlyMode =
       audioMode == AudioTranslationMode.SINDHI_ONLY ||
         audioMode == AudioTranslationMode.URDU_ONLY ||
         audioMode == AudioTranslationMode.ENGLISH_ONLY
     val hasArabicVerseUrls = arabicAyahAudioMap.isNotEmpty()
     val useFullSurahReciterStream =
-      !isTranslationOnlyMode && !hasArabicVerseUrls && reciter.serverUrl.isNotBlank()
+      isArabicOnlyMode && !hasArabicVerseUrls && reciter.serverUrl.isNotBlank()
     val shouldPreferPerAyahSync =
       !hasLocalFile || (isAutoCachedSurahFile && (hasAnyCachedPerAyahFiles || hasArabicVerseUrls))
     val useSyncedAyahs =
       ayahs.isNotEmpty() &&
-        (isTranslationOnlyMode || hasArabicVerseUrls) &&
-        (audioMode != AudioTranslationMode.ARABIC_ONLY || shouldPreferPerAyahSync) &&
+        (!isArabicOnlyMode || hasArabicVerseUrls) &&
+        (!isArabicOnlyMode || shouldPreferPerAyahSync) &&
         !useFullSurahReciterStream
 
     val shouldUseTranslationQueue =
       useSyncedAyahs &&
         when (audioMode) {
           AudioTranslationMode.ARABIC_THEN_SINDHI,
-          AudioTranslationMode.SINDHI_ONLY,
+          AudioTranslationMode.SINDHI_ONLY -> true
           AudioTranslationMode.ARABIC_THEN_ENGLISH,
-          AudioTranslationMode.ENGLISH_ONLY -> true
+          AudioTranslationMode.ENGLISH_ONLY -> activeUseElevenLabs && preferCustomClonedVoice
           AudioTranslationMode.ARABIC_THEN_URDU,
-          AudioTranslationMode.URDU_ONLY -> activeUseElevenLabs
+          AudioTranslationMode.URDU_ONLY -> activeUseElevenLabs && preferCustomClonedVoice
           AudioTranslationMode.ARABIC_ONLY -> false
         }
 
@@ -987,6 +1066,7 @@ class QuranPlaybackController(
             PlaybackPhase.ARABIC
           },
         isOfflineSource = isOffline,
+        isLooping = loopEnabled,
         errorMessage = null,
         positionMs = 0L,
         durationMs = 0L,
@@ -1047,6 +1127,7 @@ class QuranPlaybackController(
             .setMediaMetadata(metadata)
             .build()
         player.setMediaItem(item)
+        player.repeatMode = if (activeLoopEnabled) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
         player.volume = if (isMutedState) 0f else 1f
         player.setPlaybackSpeed(speed)
         player.prepare()
@@ -1067,6 +1148,7 @@ class QuranPlaybackController(
     if (items.size <= 60) {
       player.setMediaItems(items, clampedStart, 0L)
       syncAyahFromMediaItem(items.getOrNull(clampedStart))
+      player.repeatMode = if (activeLoopEnabled) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
       player.volume = if (isMutedState) 0f else 1f
       player.setPlaybackSpeed(speed)
       player.prepare()
@@ -1078,6 +1160,7 @@ class QuranPlaybackController(
     val anchorItem = items[clampedStart]
     player.setMediaItems(listOf(anchorItem), 0, 0L)
     syncAyahFromMediaItem(anchorItem)
+    player.repeatMode = if (activeLoopEnabled) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
     player.volume = if (isMutedState) 0f else 1f
     player.setPlaybackSpeed(speed)
     player.prepare()
@@ -1240,19 +1323,28 @@ class QuranPlaybackController(
   ): List<MediaItem> =
     withContext(Dispatchers.IO) {
       val items = mutableListOf<MediaItem>()
+      val includeArabic =
+        audioMode != AudioTranslationMode.URDU_ONLY &&
+          audioMode != AudioTranslationMode.ENGLISH_ONLY &&
+          audioMode != AudioTranslationMode.SINDHI_ONLY
       ayahs.forEach { ayah ->
+        val gNum =
+          if (ayah.globalNumber > 0) ayah.globalNumber
+          else SurahCatalog.globalAyahNumber(surah.number, ayah.numberInSurah)
         val cachedAyahUri =
           quranRepository.getAutoCachedAyahFileIfExists(reciter.id, surah.number, ayah.numberInSurah)
             ?.let { Uri.fromFile(it).toString() }
         val arabicUrl =
           cachedAyahUri
             ?: arabicAyahAudioMap[ayah.numberInSurah]
-            ?: "https://cdn.islamic.network/quran/audio/128/ar.alafasy/${ayah.globalNumber}.mp3"
+            ?: "https://cdn.islamic.network/quran/audio/128/ar.alafasy/$gNum.mp3"
         val urduUrl =
           ayah.urduAudioUrl
-            ?: "https://cdn.islamic.network/quran/audio/64/ur.khan/${ayah.globalNumber}.mp3"
+            ?: "https://cdn.islamic.network/quran/audio/64/ur.khan/$gNum.mp3"
+        val englishUrl =
+          "https://cdn.islamic.network/quran/audio/192/en.walk/$gNum.mp3"
 
-        if (audioMode != AudioTranslationMode.URDU_ONLY) {
+        if (includeArabic) {
           val arMeta =
             MediaMetadata.Builder()
               .setTitle("${surah.nameArabic} — آيت ${ayah.numberInSurah}")
@@ -1279,6 +1371,20 @@ class QuranPlaybackController(
               .setUri(urduUrl)
               .setMediaId(ayahMediaId(surah.number, ayah.numberInSurah, PlaybackPhase.TRANSLATION))
               .setMediaMetadata(urMeta)
+              .build()
+        } else if (audioMode == AudioTranslationMode.ARABIC_THEN_ENGLISH ||
+          audioMode == AudioTranslationMode.ENGLISH_ONLY
+        ) {
+          val enMeta =
+            MediaMetadata.Builder()
+              .setTitle("${surah.nameArabic} — آيت ${ayah.numberInSurah} (English Audio)")
+              .setArtist("English Audio — Ibrahim Walk")
+              .build()
+          items +=
+            MediaItem.Builder()
+              .setUri(englishUrl)
+              .setMediaId(ayahMediaId(surah.number, ayah.numberInSurah, PlaybackPhase.TRANSLATION))
+              .setMediaMetadata(enMeta)
               .build()
         }
       }
@@ -1511,11 +1617,17 @@ class QuranPlaybackController(
               isPausedDuringTts = false
               releaseTranslationWakeLock()
               stopServiceKeepAlive()
+              val rawMsg = err.localizedMessage.orEmpty()
               val msg =
-                if (err is MissingElevenLabsKeyException) {
-                  "ElevenLabs API Key سيٽ ناهي — AI Studio Secrets ۾ ELEVENLABS_API_KEY شامل ڪريو"
-                } else {
-                  "ElevenLabs آواز ناڪام: ${err.localizedMessage ?: "نيٽورڪ يا Voice ID چيڪ ڪريو"}"
+                when {
+                  err is MissingElevenLabsKeyException ->
+                    "ElevenLabs API Key سيٽ ناهي — هيٺ 11L بٽڻ دٻائي صحيح Key لڳايو"
+                  "401" in rawMsg || "invalid_api_key" in rawMsg.lowercase() ->
+                    "ElevenLabs API Key غلط يا ختم ٿي وئي آهي (401) — هيٺ 11L بٽڻ يا Secrets ۾ نئين صحيح Key شامل ڪريو"
+                  "quota" in rawMsg.lowercase() || "402" in rawMsg || "429" in rawMsg ->
+                    "ElevenLabs ڪريڊٽ/ڪوٽا ختم ٿي ويو آهي — هيٺ 11L بٽڻ ۾ نئين Key لڳايو"
+                  else ->
+                    "ElevenLabs آواز ناڪام: ${rawMsg.ifBlank { "نيٽورڪ يا Voice ID چيڪ ڪريو" }}"
                 }
               _state.update {
                 it.copy(
@@ -1673,13 +1785,32 @@ class QuranPlaybackController(
           playSindhiQueueIndex(nextIdx)
         }
       }
+    } else if (activeLoopEnabled && sindhiQueue.isNotEmpty()) {
+      val gen = playbackGeneration
+      scope.launch {
+        delay(24L)
+        if (isActive && gen == playbackGeneration && isSindhiInterleavedActive && !isPausedDuringTts) {
+          playSindhiQueueIndex(0)
+        }
+      }
     } else {
       isInTtsPhase = false
       isPlayingElevenLabsMp3 = false
       isPausedDuringTts = false
+      activeLoopEnabled = false
       stopServiceKeepAlive()
-      _state.update { it.copy(isPlaying = false, isBuffering = false) }
+      _state.update { it.copy(isPlaying = false, isBuffering = false, isLooping = false) }
     }
+  }
+
+  fun setLoopEnabled(enabled: Boolean) {
+    activeLoopEnabled = enabled
+    mediaController?.let { player ->
+      if (player.isConnected) {
+        player.repeatMode = if (enabled) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
+      }
+    }
+    _state.update { it.copy(isLooping = enabled) }
   }
 
   fun jumpToAyah(ayahNumber: Int) {
@@ -1917,11 +2048,13 @@ class QuranPlaybackController(
     hasAttemptedCodecRecovery = false
     consecutiveTtsFailures = 0
     pendingInitialSeekAyah = 0
+    activeLoopEnabled = false
     elevenLabsSynthesisJob?.cancel()
     releaseTranslationWakeLock()
     stopServiceKeepAlive()
     stopTtsOnly()
     withController { player ->
+      player.repeatMode = Player.REPEAT_MODE_OFF
       player.stop()
       player.clearMediaItems()
     }
@@ -1931,6 +2064,7 @@ class QuranPlaybackController(
         isPlaying = false,
         isStopped = true,
         isBuffering = false,
+        isLooping = false,
         positionMs = 0L,
         durationMs = 0L,
       )

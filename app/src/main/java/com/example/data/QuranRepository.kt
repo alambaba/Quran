@@ -19,6 +19,7 @@ import com.example.data.remote.QuranNetworkClients
 import com.example.model.AudioTranslationMode
 import com.example.model.AyahItem
 import com.example.model.AyahWordItem
+import com.example.model.ElevenLabsDefaults
 import com.example.model.ElevenLabsModelOption
 import com.example.model.ElevenLabsVoice
 import com.example.model.FavoriteAyahQuickItem
@@ -168,6 +169,9 @@ class QuranRepository(
 
   private fun sanitizeApiKey(raw: String?): String {
     var cleaned = raw.orEmpty().trim()
+    if (cleaned.startsWith("ELEVENLABS_API_KEY=", ignoreCase = true)) {
+      cleaned = cleaned.substringAfter('=').trim()
+    }
     if ((cleaned.startsWith("\"") && cleaned.endsWith("\"")) ||
       (cleaned.startsWith("'") && cleaned.endsWith("'"))
     ) {
@@ -211,23 +215,19 @@ class QuranRepository(
     return envFallback.isNotEmpty() && envFallback != "MY_ELEVENLABS_API_KEY"
   }
 
-  private fun resolveElevenLabsApiKey(): String {
-    val userKey = getUserElevenLabsApiKey()
-    if (userKey.isNotEmpty()) {
-      return userKey
-    }
-    val primary = sanitizeApiKey(BuildConfig.ELEVENLABS_API_KEY)
-    if (primary.isNotEmpty() && primary != "MY_ELEVENLABS_API_KEY") {
-      return primary
-    }
-    val envFallback = sanitizeApiKey(BuildConfig.ENV_ELEVENLABS_API_KEY)
-    if (envFallback.isNotEmpty() && envFallback != "MY_ELEVENLABS_API_KEY") {
-      return envFallback
-    }
-    return ""
-  }
+  private fun resolveElevenLabsApiKeyCandidates(): List<String> =
+    listOf(
+      getUserElevenLabsApiKey(),
+      sanitizeApiKey(BuildConfig.ELEVENLABS_API_KEY),
+      sanitizeApiKey(BuildConfig.ENV_ELEVENLABS_API_KEY),
+    )
+      .filter { it.isNotEmpty() && it != "MY_ELEVENLABS_API_KEY" }
+      .distinct()
 
-  fun hasElevenLabsApiKey(): Boolean = resolveElevenLabsApiKey().isNotEmpty()
+  private fun resolveElevenLabsApiKey(): String =
+    resolveElevenLabsApiKeyCandidates().firstOrNull().orEmpty()
+
+  fun hasElevenLabsApiKey(): Boolean = resolveElevenLabsApiKeyCandidates().isNotEmpty()
 
   fun isOffScreenPlayEnabled(): Boolean = prefs.getBoolean("off_screen_play", false)
 
@@ -314,8 +314,7 @@ class QuranRepository(
     if (explicitlyDisabled) return false
     val saved = prefs.getBoolean("use_elevenlabs_sindhi", false)
     if (saved) return true
-    // If user has already added a custom cloned Voice ID and never turned ElevenLabs off, keep it active
-    return getSelectedElevenLabsVoiceId().isNotBlank()
+    return hasElevenLabsApiKey() && getSelectedElevenLabsVoiceId().isNotBlank()
   }
 
   fun setUseElevenLabsForSindhi(enabled: Boolean) {
@@ -325,12 +324,17 @@ class QuranRepository(
       .apply()
   }
 
-  fun getSelectedElevenLabsVoiceId(): String =
-    prefs.getString("elevenlabs_voice_id", null)
-      ?.trim()
-      ?.takeIf { id -> id.isNotEmpty() && getCustomElevenLabsVoices().any { it.voiceId == id } }
-      ?: getCustomElevenLabsVoices().firstOrNull()?.voiceId
-      ?: ""
+  fun getSelectedElevenLabsVoiceId(): String {
+    val custom = getCustomElevenLabsVoices()
+    val allVoices = (custom + ElevenLabsDefaults.builtInVoices).distinctBy { it.voiceId }
+    val saved = prefs.getString("elevenlabs_voice_id", null)?.trim().orEmpty()
+    if (saved.isNotEmpty() && allVoices.any { it.voiceId == saved }) {
+      return saved
+    }
+    return custom.firstOrNull()?.voiceId
+      ?: if (hasElevenLabsApiKey()) ElevenLabsDefaults.builtInVoices.firstOrNull()?.voiceId.orEmpty()
+      else ""
+  }
 
   fun setSelectedElevenLabsVoiceId(voiceId: String) {
     prefs.edit().putString("elevenlabs_voice_id", voiceId.trim()).apply()
@@ -436,11 +440,8 @@ class QuranRepository(
           }
         }
 
-        if (!hasElevenLabsApiKey()) {
-          return@withContext Result.failure(MissingElevenLabsKeyException())
-        }
-        val apiKey = resolveElevenLabsApiKey()
-        if (apiKey.isEmpty()) {
+        val apiKeys = resolveElevenLabsApiKeyCandidates()
+        if (apiKeys.isEmpty()) {
           return@withContext Result.failure(MissingElevenLabsKeyException())
         }
 
@@ -451,56 +452,69 @@ class QuranRepository(
             if (modelId != ElevenLabsModelOption.ELEVEN_V3.modelId) {
               add(ElevenLabsModelOption.ELEVEN_V3.modelId to null)
             }
+            if (modelId != ElevenLabsModelOption.MULTILINGUAL_V2.modelId) {
+              add(ElevenLabsModelOption.MULTILINGUAL_V2.modelId to null)
+            }
           }
 
         var lastError: Exception? = null
         val tempFile = File(elevenLabsCacheDir, "${safeVoice}_${textHash}.part")
 
-        for ((candidateModel, candidateSettings) in attempts) {
-          try {
-            val responseBody =
-              QuranNetworkClients.elevenLabsApi.synthesizeSpeech(
-                voiceId = cleanVoiceId,
-                apiKey = apiKey,
-                body =
-                  ElevenLabsTtsRequest(
-                    text = cleanText,
-                    modelId = candidateModel,
-                    voiceSettings = candidateSettings,
-                  ),
-              )
-            if (tempFile.exists()) tempFile.delete()
-            responseBody.byteStream().use { input ->
-              FileOutputStream(tempFile).use { output ->
-                input.copyTo(output)
-                output.flush()
+        for (apiKey in apiKeys) {
+          var retryNextKey = false
+          for ((candidateModel, candidateSettings) in attempts) {
+            try {
+              val responseBody =
+                QuranNetworkClients.elevenLabsApi.synthesizeSpeech(
+                  voiceId = cleanVoiceId,
+                  apiKey = apiKey,
+                  body =
+                    ElevenLabsTtsRequest(
+                      text = cleanText,
+                      modelId = candidateModel,
+                      voiceSettings = candidateSettings,
+                    ),
+                )
+              if (tempFile.exists()) tempFile.delete()
+              responseBody.byteStream().use { input ->
+                FileOutputStream(tempFile).use { output ->
+                  input.copyTo(output)
+                  output.flush()
+                }
               }
-            }
-            if (!tempFile.exists() || tempFile.length() == 0L) {
-              throw ElevenLabsSynthesisException(null, "ElevenLabs آڊيو فائل خالي آهي")
-            }
-            if (destFile.exists()) destFile.delete()
-            if (!tempFile.renameTo(destFile)) {
-              tempFile.copyTo(destFile, overwrite = true)
-              tempFile.delete()
-            }
-            return@withContext Result.success(destFile)
-          } catch (e: CancellationException) {
-            throw e
-          } catch (http: HttpException) {
-            val code = http.code()
-            val detail = parseElevenLabsHttpError(http)
-            lastError = ElevenLabsSynthesisException(code, detail)
-            // Only retry on parameter/model compatibility errors (400/404/422) when voice exists
-            val isModelOrSettingsIssue =
-              (code == 400 || code == 404 || code == 422) &&
-                !detail.contains("voice_not_found", ignoreCase = true) &&
-                !detail.contains("voice does not exist", ignoreCase = true)
-            if (!isModelOrSettingsIssue) {
+              if (!tempFile.exists() || tempFile.length() == 0L) {
+                throw ElevenLabsSynthesisException(null, "ElevenLabs آڊيو فائل خالي آهي")
+              }
+              if (destFile.exists()) destFile.delete()
+              if (!tempFile.renameTo(destFile)) {
+                tempFile.copyTo(destFile, overwrite = true)
+                tempFile.delete()
+              }
+              return@withContext Result.success(destFile)
+            } catch (e: CancellationException) {
+              throw e
+            } catch (http: HttpException) {
+              val code = http.code()
+              val detail = parseElevenLabsHttpError(http)
+              lastError = ElevenLabsSynthesisException(code, detail)
+              if (code == 401 || code == 403) {
+                retryNextKey = true
+                break
+              }
+              // Only retry on parameter/model compatibility errors (400/404/422) when voice exists
+              val isModelOrSettingsIssue =
+                (code == 400 || code == 404 || code == 422) &&
+                  !detail.contains("voice_not_found", ignoreCase = true) &&
+                  !detail.contains("voice does not exist", ignoreCase = true)
+              if (!isModelOrSettingsIssue) {
+                break
+              }
+            } catch (e: Exception) {
+              lastError = e
               break
             }
-          } catch (e: Exception) {
-            lastError = e
+          }
+          if (!retryNextKey) {
             break
           }
         }

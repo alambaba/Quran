@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -151,6 +152,8 @@ fun FavoriteSurahsAndDuasBar(
   playback: PlaybackUiState,
   onPlayDua: (QuranDuaItem) -> Unit,
   onPlayAyah: (FavoriteAyahQuickItem) -> Unit,
+  onLoopDua: (QuranDuaItem) -> Unit = {},
+  onLoopAyah: (FavoriteAyahQuickItem) -> Unit = {},
   onOpenPickDuasAndAyahs: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -196,8 +199,8 @@ fun FavoriteSurahsAndDuasBar(
       result
     }
 
-  val uniformCardWidth = 248.dp
-  val uniformCardHeight = 86.dp
+  val uniformCardWidth = 266.dp
+  val uniformCardHeight = 90.dp
   val uniformCardShape = RoundedCornerShape(16.dp)
 
   Surface(
@@ -360,21 +363,65 @@ fun FavoriteSurahsAndDuasBar(
                     modifier = Modifier.weight(1f),
                   )
                   Spacer(Modifier.width(6.dp))
-                  Box(
-                    modifier =
-                      Modifier.size(26.dp)
-                        .clip(CircleShape)
-                        .background(
-                          if (isCurrentCard) LightGoldenBorder else SoftGoldContainer
-                        ),
-                    contentAlignment = Alignment.Center,
+                  val isLoopingThisCard = isPlayingCard && playback.isLooping
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                   ) {
-                    Icon(
-                      imageVector = if (isPlayingCard) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                      contentDescription = if (isPlayingCard) "روڪيو" else "هلايو",
-                      tint = DeepForestEmerald,
-                      modifier = Modifier.size(16.dp),
-                    )
+                    Surface(
+                      onClick = {
+                        if (card.duaItem != null) {
+                          onLoopDua(card.duaItem)
+                        } else if (card.ayahItem != null) {
+                          onLoopAyah(card.ayahItem)
+                        }
+                      },
+                      shape = CircleShape,
+                      color =
+                        when {
+                          isLoopingThisCard -> LightGoldenBorder
+                          isCurrentCard -> Color.White.copy(alpha = 0.20f)
+                          else -> SoftGoldContainer
+                        },
+                      border =
+                        if (isLoopingThisCard) BorderStroke(1.25.dp, Color.White)
+                        else BorderStroke(0.75.dp, LightGoldenBorder),
+                      modifier =
+                        Modifier.size(30.dp)
+                          .testTag("loop_dua_ayah_button_${card.key}"),
+                    ) {
+                      Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                          imageVector = Icons.Rounded.RepeatOne,
+                          contentDescription =
+                            if (isLoopingThisCard) "لوپ بند ڪريو" else "آيت بار بار لوپ ڪريو",
+                          tint =
+                            when {
+                              isLoopingThisCard -> DeepForestEmerald
+                              isCurrentCard -> Color.White
+                              else -> DeepForestEmerald
+                            },
+                          modifier = Modifier.size(16.dp),
+                        )
+                      }
+                    }
+
+                    Box(
+                      modifier =
+                        Modifier.size(30.dp)
+                          .clip(CircleShape)
+                          .background(
+                            if (isCurrentCard) LightGoldenBorder else SoftGoldContainer
+                          ),
+                      contentAlignment = Alignment.Center,
+                    ) {
+                      Icon(
+                        imageVector = if (isPlayingCard) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (isPlayingCard) "روڪيو" else "هلايو",
+                        tint = DeepForestEmerald,
+                        modifier = Modifier.size(17.dp),
+                      )
+                    }
                   }
                 }
 

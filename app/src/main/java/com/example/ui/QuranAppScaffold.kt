@@ -362,6 +362,8 @@ fun QuranAppNavigation(
                   playback = playbackState,
                   onPlayDua = viewModel::playQuranDua,
                   onPlayAyah = viewModel::playFavoriteQuickAyah,
+                  onLoopDua = viewModel::loopQuranDua,
+                  onLoopAyah = viewModel::loopFavoriteQuickAyah,
                   onOpenPickDuasAndAyahs = { isPickDuasAndAyahsSheetOpen = true },
                 )
               }
@@ -451,10 +453,11 @@ fun QuranAppNavigation(
                         }
                       },
                       onSelectSurahAndAyah = { surah, ayahNum ->
+                        val wasPlaying = playbackState.isPlaying
                         if (surah.number != selectedSurah.number) {
+                          viewModel.setPendingTargetAyah(ayahNum)
                           viewModel.selectSurah(surah)
-                        }
-                        if (playbackState.isPlaying && playbackState.surah?.number == surah.number) {
+                        } else if (wasPlaying) {
                           viewModel.playFromAyah(ayahNum)
                         } else {
                           viewModel.setPendingTargetAyah(ayahNum)
@@ -511,17 +514,25 @@ fun QuranAppNavigation(
                       selectedReciter = selectedReciter,
                       selectedSurah = selectedSurah,
                       selectedLanguage = selectedLanguage,
+                      playback = playbackState,
                       onToggleCurrentFavorite = { viewModel.toggleFavorite() },
+                      onLoopCurrentFavorite = { viewModel.loopCurrentFavoriteSurah() },
                       onResumeBookmark = { bookmark, startAudio ->
                         viewModel.resumeFromBookmark(bookmark, startAudio = startAudio)
                         viewModel.setWordByWordEnabled(false)
                         viewModel.setImmersiveFullScreen(startAudio)
                         navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
                       },
+                      onLoopBookmarkAyah = { bookmark ->
+                        viewModel.loopBookmarkAyah(bookmark)
+                      },
                       onRemoveBookmark = viewModel::removeBookmark,
                       onPlayFavorite = { fav ->
                         viewModel.playFavorite(fav)
                         openFullScreenReaderForPlay()
+                      },
+                      onLoopFavorite = { fav ->
+                        viewModel.loopFavorite(fav)
                       },
                       onOpenFullScreenSurah = { surah ->
                         viewModel.selectSurah(surah)

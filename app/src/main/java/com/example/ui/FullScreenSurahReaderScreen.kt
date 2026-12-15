@@ -13,6 +13,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -86,6 +87,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -361,6 +363,15 @@ fun FullScreenSurahReaderScreen(
         initialPage = initialPageIndex,
         pageCount = { ayahsList.size.coerceAtLeast(1) },
       )
+    var pendingPagerUserDrag by remember { mutableStateOf(false) }
+
+    LaunchedEffect(pagerState) {
+      pagerState.interactionSource.interactions.collect { interaction ->
+        if (interaction is DragInteraction.Start) {
+          pendingPagerUserDrag = true
+        }
+      }
+    }
 
     fun handleExitReader() {
       ayahsList.getOrNull(pagerState.currentPage)?.let(onSaveResumePositionNow)
@@ -456,8 +467,17 @@ fun FullScreenSurahReaderScreen(
       ayahsList.firstOrNull()?.globalNumber,
       autoScrollEnabled,
       autoPhaseFullScreenEnabled,
+      pagerState.isScrollInProgress,
+      pendingPagerUserDrag,
     ) {
-      if (!autoScrollEnabled || activeAyahNum == null || ayahsList.isEmpty()) return@LaunchedEffect
+      if (!autoScrollEnabled ||
+        activeAyahNum == null ||
+        ayahsList.isEmpty() ||
+        pagerState.isScrollInProgress ||
+        pendingPagerUserDrag
+      ) {
+        return@LaunchedEffect
+      }
       val ayahIdx = ayahsList.indexOfFirst { it.numberInSurah == activeAyahNum }
       if (ayahIdx >= 0 && ayahIdx != pagerState.currentPage) {
         val distance = kotlin.math.abs(ayahIdx - pagerState.currentPage)
@@ -474,6 +494,7 @@ fun FullScreenSurahReaderScreen(
 
     LaunchedEffect(
       pagerState.settledPage,
+      pagerState.isScrollInProgress,
       surah.number,
       ayahsList.size,
       pendingTargetAyah,
@@ -481,14 +502,21 @@ fun FullScreenSurahReaderScreen(
       playback.isPlaying,
       activeAyahNum,
     ) {
-      if (pendingTargetAyah != null) return@LaunchedEffect
+      if (pagerState.isScrollInProgress || pendingTargetAyah != null) return@LaunchedEffect
       val settledAyah = ayahsList.getOrNull(pagerState.settledPage) ?: return@LaunchedEffect
+      val wasUserDrag = pendingPagerUserDrag
+      if (wasUserDrag) {
+        pendingPagerUserDrag = false
+      }
       if (
         isThisSurahPlaying &&
           playback.isPlaying &&
           activeAyahNum != null &&
           settledAyah.numberInSurah != activeAyahNum
       ) {
+        if (wasUserDrag) {
+          onPlayFromAyah(settledAyah.numberInSurah)
+        }
         return@LaunchedEffect
       }
       onUpdateReadingPosition(settledAyah)
@@ -1301,7 +1329,11 @@ fun FullScreenSurahReaderScreen(
                       FilledTonalIconButton(
                         onClick = {
                           if (pageIndex > 0) {
+                            val prevAyah = ayahsList.getOrNull(pageIndex - 1)
                             scope.launch { pagerState.animateScrollToPage(pageIndex - 1) }
+                            if (isThisSurahPlaying && playback.isPlaying && prevAyah != null) {
+                              onPlayFromAyah(prevAyah.numberInSurah)
+                            }
                           }
                         },
                         enabled = pageIndex > 0,
@@ -1353,7 +1385,11 @@ fun FullScreenSurahReaderScreen(
                       FilledTonalIconButton(
                         onClick = {
                           if (pageIndex < ayahsList.lastIndex) {
+                            val nextAyah = ayahsList.getOrNull(pageIndex + 1)
                             scope.launch { pagerState.animateScrollToPage(pageIndex + 1) }
+                            if (isThisSurahPlaying && playback.isPlaying && nextAyah != null) {
+                              onPlayFromAyah(nextAyah.numberInSurah)
+                            }
                           }
                         },
                         enabled = pageIndex < ayahsList.lastIndex,

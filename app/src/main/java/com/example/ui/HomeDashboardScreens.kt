@@ -45,6 +45,8 @@ import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
@@ -90,6 +92,7 @@ import com.example.data.local.DownloadedSurahEntity
 import com.example.model.AudioTranslationMode
 import com.example.model.DownloadState
 import com.example.model.FavoriteRecitation
+import com.example.model.PlaybackUiState
 import com.example.model.ReaderDisplayMode
 import com.example.model.RecitationBookmark
 import com.example.model.Reciter
@@ -913,10 +916,14 @@ fun FavoritesTabContent(
   selectedReciter: Reciter,
   selectedSurah: SurahInfo,
   selectedLanguage: TranslationLanguage,
+  playback: PlaybackUiState = PlaybackUiState(),
   onToggleCurrentFavorite: () -> Unit,
+  onLoopCurrentFavorite: () -> Unit = {},
   onResumeBookmark: (RecitationBookmark, Boolean) -> Unit,
+  onLoopBookmarkAyah: (RecitationBookmark) -> Unit = {},
   onRemoveBookmark: (String) -> Unit,
   onPlayFavorite: (FavoriteRecitation) -> Unit,
+  onLoopFavorite: (FavoriteRecitation) -> Unit = {},
   onOpenFullScreenSurah: (SurahInfo) -> Unit,
   onRemoveFavorite: (String) -> Unit,
 ) {
@@ -965,39 +972,68 @@ fun FavoritesTabContent(
               overflow = TextOverflow.Ellipsis,
             )
           }
-          Button(
-            onClick = onToggleCurrentFavorite,
-            colors =
-              ButtonDefaults.buttonColors(
-                containerColor =
-                  if (isCurrentFavorite) MaterialTheme.colorScheme.secondaryContainer
-                  else MaterialTheme.colorScheme.primary,
-                contentColor =
-                  if (isCurrentFavorite) MaterialTheme.colorScheme.onSecondaryContainer
-                  else MaterialTheme.colorScheme.onPrimary,
-              ),
-            shape = RoundedCornerShape(14.dp),
-            modifier =
-              Modifier.defaultMinSize(minHeight = 48.dp)
-                .testTag("favorites_tab_quick_toggle_button"),
+          val isLoopingCurrentSurah =
+            playback.isPlaying &&
+              playback.isLooping &&
+              playback.surah?.number == selectedSurah.number &&
+              playback.reciter?.id == selectedReciter.id
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            Icon(
-              imageVector =
-                if (isCurrentFavorite) Icons.Rounded.Favorite
-                else Icons.Outlined.FavoriteBorder,
-              contentDescription =
-                if (isCurrentFavorite) "پسنديده مان هٽايو" else "پسنديده لڳايو",
-              tint =
-                if (isCurrentFavorite) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.onPrimary,
-              modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-              text = if (isCurrentFavorite) "محفوظ آهي" else "پسنديده لڳايو",
-              style = MaterialTheme.typography.labelLarge,
-              fontWeight = FontWeight.Bold,
-            )
+            IconButton(
+              onClick = onLoopCurrentFavorite,
+              modifier =
+                Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                  .clip(CircleShape)
+                  .background(
+                    if (isLoopingCurrentSurah) MaterialTheme.colorScheme.secondary
+                    else MaterialTheme.colorScheme.surface
+                  )
+                  .testTag("favorites_tab_quick_loop_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.Repeat,
+                contentDescription = if (isLoopingCurrentSurah) "لوپ بند ڪريو" else "سورة بار بار لوپ ڪريو",
+                tint =
+                  if (isLoopingCurrentSurah) MaterialTheme.colorScheme.onSecondary
+                  else MaterialTheme.colorScheme.primary,
+              )
+            }
+            Button(
+              onClick = onToggleCurrentFavorite,
+              colors =
+                ButtonDefaults.buttonColors(
+                  containerColor =
+                    if (isCurrentFavorite) MaterialTheme.colorScheme.secondaryContainer
+                    else MaterialTheme.colorScheme.primary,
+                  contentColor =
+                    if (isCurrentFavorite) MaterialTheme.colorScheme.onSecondaryContainer
+                    else MaterialTheme.colorScheme.onPrimary,
+                ),
+              shape = RoundedCornerShape(14.dp),
+              modifier =
+                Modifier.defaultMinSize(minHeight = 48.dp)
+                  .testTag("favorites_tab_quick_toggle_button"),
+            ) {
+              Icon(
+                imageVector =
+                  if (isCurrentFavorite) Icons.Rounded.Favorite
+                  else Icons.Outlined.FavoriteBorder,
+                contentDescription =
+                  if (isCurrentFavorite) "پسنديده مان هٽايو" else "پسنديده لڳايو",
+                tint =
+                  if (isCurrentFavorite) MaterialTheme.colorScheme.error
+                  else MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(18.dp),
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(
+                text = if (isCurrentFavorite) "محفوظ آهي" else "پسنديده لڳايو",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+              )
+            }
           }
         }
       }
@@ -1056,6 +1092,11 @@ fun FavoritesTabContent(
               bookmark.bookmarkType == RecitationBookmark.TYPE_RESUME ||
                 bookmark.id == RecitationBookmark.RESUME_DOC_ID
             val lang = TranslationLanguage.fromCode(bookmark.translationLanguage)
+            val isLoopingBookmark =
+              playback.isPlaying &&
+                playback.isLooping &&
+                playback.surah?.number == bookmark.surahNumber.toInt() &&
+                playback.currentAyahNumber == bookmark.ayahNumber.toInt()
             Card(
               shape = RoundedCornerShape(20.dp),
               colors =
@@ -1066,20 +1107,22 @@ fun FavoritesTabContent(
                 ),
               border =
                 BorderStroke(
-                  width = if (isResume) 1.5.dp else 1.dp,
+                  width = if (isResume || isLoopingBookmark) 1.5.dp else 1.dp,
                   color =
-                    if (isResume) MaterialTheme.colorScheme.secondary
-                    else MaterialTheme.colorScheme.outline,
+                    when {
+                      isLoopingBookmark -> MaterialTheme.colorScheme.primary
+                      isResume -> MaterialTheme.colorScheme.secondary
+                      else -> MaterialTheme.colorScheme.outline
+                    },
                 ),
               modifier = Modifier.fillMaxWidth().testTag("bookmark_item_${bookmark.id}"),
             ) {
-              Row(
+              Column(
                 modifier = Modifier.fillMaxWidth().padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
               ) {
                 Column(
-                  modifier = Modifier.weight(1f),
+                  modifier = Modifier.fillMaxWidth(),
                   verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                   Row(
@@ -1130,7 +1173,11 @@ fun FavoritesTabContent(
                     )
                   }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                ) {
                   IconButton(
                     onClick = { onResumeBookmark(bookmark, false) },
                     modifier =
@@ -1152,6 +1199,24 @@ fun FavoritesTabContent(
                     Icon(
                       imageVector = Icons.Rounded.PlayArrow,
                       contentDescription = "تلاوت جاري رکو",
+                      tint = MaterialTheme.colorScheme.primary,
+                    )
+                  }
+                  IconButton(
+                    onClick = { onLoopBookmarkAyah(bookmark) },
+                    modifier =
+                      Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(CircleShape)
+                        .background(
+                          if (isLoopingBookmark) MaterialTheme.colorScheme.primaryContainer
+                          else Color.Transparent
+                        )
+                        .testTag("bookmark_loop_${bookmark.id}"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.RepeatOne,
+                      contentDescription =
+                        if (isLoopingBookmark) "لوپ بند ڪريو" else "آيت بار بار لوپ ڪريو",
                       tint = MaterialTheme.colorScheme.primary,
                     )
                   }
@@ -1227,19 +1292,29 @@ fun FavoritesTabContent(
           items(favoritesState.data, key = { "fav_${it.id}" }) { fav ->
             val lang = TranslationLanguage.fromCode(fav.translationLanguage)
             val surah = SurahCatalog.findSurah(fav.surahNumber.toInt())
+            val isLoopingFavSurah =
+              playback.isPlaying &&
+                playback.isLooping &&
+                playback.surah?.number == surah.number &&
+                playback.reciter?.id == fav.reciterId
             Card(
               shape = RoundedCornerShape(20.dp),
               colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-              modifier = Modifier.fillMaxWidth(),
+              border =
+                BorderStroke(
+                  width = if (isLoopingFavSurah) 1.5.dp else 1.dp,
+                  color =
+                    if (isLoopingFavSurah) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.outline,
+                ),
+              modifier = Modifier.fillMaxWidth().testTag("favorite_surah_card_${fav.id}"),
             ) {
-              Row(
+              Column(
                 modifier = Modifier.fillMaxWidth().padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
               ) {
                 Column(
-                  modifier = Modifier.weight(1f),
+                  modifier = Modifier.fillMaxWidth(),
                   verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                   Text(
@@ -1254,7 +1329,11 @@ fun FavoritesTabContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                ) {
                   IconButton(
                     onClick = { onOpenFullScreenSurah(surah) },
                     modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
@@ -1272,6 +1351,24 @@ fun FavoritesTabContent(
                     Icon(
                       imageVector = Icons.Rounded.PlayArrow,
                       contentDescription = "پلي",
+                      tint = MaterialTheme.colorScheme.primary,
+                    )
+                  }
+                  IconButton(
+                    onClick = { onLoopFavorite(fav) },
+                    modifier =
+                      Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(CircleShape)
+                        .background(
+                          if (isLoopingFavSurah) MaterialTheme.colorScheme.primaryContainer
+                          else Color.Transparent
+                        )
+                        .testTag("favorite_surah_loop_${fav.id}"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.Repeat,
+                      contentDescription =
+                        if (isLoopingFavSurah) "لوپ بند ڪريو" else "سورة بار بار لوپ ڪريو",
                       tint = MaterialTheme.colorScheme.primary,
                     )
                   }
