@@ -80,6 +80,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -231,7 +232,19 @@ fun FullScreenSurahReaderScreen(
     } else {
       displayMode
     }
-  val ayahsList = (ayahsState as? UiState.Success)?.data.orEmpty()
+  val rawAyahsList = (ayahsState as? UiState.Success)?.data.orEmpty()
+  val expectedFirstGlobal = SurahCatalog.globalAyahNumber(surah.number, 1)
+  val isSurahDataMatching =
+    rawAyahsList.size == surah.ayahCount &&
+      rawAyahsList.firstOrNull()?.globalNumber == expectedFirstGlobal
+  val ayahsList = if (isSurahDataMatching) rawAyahsList else emptyList()
+
+  LaunchedEffect(surah.number, ayahsState) {
+    if (ayahsState is UiState.Success && !isSurahDataMatching) {
+      onRetryLoad()
+    }
+  }
+
   val savedBookmarkKeys =
     remember(bookmarks) {
       bookmarks
@@ -239,61 +252,6 @@ fun FullScreenSurahReaderScreen(
         .map { "${it.surahNumber}_${it.ayahNumber}" }
         .toSet()
     }
-
-  val initialTargetAyah = pendingTargetAyah ?: activeAyahNum
-  val pagerState =
-    rememberPagerState(
-      initialPage =
-        initialTargetAyah?.let { target ->
-          ayahsList.indexOfFirst { it.numberInSurah == target }.coerceAtLeast(0)
-        } ?: 0,
-      pageCount = { ayahsList.size.coerceAtLeast(1) },
-    )
-
-  fun handleExitReader() {
-    ayahsList.getOrNull(pagerState.currentPage)?.let(onSaveResumePositionNow)
-    onBack()
-  }
-
-  fun returnToCurrentPositionFullScreen() {
-    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-    val activePlaybackSurah = playback.surah
-    val activePlaybackAyah = playback.currentAyahNumber
-    if (playback.isVisible && activePlaybackSurah != null && activePlaybackAyah != null) {
-      if (activePlaybackSurah.number != surah.number) {
-        onSetPendingTargetAyah(activePlaybackAyah)
-        onSelectSurah(activePlaybackSurah)
-      } else {
-        val idx = ayahsList.indexOfFirst { it.numberInSurah == activePlaybackAyah }
-        if (idx >= 0) {
-          scope.launch { pagerState.animateScrollToPage(idx) }
-        }
-      }
-    } else if (resumeBookmark != null) {
-      val savedSurahNum = resumeBookmark.surahNumber.toInt().coerceIn(1, 114)
-      val savedAyahNum = resumeBookmark.ayahNumber.toInt().coerceAtLeast(1)
-      if (savedSurahNum != surah.number) {
-        onSetPendingTargetAyah(savedAyahNum)
-        onSelectSurah(SurahCatalog.findSurah(savedSurahNum))
-      } else {
-        val idx = ayahsList.indexOfFirst { it.numberInSurah == savedAyahNum }
-        if (idx >= 0) {
-          scope.launch { pagerState.animateScrollToPage(idx) }
-        }
-      }
-    }
-    onSetImmersiveFullScreen(true)
-  }
-
-  BackHandler {
-    if (isImmersiveFullScreen) {
-      onSetImmersiveFullScreen(false)
-    } else {
-      handleExitReader()
-    }
-  }
-
-  var lastResetSurahNumber by remember { mutableIntStateOf(surah.number) }
 
   LaunchedEffect(Unit) {
     if (wordByWordEnabled) {
@@ -305,61 +263,6 @@ fun FullScreenSurahReaderScreen(
     if (wordByWordEnabled) {
       onSetWordByWordEnabled(false)
     }
-  }
-
-  LaunchedEffect(pendingTargetAyah, surah.number, ayahsList.size) {
-    val target = pendingTargetAyah
-    if (target != null && ayahsList.isNotEmpty()) {
-      val idx = ayahsList.indexOfFirst { it.numberInSurah == target }
-      if (idx >= 0) {
-        if (pagerState.currentPage != idx) {
-          pagerState.scrollToPage(idx)
-        }
-        lastResetSurahNumber = surah.number
-        onConsumePendingTargetAyah()
-      }
-    }
-  }
-
-  LaunchedEffect(surah.number, ayahsList.size) {
-    if (
-      surah.number != lastResetSurahNumber &&
-        ayahsList.isNotEmpty() &&
-        activeAyahNum == null &&
-        pendingTargetAyah == null &&
-        pagerState.currentPage != 0
-    ) {
-      lastResetSurahNumber = surah.number
-      pagerState.scrollToPage(0)
-    }
-  }
-
-  LaunchedEffect(
-    activeAyahNum,
-    surah.number,
-    ayahsList.size,
-    autoScrollEnabled,
-    autoPhaseFullScreenEnabled,
-  ) {
-    if (!autoScrollEnabled || activeAyahNum == null || ayahsList.isEmpty()) return@LaunchedEffect
-    val ayahIdx = ayahsList.indexOfFirst { it.numberInSurah == activeAyahNum }
-    if (ayahIdx >= 0 && ayahIdx != pagerState.currentPage) {
-      val distance = kotlin.math.abs(ayahIdx - pagerState.currentPage)
-      if (distance > 2) {
-        pagerState.scrollToPage(ayahIdx)
-      } else {
-        pagerState.animateScrollToPage(
-          page = ayahIdx,
-          animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-        )
-      }
-    }
-  }
-
-  LaunchedEffect(pagerState.settledPage, surah.number, ayahsList.size, pendingTargetAyah) {
-    if (pendingTargetAyah != null) return@LaunchedEffect
-    val settledAyah = ayahsList.getOrNull(pagerState.settledPage) ?: return@LaunchedEffect
-    onUpdateReadingPosition(settledAyah)
   }
 
   LaunchedEffect(playback.errorMessage) {
@@ -435,6 +338,161 @@ fun FullScreenSurahReaderScreen(
       )
     }
   }
+
+  key(surah.number, isSurahDataMatching) {
+    val initialTargetAyah =
+      when {
+        isThisSurahPlaying && activeAyahNum != null && (playback.isPlaying || playback.isBuffering) ->
+          activeAyahNum
+        pendingTargetAyah != null -> pendingTargetAyah
+        activeAyahNum != null -> activeAyahNum
+        resumeBookmark != null && resumeBookmark.surahNumber.toInt() == surah.number ->
+          resumeBookmark.ayahNumber.toInt()
+        else -> 1
+      }
+    val initialPageIndex =
+      if (ayahsList.isNotEmpty()) {
+        ayahsList.indexOfFirst { it.numberInSurah == initialTargetAyah }.coerceAtLeast(0)
+      } else {
+        0
+      }
+    val pagerState =
+      rememberPagerState(
+        initialPage = initialPageIndex,
+        pageCount = { ayahsList.size.coerceAtLeast(1) },
+      )
+
+    fun handleExitReader() {
+      ayahsList.getOrNull(pagerState.currentPage)?.let(onSaveResumePositionNow)
+      onBack()
+    }
+
+    fun returnToCurrentPositionFullScreen() {
+      haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+      val activePlaybackSurah = playback.surah
+      val activePlaybackAyah = playback.currentAyahNumber
+      if (playback.isVisible && activePlaybackSurah != null && activePlaybackAyah != null) {
+        if (activePlaybackSurah.number != surah.number) {
+          onSetPendingTargetAyah(activePlaybackAyah)
+          onSelectSurah(activePlaybackSurah)
+        } else {
+          val idx = ayahsList.indexOfFirst { it.numberInSurah == activePlaybackAyah }
+          if (idx >= 0) {
+            scope.launch { pagerState.animateScrollToPage(idx) }
+          }
+        }
+      } else if (resumeBookmark != null) {
+        val savedSurahNum = resumeBookmark.surahNumber.toInt().coerceIn(1, 114)
+        val savedAyahNum = resumeBookmark.ayahNumber.toInt().coerceAtLeast(1)
+        if (savedSurahNum != surah.number) {
+          onSetPendingTargetAyah(savedAyahNum)
+          onSelectSurah(SurahCatalog.findSurah(savedSurahNum))
+        } else {
+          val idx = ayahsList.indexOfFirst { it.numberInSurah == savedAyahNum }
+          if (idx >= 0) {
+            scope.launch { pagerState.animateScrollToPage(idx) }
+          }
+        }
+      }
+      onSetImmersiveFullScreen(true)
+    }
+
+    BackHandler {
+      if (isImmersiveFullScreen) {
+        onSetImmersiveFullScreen(false)
+      } else {
+        handleExitReader()
+      }
+    }
+
+    LaunchedEffect(
+      isThisSurahPlaying,
+      playback.isPlaying,
+      playback.isBuffering,
+      activeAyahNum,
+      pendingTargetAyah,
+    ) {
+      if (
+        isThisSurahPlaying &&
+          (playback.isPlaying || playback.isBuffering) &&
+          activeAyahNum != null &&
+          pendingTargetAyah != null
+      ) {
+        onConsumePendingTargetAyah()
+      }
+    }
+
+    LaunchedEffect(
+      pendingTargetAyah,
+      surah.number,
+      ayahsList.size,
+      isThisSurahPlaying,
+      playback.isPlaying,
+      activeAyahNum,
+    ) {
+      val target = pendingTargetAyah
+      if (
+        target != null &&
+          ayahsList.isNotEmpty() &&
+          !(isThisSurahPlaying && playback.isPlaying && activeAyahNum != null)
+      ) {
+        val idx = ayahsList.indexOfFirst { it.numberInSurah == target }
+        if (idx >= 0) {
+          if (pagerState.currentPage != idx) {
+            pagerState.scrollToPage(idx)
+          }
+          onConsumePendingTargetAyah()
+        }
+      }
+    }
+
+    LaunchedEffect(
+      activeAyahNum,
+      playback.isPlaying,
+      playback.isBuffering,
+      playback.currentPhase,
+      surah.number,
+      ayahsList.size,
+      ayahsList.firstOrNull()?.globalNumber,
+      autoScrollEnabled,
+      autoPhaseFullScreenEnabled,
+    ) {
+      if (!autoScrollEnabled || activeAyahNum == null || ayahsList.isEmpty()) return@LaunchedEffect
+      val ayahIdx = ayahsList.indexOfFirst { it.numberInSurah == activeAyahNum }
+      if (ayahIdx >= 0 && ayahIdx != pagerState.currentPage) {
+        val distance = kotlin.math.abs(ayahIdx - pagerState.currentPage)
+        if (distance > 2) {
+          pagerState.scrollToPage(ayahIdx)
+        } else {
+          pagerState.animateScrollToPage(
+            page = ayahIdx,
+            animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+          )
+        }
+      }
+    }
+
+    LaunchedEffect(
+      pagerState.settledPage,
+      surah.number,
+      ayahsList.size,
+      pendingTargetAyah,
+      isThisSurahPlaying,
+      playback.isPlaying,
+      activeAyahNum,
+    ) {
+      if (pendingTargetAyah != null) return@LaunchedEffect
+      val settledAyah = ayahsList.getOrNull(pagerState.settledPage) ?: return@LaunchedEffect
+      if (
+        isThisSurahPlaying &&
+          playback.isPlaying &&
+          activeAyahNum != null &&
+          settledAyah.numberInSurah != activeAyahNum
+      ) {
+        return@LaunchedEffect
+      }
+      onUpdateReadingPosition(settledAyah)
+    }
 
   Box(
     modifier =
@@ -914,6 +972,45 @@ fun FullScreenSurahReaderScreen(
               }
             }
 
+            val otherPlayingSurah = playback.surah
+            if (
+              playback.isVisible &&
+                !playback.isStopped &&
+                otherPlayingSurah != null &&
+                otherPlayingSurah.number != surah.number
+            ) {
+              Surface(
+                onClick = ::returnToCurrentPositionFullScreen,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, LightGoldenBorder),
+                modifier = Modifier.fillMaxWidth().testTag("reader_other_surah_playing_banner"),
+              ) {
+                Row(
+                  modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                  Text(
+                    text =
+                      "تلاوت: ${otherPlayingSurah.nameArabic} (آيت ${playback.currentAyahNumber ?: 1}) ھلي پئي",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                  )
+                  Spacer(Modifier.width(8.dp))
+                  Text(
+                    text = "کوليو",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.primary,
+                  )
+                }
+              }
+            }
+
             if (!playback.errorMessage.isNullOrBlank()) {
               Surface(
                 color = MaterialTheme.colorScheme.errorContainer,
@@ -947,8 +1044,8 @@ fun FullScreenSurahReaderScreen(
             ),
         contentAlignment = Alignment.Center,
       ) {
-        when (ayahsState) {
-          UiState.Loading -> {
+        when {
+          ayahsState is UiState.Loading || (ayahsState is UiState.Success && !isSurahDataMatching) -> {
             Column(
               horizontalAlignment = Alignment.CenterHorizontally,
               verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -962,7 +1059,7 @@ fun FullScreenSurahReaderScreen(
             }
           }
 
-          is UiState.Error -> {
+          ayahsState is UiState.Error -> {
             Column(
               horizontalAlignment = Alignment.CenterHorizontally,
               verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -980,15 +1077,19 @@ fun FullScreenSurahReaderScreen(
             }
           }
 
-          is UiState.Success -> {
+          ayahsState is UiState.Success -> {
             val pagerDirection =
               if (isRtlMushafPaging) LayoutDirection.Rtl else LayoutDirection.Ltr
             CompositionLocalProvider(LocalLayoutDirection provides pagerDirection) {
               HorizontalPager(
                 state = pagerState,
+                key = { pageIndex ->
+                  val item = ayahsList.getOrNull(pageIndex)
+                  "${surah.number}_${item?.numberInSurah ?: pageIndex}"
+                },
                 modifier = Modifier.fillMaxSize().testTag("single_ayah_full_pager"),
               ) { pageIndex ->
-                val ayah = ayahsState.data.getOrNull(pageIndex) ?: return@HorizontalPager
+                val ayah = ayahsList.getOrNull(pageIndex) ?: return@HorizontalPager
                 val isCurrentAyah = activeAyahNum == ayah.numberInSurah
                 val pageScrollState = rememberScrollState()
                 LaunchedEffect(ayah.numberInSurah, effectiveDisplayMode, effectiveTranslationLang) {
@@ -1098,7 +1199,7 @@ fun FullScreenSurahReaderScreen(
                                 modifier = Modifier.testTag("ayah_number_badge_${ayah.numberInSurah}"),
                               ) {
                                 Text(
-                                  text = "آيت ${ayah.numberInSurah}/${ayahsState.data.size}",
+                                  text = "آيت ${ayah.numberInSurah}/${ayahsList.size}",
                                   style = MaterialTheme.typography.labelLarge,
                                   fontSize = 13.5.sp,
                                   fontWeight = FontWeight.ExtraBold,
@@ -1251,11 +1352,11 @@ fun FullScreenSurahReaderScreen(
 
                       FilledTonalIconButton(
                         onClick = {
-                          if (pageIndex < ayahsState.data.lastIndex) {
+                          if (pageIndex < ayahsList.lastIndex) {
                             scope.launch { pagerState.animateScrollToPage(pageIndex + 1) }
                           }
                         },
-                        enabled = pageIndex < ayahsState.data.lastIndex,
+                        enabled = pageIndex < ayahsList.lastIndex,
                         modifier = Modifier.size(48.dp).testTag("next_ayah_page_button"),
                       ) {
                         Icon(
@@ -1441,6 +1542,7 @@ fun FullScreenSurahReaderScreen(
           .navigationBarsPadding()
           .padding(bottom = if (isImmersiveFullScreen) 16.dp else 82.dp),
     )
+  }
   }
 
   // Full Ayah Details Bottom Sheet opened when holding finger on an Ayah

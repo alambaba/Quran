@@ -227,8 +227,15 @@ fun QuranAppNavigation(
     }
 
   fun openFullScreenReaderForPlay(ayahNumber: Int? = null) {
-    if (ayahNumber != null) {
+    val isLivePlayingThisSurah =
+      playbackState.isVisible &&
+        !playbackState.isStopped &&
+        playbackState.surah?.number == selectedSurah.number &&
+        playbackState.currentAyahNumber != null
+    if (ayahNumber != null && !isLivePlayingThisSurah) {
       viewModel.setPendingTargetAyah(ayahNumber)
+    } else if (isLivePlayingThisSurah) {
+      viewModel.consumePendingTargetAyah()
     }
     viewModel.ensureSelectedSurahLoaded()
     viewModel.setWordByWordEnabled(false)

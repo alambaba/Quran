@@ -147,7 +147,9 @@ fun SingleAyahWordBody(
 
   val wordPairs =
     remember(
+      surahNumber,
       ayah.numberInSurah,
+      ayah.globalNumber,
       ayah.arabicText,
       ayah.sindhiText,
       ayah.urduText,
@@ -318,7 +320,9 @@ fun SingleAyahWordBody(
 
     val fitted =
       remember(
+        surahNumber,
         ayah.numberInSurah,
+        ayah.globalNumber,
         wordPairs,
         styledArabicParagraph,
         styledTranslationParagraph,

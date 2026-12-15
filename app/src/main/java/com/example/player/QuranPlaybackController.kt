@@ -129,6 +129,44 @@ class QuranPlaybackController(
   private var activeElevenLabsVoiceName: String = ""
   private var activeElevenLabsModelId: String = ElevenLabsModelOption.ELEVEN_V4.modelId
 
+  private data class ParsedAyahMediaId(
+    val surahNumber: Int?,
+    val ayahNumber: Int,
+    val phase: PlaybackPhase,
+  )
+
+  private fun ayahMediaId(surahNumber: Int, ayahNumber: Int, phase: PlaybackPhase): String =
+    "ayah:$surahNumber:$ayahNumber:${phase.name}"
+
+  private fun ayahMediaPrefix(surahNumber: Int, ayahNumber: Int): String =
+    "ayah:$surahNumber:$ayahNumber:"
+
+  private fun parseAyahMediaId(mediaId: String?): ParsedAyahMediaId? {
+    if (mediaId == null || !mediaId.startsWith("ayah:")) return null
+    val parts = mediaId.split(":")
+    val surahNum: Int?
+    val ayahNum: Int?
+    val phaseRaw: String
+    if (parts.size >= 4) {
+      surahNum = parts[1].toIntOrNull()
+      ayahNum = parts[2].toIntOrNull()
+      phaseRaw = parts[3]
+      val expectedSurah = activeSurah?.number
+      if (surahNum != null && expectedSurah != null && surahNum != expectedSurah) {
+        return null
+      }
+    } else {
+      surahNum = null
+      ayahNum = parts.getOrNull(1)?.toIntOrNull()
+      phaseRaw = parts.getOrNull(2).orEmpty()
+    }
+    if (ayahNum == null) return null
+    val phase =
+      if (phaseRaw == PlaybackPhase.TRANSLATION.name) PlaybackPhase.TRANSLATION
+      else PlaybackPhase.ARABIC
+    return ParsedAyahMediaId(surahNumber = surahNum, ayahNumber = ayahNum, phase = phase)
+  }
+
   private fun acquireTranslationWakeLock() {
     runCatching {
       val lock = partialWakeLock ?: return
@@ -374,13 +412,15 @@ class QuranPlaybackController(
         val item = newPosition.mediaItem ?: player.currentMediaItem
         val isReady = player.playbackState == Player.STATE_READY
         val mediaId = item?.mediaId.orEmpty()
+        val expectedFullId =
+          activeReciter?.let { r -> activeSurah?.let { s -> "${r.id}_${s.number}" } }
         if (mediaId.startsWith("ayah:")) {
           syncAyahFromMediaItem(
             mediaItem = item,
             player = player,
             allowPhaseSwitch = true,
           )
-        } else if (isReady && !mediaId.startsWith("voice_preview_")) {
+        } else if (isReady && expectedFullId != null && mediaId == expectedFullId) {
           val dur = player.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
           val pos = newPosition.positionMs.coerceAtLeast(0L)
           val total = activeOfflineSurahAyahCount.coerceAtLeast(1)
@@ -554,9 +594,9 @@ class QuranPlaybackController(
 
         if (player != null && failingItem != null && surah != null && reciter != null) {
           if (mediaId.startsWith("ayah:")) {
-            val parts = mediaId.split(":")
-            val ayahNum = parts.getOrNull(1)?.toIntOrNull()
-            val phaseName = parts.getOrNull(2).orEmpty()
+            val parsed = parseAyahMediaId(mediaId)
+            val ayahNum = parsed?.ayahNumber
+            val phaseName = parsed?.phase?.name.orEmpty()
             val ayah = ayahNum?.let { num -> activeAyahs.firstOrNull { it.numberInSurah == num } }
 
             if (failingUri.startsWith("file://") && ayahNum != null) {
@@ -656,8 +696,9 @@ class QuranPlaybackController(
                       )
                     }
                   if (!isActive || gen != playbackGeneration || mediaController !== player) return@launch
+                  val targetPrefix = ayahMediaPrefix(surah.number, curAyahNum)
                   val startIdx =
-                    fallbackItems.indexOfFirst { it.mediaId.startsWith("ayah:$curAyahNum:") }
+                    fallbackItems.indexOfFirst { it.mediaId.startsWith(targetPrefix) }
                       .let { if (it < 0) 0 else it }
                   setPlaylistSafe(player, fallbackItems, startIdx, gen, _state.value.playbackSpeed)
                 }
@@ -681,46 +722,36 @@ class QuranPlaybackController(
     player: Player? = mediaController,
     allowPhaseSwitch: Boolean = true,
   ) {
-    val mediaId = mediaItem?.mediaId ?: return
-    if (mediaId.startsWith("ayah:")) {
-      val parts = mediaId.split(":")
-      val ayahNum = parts.getOrNull(1)?.toIntOrNull()
-      val phase =
-        if (parts.getOrNull(2) == PlaybackPhase.TRANSLATION.name) {
-          PlaybackPhase.TRANSLATION
+    val parsed = parseAyahMediaId(mediaItem?.mediaId) ?: return
+    val ayahNum = parsed.ayahNumber
+    val phase = parsed.phase
+    _state.update { cur ->
+      val ayahChanged = cur.currentAyahNumber != ayahNum
+      val nextPhase =
+        if (ayahChanged || allowPhaseSwitch) phase else cur.currentPhase
+      val phaseChanged = cur.currentPhase != nextPhase
+      val dur =
+        if (player != null && player.playbackState == Player.STATE_READY) {
+          player.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
+        } else if (ayahChanged || phaseChanged) {
+          0L
         } else {
-          PlaybackPhase.ARABIC
+          cur.durationMs
         }
-      if (ayahNum != null) {
-        _state.update { cur ->
-          val ayahChanged = cur.currentAyahNumber != ayahNum
-          val nextPhase =
-            if (ayahChanged || allowPhaseSwitch) phase else cur.currentPhase
-          val phaseChanged = cur.currentPhase != nextPhase
-          val dur =
-            if (player != null && player.playbackState == Player.STATE_READY) {
-              player.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
-            } else if (ayahChanged || phaseChanged) {
-              0L
-            } else {
-              cur.durationMs
-            }
-          val pos =
-            if (player != null && player.playbackState == Player.STATE_READY && !ayahChanged && !phaseChanged) {
-              player.currentPosition.coerceAtLeast(0L)
-            } else if (ayahChanged || phaseChanged) {
-              0L
-            } else {
-              cur.positionMs
-            }
-          cur.copy(
-            currentAyahNumber = ayahNum,
-            currentPhase = nextPhase,
-            positionMs = pos,
-            durationMs = dur,
-          )
+      val pos =
+        if (player != null && player.playbackState == Player.STATE_READY && !ayahChanged && !phaseChanged) {
+          player.currentPosition.coerceAtLeast(0L)
+        } else if (ayahChanged || phaseChanged) {
+          0L
+        } else {
+          cur.positionMs
         }
-      }
+      cur.copy(
+        currentAyahNumber = ayahNum,
+        currentPhase = nextPhase,
+        positionMs = pos,
+        durationMs = dur,
+      )
     }
   }
 
@@ -828,12 +859,21 @@ class QuranPlaybackController(
   ) {
     playbackGeneration += 1L
     val gen = playbackGeneration
+    stopPositionPolling()
     preparePlaybackJob?.cancel()
     upgradeQueueJob?.cancel()
     ttsInitTimeoutJob?.cancel()
     pendingTtsSpeechAction = null
     stopTtsOnly()
     elevenLabsSynthesisJob?.cancel()
+    mediaController?.let { activePlayer ->
+      if (activePlayer.isConnected) {
+        runCatching {
+          activePlayer.pause()
+          activePlayer.clearMediaItems()
+        }
+      }
+    }
     isPlayingElevenLabsMp3 = false
     hasAttemptedCodecRecovery = false
     consecutiveTtsFailures = 0
@@ -978,7 +1018,7 @@ class QuranPlaybackController(
               buildSyncedPlaylist(reciter, surah, audioMode, ayahs, arabicAyahAudioMap)
             }
           if (!isActive || gen != playbackGeneration) return@launch
-          val targetPrefix = "ayah:$clampedStartAyah:"
+          val targetPrefix = ayahMediaPrefix(surah.number, clampedStartAyah)
           val startIndex =
             items.indexOfFirst { it.mediaId.startsWith(targetPrefix) }.let { if (it < 0) 0 else it }
           withController { player ->
@@ -1097,16 +1137,17 @@ class QuranPlaybackController(
       val newIdx = fullAyahs.indexOfFirst { it.numberInSurah == currentAyahNum }
       if (newIdx >= 0) {
         sindhiQueueIndex = newIdx
+        if (!currentState.isPlaying && !isInTtsPhase && !isPausedDuringTts && newIdx + 1 < fullAyahs.size) {
+          playSindhiQueueIndex(newIdx + 1)
+        }
       }
       return
     }
 
     val player = mediaController ?: return
     val currentMediaId = player.currentMediaItem?.mediaId.orEmpty()
-    if (!currentMediaId.startsWith("ayah:")) return
-    val currentAyahNum = currentMediaId.split(":").getOrNull(1)?.toIntOrNull()
-      ?: currentState.currentAyahNumber
-      ?: return
+    val parsedCurrent = parseAyahMediaId(currentMediaId) ?: return
+    val currentAyahNum = parsedCurrent.ayahNumber
 
     val gen = playbackGeneration
     upgradeQueueJob?.cancel()
@@ -1117,7 +1158,7 @@ class QuranPlaybackController(
             buildSyncedPlaylist(reciter, surah, audioMode, fullAyahs, arabicAyahAudioMap)
           }
         if (!isActive || gen != playbackGeneration || mediaController !== player) return@launch
-        val anchorPrefix = "ayah:$currentAyahNum:"
+        val anchorPrefix = ayahMediaPrefix(surah.number, currentAyahNum)
         val anchorStart = fullItems.indexOfFirst { it.mediaId.startsWith(anchorPrefix) }
         if (anchorStart < 0) return@launch
 
@@ -1220,7 +1261,7 @@ class QuranPlaybackController(
           items +=
             MediaItem.Builder()
               .setUri(arabicUrl)
-              .setMediaId("ayah:${ayah.numberInSurah}:${PlaybackPhase.ARABIC.name}")
+              .setMediaId(ayahMediaId(surah.number, ayah.numberInSurah, PlaybackPhase.ARABIC))
               .setMediaMetadata(arMeta)
               .build()
         }
@@ -1236,7 +1277,7 @@ class QuranPlaybackController(
           items +=
             MediaItem.Builder()
               .setUri(urduUrl)
-              .setMediaId("ayah:${ayah.numberInSurah}:${PlaybackPhase.TRANSLATION.name}")
+              .setMediaId(ayahMediaId(surah.number, ayah.numberInSurah, PlaybackPhase.TRANSLATION))
               .setMediaMetadata(urMeta)
               .build()
         }
@@ -1258,9 +1299,18 @@ class QuranPlaybackController(
       return
     }
 
+    stopPositionPolling()
     stopTtsOnly()
     elevenLabsSynthesisJob?.cancel()
     preparePlaybackJob?.cancel()
+    mediaController?.let { activePlayer ->
+      if (activePlayer.isConnected) {
+        runCatching {
+          activePlayer.pause()
+          activePlayer.clearMediaItems()
+        }
+      }
+    }
     releaseTranslationWakeLock()
     hasAttemptedCodecRecovery = false
     sindhiQueueIndex = index
@@ -1315,7 +1365,7 @@ class QuranPlaybackController(
           val item =
             MediaItem.Builder()
               .setUri(arabicUrl)
-              .setMediaId("ayah:${ayah.numberInSurah}:${PlaybackPhase.ARABIC.name}")
+              .setMediaId(ayahMediaId(surah.number, ayah.numberInSurah, PlaybackPhase.ARABIC))
               .setMediaMetadata(meta)
               .build()
           player.volume = if (isMutedState) 0f else 1f
@@ -1444,7 +1494,7 @@ class QuranPlaybackController(
                 val item =
                   MediaItem.Builder()
                     .setUri(Uri.fromFile(audioFile))
-                    .setMediaId("ayah:${ayah.numberInSurah}:${PlaybackPhase.TRANSLATION.name}")
+                    .setMediaId(ayahMediaId(surah.number, ayah.numberInSurah, PlaybackPhase.TRANSLATION))
                     .setMediaMetadata(meta)
                     .build()
                 player.volume = if (isMutedState) 0f else 1f
@@ -1651,10 +1701,14 @@ class QuranPlaybackController(
       player.volume = 1f
       val count = player.mediaItemCount
       if (count > 0) {
-        val targetPrefix = "ayah:$ayahNumber:"
+        val surahNum = activeSurah?.number
+        val targetPrefix =
+          if (surahNum != null) ayahMediaPrefix(surahNum, ayahNumber)
+          else "ayah:$ayahNumber:"
         var matchIdx = -1
         for (i in 0 until count) {
-          if (player.getMediaItemAt(i).mediaId.startsWith(targetPrefix)) {
+          val id = player.getMediaItemAt(i).mediaId
+          if (id.startsWith(targetPrefix) || id.startsWith("ayah:$ayahNumber:")) {
             matchIdx = i
             break
           }
@@ -1684,7 +1738,7 @@ class QuranPlaybackController(
       return
     }
     val hasAyahPlaylist =
-      mediaController?.currentMediaItem?.mediaId?.startsWith("ayah:") == true
+      parseAyahMediaId(mediaController?.currentMediaItem?.mediaId) != null
     val currentAyah = _state.value.currentAyahNumber
     val totalAyahs = _state.value.surah?.ayahCount ?: Int.MAX_VALUE
     if (hasAyahPlaylist && currentAyah != null && currentAyah < totalAyahs && !_state.value.isOfflineSource) {
@@ -1692,10 +1746,19 @@ class QuranPlaybackController(
       return
     }
     withController { player ->
-      val dur = player.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
+      val dur = player.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: Long.MAX_VALUE
       val newPos = (player.currentPosition + 10_000L).coerceAtMost(dur)
       player.seekTo(newPos)
-      _state.update { it.copy(positionMs = newPos) }
+      val total = activeOfflineSurahAyahCount.coerceAtLeast(1)
+      val estAyah =
+        if (dur in 1L until Long.MAX_VALUE) estimateAyahFromFullSurahPosition(newPos, dur, total)
+        else null
+      _state.update {
+        it.copy(
+          positionMs = newPos,
+          currentAyahNumber = estAyah ?: it.currentAyahNumber,
+        )
+      }
       if (!player.isPlaying) {
         player.play()
       }
@@ -1710,16 +1773,26 @@ class QuranPlaybackController(
       return
     }
     val hasAyahPlaylist =
-      mediaController?.currentMediaItem?.mediaId?.startsWith("ayah:") == true
+      parseAyahMediaId(mediaController?.currentMediaItem?.mediaId) != null
     val currentAyah = _state.value.currentAyahNumber
     if (hasAyahPlaylist && currentAyah != null && currentAyah > 1 && !_state.value.isOfflineSource) {
       jumpToAyah(currentAyah - 1)
       return
     }
     withController { player ->
+      val dur = player.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
       val newPos = (player.currentPosition - 10_000L).coerceAtLeast(0L)
       player.seekTo(newPos)
-      _state.update { it.copy(positionMs = newPos) }
+      val total = activeOfflineSurahAyahCount.coerceAtLeast(1)
+      val estAyah =
+        if (dur > 0L) estimateAyahFromFullSurahPosition(newPos, dur, total)
+        else null
+      _state.update {
+        it.copy(
+          positionMs = newPos,
+          currentAyahNumber = estAyah ?: it.currentAyahNumber,
+        )
+      }
       if (!player.isPlaying) {
         player.play()
       }
@@ -1941,10 +2014,14 @@ class QuranPlaybackController(
     var totalWeight = 0.0
     ordered.forEachIndexed { idx, ayah ->
       val letterWeight = computeArabicRecitationWeight(ayah.arabicText)
-      // Account for Bismillah + Isti'adha opening pause before Ayah 1 in full-surah MP3 recitations
+      // Account for Isti'adha + Bismillah opening before Ayah 1 in full-surah MP3 recitations
       val openingWeight =
-        if (idx == 0 && surah.number != 1 && surah.number != 9) 24.0 else 0.0
-      val w = (letterWeight + 10.0 + openingWeight).coerceAtLeast(12.0)
+        when {
+          idx == 0 && surah.number == 1 -> 16.0
+          idx == 0 && surah.number != 9 -> 34.0
+          else -> 0.0
+        }
+      val w = (letterWeight + 12.0 + openingWeight).coerceAtLeast(14.0)
       weights[idx] = w
       totalWeight += w
     }
@@ -2025,19 +2102,15 @@ class QuranPlaybackController(
               else 0L
             val currentItem = player.currentMediaItem
             val mediaId = currentItem?.mediaId
+            val expectedFullId =
+              activeReciter?.let { r -> activeSurah?.let { s -> "${r.id}_${s.number}" } }
             if (mediaId != null && mediaId.startsWith("ayah:")) {
-              if (isReady) {
-                val parts = mediaId.split(":")
-                val ayahNum = parts.getOrNull(1)?.toIntOrNull()
-                val phase =
-                  if (parts.getOrNull(2) == PlaybackPhase.TRANSLATION.name) {
-                    PlaybackPhase.TRANSLATION
-                  } else {
-                    PlaybackPhase.ARABIC
-                  }
+              val parsed = parseAyahMediaId(mediaId)
+              if (isReady && parsed != null) {
+                val ayahNum = parsed.ayahNumber
+                val phase = parsed.phase
                 _state.update { cur ->
-                  val nextAyah = ayahNum ?: cur.currentAyahNumber
-                  if (cur.currentAyahNumber == nextAyah &&
+                  if (cur.currentAyahNumber == ayahNum &&
                     cur.currentPhase == phase &&
                     cur.positionMs == pos &&
                     cur.durationMs == dur &&
@@ -2046,7 +2119,7 @@ class QuranPlaybackController(
                     cur
                   } else {
                     cur.copy(
-                      currentAyahNumber = nextAyah,
+                      currentAyahNumber = ayahNum,
                       currentPhase = phase,
                       positionMs = pos,
                       durationMs = dur,
@@ -2055,7 +2128,7 @@ class QuranPlaybackController(
                   }
                 }
               }
-            } else if (mediaId != null && !mediaId.startsWith("voice_preview_")) {
+            } else if (mediaId != null && expectedFullId != null && mediaId == expectedFullId) {
               // Full-Surah offline/stream MP3 weighted Ayah tracking for accurate auto-scroll
               val total = activeOfflineSurahAyahCount.coerceAtLeast(1)
               val estAyah =

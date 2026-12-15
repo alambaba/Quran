@@ -894,20 +894,27 @@ class QuranRepository(
 
   suspend fun fetchSurahAyahs(surahNumber: Int): Result<List<AyahItem>> =
     withContext(Dispatchers.IO) {
+      val expectedCount = SurahCatalog.findSurah(surahNumber).ayahCount
+      val expectedFirstGlobal = SurahCatalog.globalAyahNumber(surahNumber, 1)
       surahAyahsMemoryCache[surahNumber]?.let { inMemory ->
-        if (inMemory.isNotEmpty()) {
+        if (
+          inMemory.size == expectedCount &&
+          inMemory.firstOrNull()?.globalNumber == expectedFirstGlobal
+        ) {
           return@withContext Result.success(inMemory)
         }
       }
       try {
         val cached = dao.getCachedAyahs(surahNumber)
-        if (cached.isNotEmpty() &&
+        if (
+          cached.size == expectedCount &&
+          cached.firstOrNull()?.globalNumber == expectedFirstGlobal &&
           cached.any { !it.sindhiText.isNullOrBlank() } &&
           cached.any { !it.englishText.isNullOrBlank() } &&
           cached.first().juz > 0 &&
           cached.all { WordAlignmentHelper.isCurrentWordsJson(it.wordsJson) }
         ) {
-          val mapped = cached.map { it.toModel() }
+          val mapped = cached.sortedBy { it.numberInSurah }.map { it.toModel() }
           surahAyahsMemoryCache[surahNumber] = mapped
           return@withContext Result.success(mapped)
         }
@@ -921,7 +928,7 @@ class QuranRepository(
           val multiResp = multiDeferred.await()
           val sindhiMap = sindhiDeferred.await()
 
-          val arabicAyahs = multiResp.data.getOrNull(0)?.ayahs.orEmpty()
+          val arabicAyahs = multiResp.data.getOrNull(0)?.ayahs.orEmpty().sortedBy { it.numberInSurah }
           val urduAyahs = multiResp.data.getOrNull(1)?.ayahs.orEmpty()
           val englishAyahs = multiResp.data.getOrNull(2)?.ayahs.orEmpty()
           val urduTextMap = urduAyahs.associate { it.numberInSurah to it.text }
@@ -958,7 +965,10 @@ class QuranRepository(
           }
         }
 
-        if (items.isNotEmpty()) {
+        val isCompleteSurah =
+          items.size == expectedCount &&
+            items.firstOrNull()?.globalNumber == expectedFirstGlobal
+        if (isCompleteSurah) {
           surahAyahsMemoryCache[surahNumber] = items
           dao.upsertAyahs(
             items.map { item ->
@@ -982,13 +992,20 @@ class QuranRepository(
             }
           )
         }
-        Result.success(items)
+        if (isCompleteSurah || items.isNotEmpty()) {
+          Result.success(items)
+        } else {
+          Result.failure(IllegalStateException("سورة $surahNumber جا آيتون خالي آيون"))
+        }
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
         val cachedFallback = dao.getCachedAyahs(surahNumber)
-        if (cachedFallback.isNotEmpty()) {
-          val mapped = cachedFallback.map { it.toModel() }
+        if (
+          cachedFallback.size == expectedCount &&
+          cachedFallback.firstOrNull()?.globalNumber == expectedFirstGlobal
+        ) {
+          val mapped = cachedFallback.sortedBy { it.numberInSurah }.map { it.toModel() }
           surahAyahsMemoryCache[surahNumber] = mapped
           Result.success(mapped)
         } else {
@@ -1002,13 +1019,18 @@ class QuranRepository(
     ayahNumber: Int,
   ): Result<AyahItem> =
     withContext(Dispatchers.IO) {
+      val expectedGlobal = SurahCatalog.globalAyahNumber(surahNumber, ayahNumber)
       surahAyahsMemoryCache[surahNumber]
-        ?.firstOrNull { it.numberInSurah == ayahNumber }
+        ?.firstOrNull { it.numberInSurah == ayahNumber && it.globalNumber == expectedGlobal }
         ?.let { return@withContext Result.success(it) }
 
       val cachedRow =
         runCatching { dao.getCachedAyah(surahNumber, ayahNumber) }.getOrNull()
-      if (cachedRow != null && !cachedRow.arabicText.isBlank()) {
+      if (
+        cachedRow != null &&
+        !cachedRow.arabicText.isBlank() &&
+        cachedRow.globalNumber == expectedGlobal
+      ) {
         return@withContext Result.success(cachedRow.toModel())
       }
 
@@ -1019,12 +1041,16 @@ class QuranRepository(
             ayahNumber = ayahNumber,
           )
         val arabicDto = resp.data.getOrNull(0)
-        val sindhiText = resp.data.getOrNull(1)?.text?.takeIf { it.isNotBlank() }
+        val sindhiFromApi = resp.data.getOrNull(1)?.text?.takeIf { it.isNotBlank() }
+        val sindhiText =
+          sindhiFromApi
+            ?: runCatching { fetchSindhiVerses(surahNumber)[ayahNumber]?.takeIf { it.isNotBlank() } }
+              .getOrNull()
         val urduText = resp.data.getOrNull(2)?.text?.takeIf { it.isNotBlank() }
         val englishText = resp.data.getOrNull(3)?.text?.takeIf { it.isNotBlank() }
         val globalNum =
-          arabicDto?.number?.takeIf { it > 0 }
-            ?: SurahCatalog.globalAyahNumber(surahNumber, ayahNumber)
+          arabicDto?.number?.takeIf { it == expectedGlobal }
+            ?: expectedGlobal
         val arabicText = arabicDto?.text.orEmpty()
         val item =
           AyahItem(
@@ -1349,7 +1375,11 @@ class QuranRepository(
       }
 
       val diskMap = loadCachedUrlMap(reciter.id, surahNumber)
-      if (diskMap.isNotEmpty()) {
+      if (
+        diskMap.isNotEmpty() &&
+        ayahs.isNotEmpty() &&
+        ayahs.all { !diskMap[it.numberInSurah].isNullOrBlank() }
+      ) {
         return@withContext resolveCachedAyahUrls(reciter.id, surahNumber, diskMap)
       }
 
