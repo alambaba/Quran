@@ -7,55 +7,34 @@ import org.json.JSONObject
 
 object WordAlignmentHelper {
 
-  private val punctuationRegex = Regex("[،؛۔؟!\"'()\\[\\]{}«»﴿﴾*.:/\\\\-]")
+  private const val WORDS_JSON_VERSION = 5
 
-  private val sindhiPostpositions =
-    setOf(
-      "جي",
-      "جو",
-      "جا",
-      "جون",
-      "کي",
-      "سان",
-      "۾",
-      "تي",
-      "کان",
-      "لاءِ",
-      "لاء",
-      "وٽ",
-      "تائين",
-      "وارو",
-      "واري",
-      "وارا",
-      "وارن",
-      "آهي",
-      "آهن",
-      "هئا",
-      "هئي",
-      "هو",
-      "ٿيو",
-      "ٿيا",
-      "ٿين",
-      "ڪيو",
-      "ڪيا",
-      "ڪري",
-      "ڪن",
-      "ڪندو",
-      "ڪندا",
-      "رهيو",
-      "رهيا",
-    )
+  private val pauseMarkRegex = Regex("^[\\u06D6-\\u06ED۞۩\\s]+$")
+  private val leadingPunctuationCleanup = Regex("^[،؛۔؟!\"'()\\[\\]{}«»﴿﴾*.:/\\\\\\-]+$")
 
-  private val urduStopWords =
-    setOf("کا", "کے", "کی", "کو", "سے", "میں", "پر", "لیے", "لئے", "ساتھ", "اور", "جو", "وہ", "یہ", "ہے", "ہیں", "تھا", "تھے")
-
-  private const val WORDS_JSON_VERSION = 4
+  private data class MutableWordEntry(
+    val position: Int,
+    val arabicWord: String,
+    val imlaeiWord: String?,
+    var ur: String,
+    var en: String,
+  )
 
   fun isCurrentWordsJson(raw: String?): Boolean {
     if (raw.isNullOrBlank()) return false
     val trimmed = raw.trimStart()
     if (!trimmed.startsWith("{")) return false
     return runCatching { JSONObject(trimmed).optInt("v", 1) >= WORDS_JSON_VERSION }.getOrDefault(false)
+  }
+
+  fun isRemoteWbwWordsJson(raw: String?): Boolean {
+    if (raw.isNullOrBlank()) return false
+    val trimmed = raw.trimStart()
+    if (!trimmed.startsWith("{")) return false
+    return runCatching {
+      val root = JSONObject(trimmed)
+      root.optInt("v", 1) >= WORDS_JSON_VERSION && root.optBoolean("wbw", false)
+    }.getOrDefault(false)
   }
 
   fun isAiVerifiedWordsJson(raw: String?): Boolean {
@@ -89,110 +68,192 @@ object WordAlignmentHelper {
         wordText.isNotEmpty() &&
           (dto.charTypeName == "word" || (dto.charTypeName.isBlank() && !isAyahMarker(wordText)))
       }
+    val enByPosition = cleanRemoteEn.associateBy { it.position }
 
-    val baseArabicWords: List<Pair<String, String?>> =
+    val entries: MutableList<MutableWordEntry> =
       if (cleanRemote.isNotEmpty()) {
-        cleanRemote.map { dto ->
+        cleanRemote.mapIndexed { idx, dto ->
           val ar = (dto.textUthmani ?: dto.text).orEmpty().trim()
-          val ur = dto.translation?.text?.trim()?.takeIf { it.isNotBlank() }
-          ar to ur
-        }
+          val imlaei = dto.textImlaei?.trim()?.takeIf { it.isNotBlank() }
+          val enDto = if (dto.position > 0) enByPosition[dto.position] ?: cleanRemoteEn.getOrNull(idx) else cleanRemoteEn.getOrNull(idx)
+          val remoteEn = enDto?.translation?.text?.trim()?.takeIf { it.isNotBlank() }
+          val fallbackLex = QuranWbwLexicon.lookup(imlaei ?: ar, remoteEn)
+          val resolvedEn = remoteEn ?: fallbackLex?.english.orEmpty()
+          val rawRemoteUr = dto.translation?.text?.trim()?.takeIf { it.isNotBlank() }
+          val cleanedRemoteUr = rawRemoteUr?.let { SindhiQuranLexicon.cleanUrduClause(it) }?.takeIf { it.isNotBlank() }
+          val resolvedUr =
+            cleanedRemoteUr
+              ?: QuranWbwLexicon.resolveMissingUrdu(imlaei ?: ar, resolvedEn)
+              ?: fallbackLex?.urdu
+              ?: ""
+          MutableWordEntry(
+            position = if (dto.position > 0) dto.position else idx + 1,
+            arabicWord = ar,
+            imlaeiWord = imlaei,
+            ur = resolvedUr,
+            en = resolvedEn,
+          )
+        }.toMutableList()
       } else {
-        arabicText
-          .trim()
-          .split(Regex("\\s+"))
-          .map { it.trim() }
-          .filter { it.isNotEmpty() && !isAyahMarker(it) }
-          .map { it to null }
+        val tokens = splitFallbackArabicTokens(arabicText)
+        tokens.mapIndexed { idx, arToken ->
+          val enDto = cleanRemoteEn.getOrNull(idx)
+          val remoteEn = enDto?.translation?.text?.trim()?.takeIf { it.isNotBlank() }
+          val lex = QuranWbwLexicon.lookup(arToken, remoteEn)
+          val resolvedEn = remoteEn ?: lex?.english.orEmpty()
+          val resolvedUr =
+            lex?.urdu?.let { SindhiQuranLexicon.cleanUrduClause(it) }
+              ?: QuranWbwLexicon.resolveMissingUrdu(arToken, resolvedEn)
+              ?: ""
+          MutableWordEntry(
+            position = idx + 1,
+            arabicWord = arToken,
+            imlaeiWord = null,
+            ur = resolvedUr,
+            en = resolvedEn,
+          )
+        }.toMutableList()
       }
 
-    if (baseArabicWords.isEmpty()) return emptyList()
+    if (entries.isEmpty()) return emptyList()
 
-    val urduFallbackUnits =
-      if (baseArabicWords.any { it.second.isNullOrBlank() } && !urduText.isNullOrBlank()) {
-        groupSouthAsianPhrases(urduText, urduStopWords)
-      } else {
-        emptyList()
-      }
+    applyLinguisticPostProcessing(entries)
 
-    val resolvedUrdu =
-      baseArabicWords.mapIndexed { idx, (arabicWord, remoteUr) ->
-        if (!remoteUr.isNullOrBlank()) {
-          remoteUr
-        } else {
-          pickProportionalUnit(urduFallbackUnits, idx, baseArabicWords.size) ?: arabicWord
-        }
-      }
-
-    val sindhiUnits =
-      sindhiText
-        ?.takeIf { it.isNotBlank() }
-        ?.let { groupSouthAsianPhrases(it, sindhiPostpositions) }
-        .orEmpty()
-
-    val englishFallbackTokens =
-      if (!englishText.isNullOrBlank()) {
-        englishText.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-      } else {
-        emptyList()
-      }
-
-    return baseArabicWords.mapIndexed { idx, (arabicWord, _) ->
-      val dictEntry = ArabicSindhiDictionary.lookup(arabicWord)
-      val directArabic = SindhiQuranLexicon.lookupArabicWord(arabicWord)
-      val urduPhraseConverted =
-        SindhiQuranLexicon.translateUrduPhraseToSindhi(resolvedUrdu[idx])
-          .takeIf { it.isNotBlank() }
+    return entries.mapIndexed { idx, entry ->
+      val lookupAr = entry.imlaeiWord ?: entry.arabicWord
+      val dictEntry = ArabicSindhiDictionary.lookup(lookupAr)
       val resolvedSindhi =
-        directArabic
-          ?: urduPhraseConverted
-          ?: pickProportionalUnit(sindhiUnits, idx, baseArabicWords.size)
-          ?: arabicWord
-
-      val remoteEn =
-        cleanRemoteEn.getOrNull(idx)?.translation?.text?.trim()?.takeIf { it.isNotBlank() }
-      val resolvedEn =
-        remoteEn
-          ?: pickProportionalUnit(englishFallbackTokens, idx, baseArabicWords.size)
-          ?: englishText?.trim()?.takeIf { it.isNotBlank() }
+        SindhiQuranLexicon.resolveSindhiMeaning(
+          arabicWord = lookupAr,
+          urduPhrase = entry.ur,
+          englishHint = entry.en,
+        )
+          ?: entry.ur.takeIf { it.isNotBlank() }?.let {
+            SindhiQuranLexicon.translateUrduPhraseToSindhi(it, entry.en, lookupAr)
+          }?.takeIf { it.isNotBlank() }
+          ?: entry.en.takeIf { it.isNotBlank() }
+          ?: entry.arabicWord
 
       AyahWordItem(
         position = idx + 1,
-        arabicWord = arabicWord,
-        urduTranslation = resolvedUrdu[idx],
+        arabicWord = entry.arabicWord,
+        urduTranslation = entry.ur.takeIf { it.isNotBlank() },
         sindhiTranslation = resolvedSindhi,
-        englishTranslation = resolvedEn,
+        englishTranslation = entry.en.takeIf { it.isNotBlank() },
         dictionaryMeaning = dictEntry?.fullDefinition,
       )
     }
   }
 
-  private fun groupSouthAsianPhrases(text: String, postpositions: Set<String>): List<String> {
-    val rawTokens =
-      text
-        .trim()
-        .split(Regex("\\s+"))
-        .map { it.replace(punctuationRegex, "").trim() }
-        .filter { it.isNotEmpty() && !isAyahMarker(it) }
-    if (rawTokens.isEmpty()) return emptyList()
+  /**
+   * Normalizes authentic WBW edge cases across Quran.com v4 Urdu/English glosses without
+   * changing any Arabic letters:
+   * - Fixes misplaced fronted subjects on لَنْ/وَلَنْ/فَلَنْ (e.g., 6:124, 17:90 "ہم ہرگز نہ" + "ایمان لائیں گے")
+   * - Fixes Arabic past tense وَقَالُوا۟ where English gloss drifted to present tense ("And they say" -> "And they said")
+   * - Fixes contextual نُؤْمِنَ لَكَ ("تیرے لئے" -> "تم پر") and تَفْجُرَ ("تو جاری کرے" -> "تم جاری کرو")
+   */
+  private fun applyLinguisticPostProcessing(entries: MutableList<MutableWordEntry>) {
+    for (i in entries.indices) {
+      val cur = entries[i]
+      val bare = QuranWbwLexicon.bareArabicKey(cur.imlaeiWord ?: cur.arabicWord)
 
-    val grouped = mutableListOf<String>()
-    for (tok in rawTokens) {
-      if (grouped.isNotEmpty() && (tok in postpositions || tok.length <= 2)) {
-        val last = grouped.removeAt(grouped.lastIndex)
-        grouped.add("$last $tok")
-      } else {
-        grouped.add(tok)
+      // 1. Disentangle split subject pronoun on لَنْ + following imperfect verb
+      if ((bare == "لن" || bare == "ولن" || bare == "فلن") && i + 1 < entries.size) {
+        val nxt = entries[i + 1]
+        val frontedPrefix =
+          when {
+            cur.ur.startsWith("ہم ہرگز") -> "ہم"
+            cur.ur.startsWith("وہ ہرگز") -> "وہ"
+            cur.ur.startsWith("تم ہرگز") -> "تم"
+            else -> null
+          }
+        if (frontedPrefix != null) {
+          cur.ur =
+            when (bare) {
+              "ولن" -> "اور ہرگز نہیں"
+              "فلن" -> "تو ہرگز نہیں"
+              else -> "ہرگز نہیں"
+            }
+          if (!nxt.ur.startsWith(frontedPrefix)) {
+            val cleanedNext =
+              if (nxt.ur.endsWith(" گے") && frontedPrefix == "ہم") {
+                nxt.ur.removeSuffix(" گے").trim()
+              } else {
+                nxt.ur
+              }
+            nxt.ur = "$frontedPrefix $cleanedNext".trim()
+          }
+        }
+      }
+
+      // 2. Faithful past-tense alignment on وَقَالُوا۟ ("اور انہوں نے کہا")
+      if (bare == "وقالوا" && cur.ur == "اور انہوں نے کہا" && cur.en.equals("And they say", ignoreCase = true)) {
+        cur.en = "And they said"
+      } else if (bare == "قالوا" && cur.ur == "انہوں نے کہا" && cur.en.equals("They say", ignoreCase = true)) {
+        cur.en = "They said"
+      }
+
+      // 3. Contextual لَكَ / لَكُمْ with ایمان/believe ("in you" -> "تم پر" / "توتي")
+      val prev = if (i > 0) entries[i - 1] else null
+      val precededByBelieve =
+        prev != null &&
+          (prev.en.contains("believe", ignoreCase = true) || prev.ur.contains("ایمان"))
+      if (bare == "لك" && (cur.en.equals("in you", ignoreCase = true) || precededByBelieve)) {
+        cur.ur = "تم پر"
+        cur.en = "In you"
+      } else if (bare == "لكم" && (cur.en.equals("in you", ignoreCase = true) || precededByBelieve)) {
+        cur.ur = "تم پر"
+        cur.en = "In you"
+      }
+
+      // 4. Clean second-person singular subjunctive تَفْجُرَ / تُفَجِّرَ
+      if ((bare == "تفجر" || bare == "تفجرا") && cur.ur == "تو جاری کرے") {
+        cur.ur = "تم جاری کرو"
+        if (cur.en.equals("you cause to gush forth", ignoreCase = true)) {
+          cur.en = "You cause to gush forth"
+        }
+      }
+
+      // 5. Clean singular spring noun يَنْبُوعًا
+      if (bare == "ينبوعا" && (cur.ur == "ایک چشمہ" || cur.ur == "چشمہ")) {
+        cur.ur = "چشمہ"
+        if (cur.en.equals("a spring", ignoreCase = true)) {
+          cur.en = "A spring"
+        }
       }
     }
-    return grouped
   }
 
-  private fun pickProportionalUnit(units: List<String>, index: Int, total: Int): String? {
-    if (units.isEmpty() || total <= 0) return null
-    val start = (index * units.size) / total
-    val end = (((index + 1) * units.size) / total).coerceAtLeast(start + 1).coerceAtMost(units.size)
-    return units.subList(start.coerceAtMost(units.lastIndex), end).joinToString(" ").ifBlank { null }
+  private fun splitFallbackArabicTokens(arabicText: String): List<String> {
+    val rawTokens =
+      arabicText
+        .trim()
+        .split(Regex("\\s+"))
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && !isAyahMarker(it) && !leadingPunctuationCleanup.matches(it) }
+    if (rawTokens.isEmpty()) return emptyList()
+
+    // Merge trailing Quranic pause/waqf signs onto preceding Arabic word token
+    val merged = ArrayList<String>(rawTokens.size)
+    for (tok in rawTokens) {
+      if (pauseMarkRegex.matches(tok)) {
+        if (merged.isNotEmpty()) {
+          merged[merged.lastIndex] = "${merged.last()} $tok"
+        }
+      } else {
+        merged.add(tok)
+      }
+    }
+
+    // AlQuranCloud prepends Bismillah (4 words) onto Ayah 1 of Surahs 2..114; skip that header ONLY
+    // in the WBW word list when Ayah body words follow, matching Quran.com WBW alignment.
+    if (merged.size > 4) {
+      val firstFourBare = merged.take(4).map { QuranWbwLexicon.bareArabicKey(it) }
+      if (firstFourBare == listOf("بسم", "الله", "الرحمن", "الرحيم")) {
+        return merged.drop(4)
+      }
+    }
+    return merged
   }
 
   private fun isAyahMarker(token: String): Boolean {
@@ -202,6 +263,7 @@ object WordAlignmentHelper {
 
   fun encodeWordsJson(
     words: List<AyahWordItem>,
+    remoteWbw: Boolean = false,
     aiVerified: Boolean = false,
   ): String {
     val arr = JSONArray()
@@ -218,6 +280,7 @@ object WordAlignmentHelper {
     }
     return JSONObject()
       .put("v", WORDS_JSON_VERSION)
+      .put("wbw", remoteWbw)
       .put("ai", aiVerified)
       .put("words", arr)
       .toString()
@@ -244,13 +307,14 @@ object WordAlignmentHelper {
             }
           }
         } else {
-          recomputeSindhiMeanings(parsed, sindhiTextFallback)
+          // Version < 5 had corrupted proportional slicing or bare-key collisions: rebuild from authentic WBW lexicon
+          recomputeWordsFromLexicon(parsed, sindhiTextFallback)
         }
       }.getOrDefault(emptyList())
     }
     return runCatching {
       val arr = JSONArray(trimmed)
-      recomputeSindhiMeanings(parseWordArray(arr), sindhiTextFallback)
+      recomputeWordsFromLexicon(parseWordArray(arr), sindhiTextFallback)
     }.getOrDefault(emptyList())
   }
 
@@ -273,27 +337,46 @@ object WordAlignmentHelper {
       }
     }
 
-  private fun recomputeSindhiMeanings(
+  private fun recomputeWordsFromLexicon(
     words: List<AyahWordItem>,
     sindhiTextFallback: String?,
   ): List<AyahWordItem> {
     if (words.isEmpty()) return emptyList()
-    return words.map { item ->
-      val dictEntry = ArabicSindhiDictionary.lookup(item.arabicWord)
-      val directArabic = SindhiQuranLexicon.lookupArabicWord(item.arabicWord)
-      val urduConverted =
-        item.urduTranslation
-          ?.takeIf { it.isNotBlank() }
-          ?.let { SindhiQuranLexicon.translateUrduPhraseToSindhi(it) }
-          ?.takeIf { it.isNotBlank() }
+    val entries =
+      words.mapIndexed { idx, item ->
+        val lex = QuranWbwLexicon.lookup(item.arabicWord, item.englishTranslation)
+        val en = lex?.english?.takeIf { it.isNotBlank() } ?: item.englishTranslation.orEmpty()
+        val ur = lex?.urdu?.takeIf { it.isNotBlank() }
+          ?: item.urduTranslation?.let { SindhiQuranLexicon.cleanUrduClause(it) }
+          ?: QuranWbwLexicon.resolveMissingUrdu(item.arabicWord, en)
+          ?: ""
+        MutableWordEntry(
+          position = item.position.takeIf { it > 0 } ?: (idx + 1),
+          arabicWord = item.arabicWord,
+          imlaeiWord = null,
+          ur = ur,
+          en = en,
+        )
+      }.toMutableList()
+    applyLinguisticPostProcessing(entries)
+    return entries.mapIndexed { idx, entry ->
+      val orig = words[idx]
+      val dictEntry = ArabicSindhiDictionary.lookup(entry.arabicWord)
       val resolvedSindhi =
-        directArabic
-          ?: urduConverted
-          ?: item.sindhiTranslation
+        SindhiQuranLexicon.resolveSindhiMeaning(
+          arabicWord = entry.arabicWord,
+          urduPhrase = entry.ur,
+          englishHint = entry.en,
+        )
+          ?: orig.sindhiTranslation?.takeIf { it.isNotBlank() }
           ?: sindhiTextFallback
-      item.copy(
+      AyahWordItem(
+        position = entry.position,
+        arabicWord = entry.arabicWord,
+        urduTranslation = entry.ur.takeIf { it.isNotBlank() } ?: orig.urduTranslation,
         sindhiTranslation = resolvedSindhi,
-        dictionaryMeaning = dictEntry?.fullDefinition ?: item.dictionaryMeaning,
+        englishTranslation = entry.en.takeIf { it.isNotBlank() } ?: orig.englishTranslation,
+        dictionaryMeaning = dictEntry?.fullDefinition ?: orig.dictionaryMeaning,
       )
     }
   }

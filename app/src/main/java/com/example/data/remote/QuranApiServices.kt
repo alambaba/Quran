@@ -160,11 +160,17 @@ data class QuranComVerseDto(
 )
 
 @JsonClass(generateAdapter = true)
+data class QuranComSingleVerseResponse(
+  val verse: QuranComVerseDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
 data class QuranComWordDto(
   val id: Int = 0,
   val position: Int = 0,
   @Json(name = "char_type_name") val charTypeName: String = "",
   @Json(name = "text_uthmani") val textUthmani: String? = null,
+  @Json(name = "text_imlaei") val textImlaei: String? = null,
   val text: String? = null,
   val translation: QuranComWordTranslationDto? = null,
 )
@@ -181,10 +187,18 @@ interface QuranComV4Api {
     @Path("chapterNumber") chapterNumber: Int,
     @Query("language") language: String = "ur",
     @Query("words") words: Boolean = true,
-    @Query("word_fields") wordFields: String = "text_uthmani",
-    @Query("per_page") perPage: Int = 50,
+    @Query("word_fields") wordFields: String = "text_uthmani,text_imlaei",
+    @Query("per_page") perPage: Int = 300,
     @Query("page") page: Int = 1,
   ): QuranComVersesResponse
+
+  @GET("verses/by_key/{verseKey}")
+  suspend fun getVerseWords(
+    @Path("verseKey") verseKey: String,
+    @Query("language") language: String = "ur",
+    @Query("words") words: Boolean = true,
+    @Query("word_fields") wordFields: String = "text_uthmani,text_imlaei",
+  ): QuranComSingleVerseResponse
 }
 
 interface ElevenLabsApi {

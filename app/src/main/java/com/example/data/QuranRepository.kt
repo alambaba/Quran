@@ -123,6 +123,8 @@ class QuranRepository(
     roomSeedJob =
       repoIoScope.launch {
         runCatching { ArabicSindhiDictionary.init(context.applicationContext) }
+        runCatching { QuranWbwLexicon.init(context.applicationContext) }
+        runCatching { SindhiQuranLexicon.init(context.applicationContext) }
         runCatching { migrateLegacyPrefsToRoomIfNeeded() }
         runCatching {
           cachedResumeBookmark = dao.getResumeBookmark()?.toModel()
@@ -409,7 +411,17 @@ class QuranRepository(
     withContext(Dispatchers.IO) {
       try {
         val cleanVoiceId = voiceId.trim()
-        val cleanText = text.replace(Regex("\\s+"), " ").trim()
+        val normalizedRawText = text.replace(Regex("\\s+"), " ").trim()
+        val isSindhiSpeech =
+          cacheKey.endsWith("_sd") ||
+            cacheKey.endsWith("_none") ||
+            normalizedRawText.any { it in "\u067B\u067D\u0680\u0683\u0684\u0686\u0687\u068A\u068C\u068D\u068F\u0699\u06A6\u06AA\u06AF\u06B3\u06B1\u06BB\u06BE" }
+        val cleanText =
+          if (isSindhiSpeech) {
+            SindhiDiacriticHelper.enrichSindhiWithDiacritics(normalizedRawText, forSpeech = true)
+          } else {
+            normalizedRawText
+          }
         if (cleanVoiceId.isEmpty() || cleanText.isEmpty()) {
           return@withContext Result.failure(IllegalArgumentException("آواز ID يا متن خالي آهي"))
         }
@@ -933,14 +945,21 @@ class QuranRepository(
           return@withContext Result.success(mapped)
         }
 
-        val items = coroutineScope {
+        QuranWbwLexicon.init(context.applicationContext)
+        SindhiQuranLexicon.init(context.applicationContext)
+        val (items, hasRemoteWbw) = coroutineScope {
           val multiDeferred = async {
             QuranNetworkClients.alQuranCloudApi.getArabicAndUrduSurah(surahNumber)
           }
           val sindhiDeferred = async { fetchSindhiVerses(surahNumber) }
+          val wbwUrDeferred = async { fetchChapterWordByWord(surahNumber, "ur") }
+          val wbwEnDeferred = async { fetchChapterWordByWord(surahNumber, "en") }
 
           val multiResp = multiDeferred.await()
           val sindhiMap = sindhiDeferred.await()
+          val wbwUrMap = wbwUrDeferred.await()
+          val wbwEnMap = wbwEnDeferred.await()
+          val remoteAvailable = wbwUrMap.isNotEmpty() || wbwEnMap.isNotEmpty()
 
           val arabicAyahs = multiResp.data.getOrNull(0)?.ayahs.orEmpty().sortedBy { it.numberInSurah }
           val urduAyahs = multiResp.data.getOrNull(1)?.ayahs.orEmpty()
@@ -948,35 +967,41 @@ class QuranRepository(
           val urduTextMap = urduAyahs.associate { it.numberInSurah to it.text }
           val englishTextMap = englishAyahs.associate { it.numberInSurah to it.text }
 
-          arabicAyahs.map { ayah ->
-            val sindhi = sindhiMap[ayah.numberInSurah]
-            val urdu = urduTextMap[ayah.numberInSurah]
-            val english = englishTextMap[ayah.numberInSurah]
-            val wordItems =
-              WordAlignmentHelper.buildAyahWords(
+          val builtItems =
+            arabicAyahs.map { ayah ->
+              val sindhi =
+                sindhiMap[ayah.numberInSurah]
+                  ?.let { SindhiDiacriticHelper.enrichSindhiWithDiacritics(it, forSpeech = false) }
+              val urdu = urduTextMap[ayah.numberInSurah]
+              val english = englishTextMap[ayah.numberInSurah]
+              val remoteUrWords = wbwUrMap[ayah.numberInSurah].orEmpty()
+              val remoteEnWords = wbwEnMap[ayah.numberInSurah].orEmpty()
+              val wordItems =
+                WordAlignmentHelper.buildAyahWords(
+                  arabicText = ayah.text,
+                  urduText = urdu,
+                  sindhiText = sindhi,
+                  remoteWords = remoteUrWords,
+                  englishText = english,
+                  remoteEnglishWords = remoteEnWords,
+                )
+              AyahItem(
+                numberInSurah = ayah.numberInSurah,
+                globalNumber = ayah.number,
                 arabicText = ayah.text,
-                urduText = urdu,
                 sindhiText = sindhi,
-                remoteWords = emptyList(),
+                urduText = urdu,
                 englishText = english,
-                remoteEnglishWords = emptyList(),
+                urduAudioUrl = "https://cdn.islamic.network/quran/audio/64/ur.khan/${ayah.number}.mp3",
+                juz = ayah.juz,
+                page = ayah.page,
+                ruku = ayah.ruku,
+                manzil = ayah.manzil,
+                hizbQuarter = ayah.hizbQuarter,
+                words = wordItems,
               )
-            AyahItem(
-              numberInSurah = ayah.numberInSurah,
-              globalNumber = ayah.number,
-              arabicText = ayah.text,
-              sindhiText = sindhi,
-              urduText = urdu,
-              englishText = english,
-              urduAudioUrl = "https://cdn.islamic.network/quran/audio/64/ur.khan/${ayah.number}.mp3",
-              juz = ayah.juz,
-              page = ayah.page,
-              ruku = ayah.ruku,
-              manzil = ayah.manzil,
-              hizbQuarter = ayah.hizbQuarter,
-              words = wordItems,
-            )
-          }
+            }
+          builtItems to remoteAvailable
         }
 
         val isCompleteSurah =
@@ -1001,7 +1026,7 @@ class QuranRepository(
                 ruku = item.ruku,
                 manzil = item.manzil,
                 hizbQuarter = item.hizbQuarter,
-                wordsJson = WordAlignmentHelper.encodeWordsJson(item.words),
+                wordsJson = WordAlignmentHelper.encodeWordsJson(item.words, remoteWbw = hasRemoteWbw),
               )
             }
           )
@@ -1043,29 +1068,40 @@ class QuranRepository(
       if (
         cachedRow != null &&
         !cachedRow.arabicText.isBlank() &&
-        cachedRow.globalNumber == expectedGlobal
+        cachedRow.globalNumber == expectedGlobal &&
+        WordAlignmentHelper.isCurrentWordsJson(cachedRow.wordsJson)
       ) {
         return@withContext Result.success(cachedRow.toModel())
       }
 
+      QuranWbwLexicon.init(context.applicationContext)
+      SindhiQuranLexicon.init(context.applicationContext)
       try {
-        val resp =
-          QuranNetworkClients.alQuranCloudApi.getSingleAyahMultiEdition(
-            surahNumber = surahNumber,
-            ayahNumber = ayahNumber,
-          )
+        val (resp, remoteUrWords, remoteEnWords) = coroutineScope {
+          val multiDef = async {
+            QuranNetworkClients.alQuranCloudApi.getSingleAyahMultiEdition(
+              surahNumber = surahNumber,
+              ayahNumber = ayahNumber,
+            )
+          }
+          val wbwUrDef = async { fetchVerseWordByWord(surahNumber, ayahNumber, "ur") }
+          val wbwEnDef = async { fetchVerseWordByWord(surahNumber, ayahNumber, "en") }
+          Triple(multiDef.await(), wbwUrDef.await(), wbwEnDef.await())
+        }
         val arabicDto = resp.data.getOrNull(0)
         val sindhiFromApi = resp.data.getOrNull(1)?.text?.takeIf { it.isNotBlank() }
         val sindhiText =
-          sindhiFromApi
+          (sindhiFromApi
             ?: runCatching { fetchSindhiVerses(surahNumber)[ayahNumber]?.takeIf { it.isNotBlank() } }
-              .getOrNull()
+              .getOrNull())
+            ?.let { SindhiDiacriticHelper.enrichSindhiWithDiacritics(it, forSpeech = false) }
         val urduText = resp.data.getOrNull(2)?.text?.takeIf { it.isNotBlank() }
         val englishText = resp.data.getOrNull(3)?.text?.takeIf { it.isNotBlank() }
         val globalNum =
           arabicDto?.number?.takeIf { it == expectedGlobal }
             ?: expectedGlobal
         val arabicText = arabicDto?.text.orEmpty()
+        val hasRemoteWbw = remoteUrWords.isNotEmpty() || remoteEnWords.isNotEmpty()
         val item =
           AyahItem(
             numberInSurah = ayahNumber,
@@ -1085,8 +1121,9 @@ class QuranRepository(
                 arabicText = arabicText,
                 urduText = urduText,
                 sindhiText = sindhiText,
-                remoteWords = emptyList(),
+                remoteWords = remoteUrWords,
                 englishText = englishText,
+                remoteEnglishWords = remoteEnWords,
               ),
           )
         if (arabicText.isNotBlank()) {
@@ -1107,7 +1144,7 @@ class QuranRepository(
                 ruku = item.ruku,
                 manzil = item.manzil,
                 hizbQuarter = item.hizbQuarter,
-                wordsJson = WordAlignmentHelper.encodeWordsJson(item.words),
+                wordsJson = WordAlignmentHelper.encodeWordsJson(item.words, remoteWbw = hasRemoteWbw),
               )
             )
           }
@@ -1143,8 +1180,9 @@ class QuranRepository(
       val wordsUrduByAyah = wordsUrduDeferred.await()
       val wordsEnglishByAyah = wordsEnglishDeferred.await()
       if (wordsUrduByAyah.isEmpty() && wordsEnglishByAyah.isEmpty()) return@withContext null
+      QuranWbwLexicon.init(context.applicationContext)
+      SindhiQuranLexicon.init(context.applicationContext)
 
-      val existingCached = runCatching { dao.getCachedAyahs(surahNumber).associateBy { it.numberInSurah } }.getOrDefault(emptyMap())
       val updatedEntities = mutableListOf<CachedAyahEntity>()
       val updated =
         ayahs.map { ayah ->
@@ -1163,7 +1201,6 @@ class QuranRepository(
                 remoteEnglishWords = remoteEn,
               )
             val updatedAyah = ayah.copy(words = mergedWords)
-            val wasAiVerified = WordAlignmentHelper.isAiVerifiedWordsJson(existingCached[ayah.numberInSurah]?.wordsJson)
             updatedEntities.add(
               CachedAyahEntity(
                 id = "${surahNumber}_${ayah.numberInSurah}",
@@ -1180,7 +1217,7 @@ class QuranRepository(
                 ruku = ayah.ruku,
                 manzil = ayah.manzil,
                 hizbQuarter = ayah.hizbQuarter,
-                wordsJson = WordAlignmentHelper.encodeWordsJson(mergedWords, aiVerified = wasAiVerified),
+                wordsJson = WordAlignmentHelper.encodeWordsJson(mergedWords, remoteWbw = true, aiVerified = false),
               )
             )
             updatedAyah
@@ -1552,12 +1589,16 @@ class QuranRepository(
   }
 
   private fun CachedAyahEntity.toModel(): AyahItem {
+    QuranWbwLexicon.init(context.applicationContext)
+    SindhiQuranLexicon.init(context.applicationContext)
+    val enrichedSindhi =
+      sindhiText?.let { SindhiDiacriticHelper.enrichSindhiWithDiacritics(it, forSpeech = false) }
     val decodedWords: List<AyahWordItem> =
-      WordAlignmentHelper.decodeWordsJson(wordsJson, sindhiTextFallback = sindhiText).ifEmpty {
+      WordAlignmentHelper.decodeWordsJson(wordsJson, sindhiTextFallback = enrichedSindhi).ifEmpty {
         WordAlignmentHelper.buildAyahWords(
           arabicText = arabicText,
           urduText = urduText,
-          sindhiText = sindhiText,
+          sindhiText = enrichedSindhi,
           remoteWords = emptyList(),
           englishText = englishText,
         )
@@ -1566,7 +1607,7 @@ class QuranRepository(
       numberInSurah = numberInSurah,
       globalNumber = globalNumber,
       arabicText = arabicText,
-      sindhiText = sindhiText,
+      sindhiText = enrichedSindhi,
       urduText = urduText,
       englishText = englishText,
       urduAudioUrl = urduAudioUrl,
@@ -1579,52 +1620,76 @@ class QuranRepository(
     )
   }
 
+  suspend fun surahHasRemoteWbwCached(surahNumber: Int): Boolean =
+    withContext(Dispatchers.IO) {
+      val cached = runCatching { dao.getCachedAyahs(surahNumber) }.getOrDefault(emptyList())
+      cached.isNotEmpty() && cached.all { WordAlignmentHelper.isRemoteWbwWordsJson(it.wordsJson) }
+    }
+
+  private suspend fun fetchVerseWordByWord(
+    surahNumber: Int,
+    ayahNumber: Int,
+    languageCode: String,
+  ): List<QuranComWordDto> {
+    return try {
+      QuranNetworkClients.quranComV4Api.getVerseWords(
+        verseKey = "$surahNumber:$ayahNumber",
+        language = languageCode,
+      ).verse?.words.orEmpty()
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      emptyList()
+    }
+  }
+
   private suspend fun fetchChapterWordByWord(
     surahNumber: Int,
     languageCode: String,
   ): Map<Int, List<QuranComWordDto>> {
-    return try {
-      val firstPage =
-        QuranNetworkClients.quranComV4Api.getChapterWords(
-          chapterNumber = surahNumber,
-          language = languageCode,
-          page = 1,
-        )
-      val allVerses = firstPage.verses.toMutableList()
-      val totalPages = firstPage.pagination?.totalPages ?: 1
-      if (totalPages > 1) {
-        coroutineScope {
-          val extraPages =
-            (2..totalPages).map { pageNum ->
-              async {
-                QuranNetworkClients.quranComV4Api.getChapterWords(
-                  chapterNumber = surahNumber,
-                  language = languageCode,
-                  page = pageNum,
-                )
-              }
-            }.awaitAll()
-          extraPages.forEach { resp -> allVerses.addAll(resp.verses) }
-        }
-      }
-      buildMap {
-        allVerses.forEach { verse ->
-          val ayahNum =
-            if (verse.verseNumber > 0) {
-              verse.verseNumber
-            } else {
-              verse.verseKey.substringAfter(':', "").toIntOrNull() ?: 0
-            }
-          if (ayahNum > 0 && verse.words.isNotEmpty()) {
-            put(ayahNum, verse.words)
+    for (attempt in 0..1) {
+      try {
+        val firstPage =
+          QuranNetworkClients.quranComV4Api.getChapterWords(
+            chapterNumber = surahNumber,
+            language = languageCode,
+            perPage = 300,
+            page = 1,
+          )
+        val allVerses = firstPage.verses.toMutableList()
+        val totalPages = firstPage.pagination?.totalPages ?: 1
+        if (totalPages > 1) {
+          for (pageNum in 2..totalPages) {
+            val extra =
+              QuranNetworkClients.quranComV4Api.getChapterWords(
+                chapterNumber = surahNumber,
+                language = languageCode,
+                perPage = 300,
+                page = pageNum,
+              )
+            allVerses.addAll(extra.verses)
           }
         }
+        return buildMap {
+          allVerses.forEach { verse ->
+            val ayahNum =
+              if (verse.verseNumber > 0) {
+                verse.verseNumber
+              } else {
+                verse.verseKey.substringAfter(':', "").toIntOrNull() ?: 0
+              }
+            if (ayahNum > 0 && verse.words.isNotEmpty()) {
+              put(ayahNum, verse.words)
+            }
+          }
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (_: Exception) {
+        if (attempt == 0) delay(350L)
       }
-    } catch (e: CancellationException) {
-      throw e
-    } catch (_: Exception) {
-      emptyMap()
     }
+    return emptyMap()
   }
 
   private suspend fun fetchSindhiVerses(surahNumber: Int): Map<Int, String> {

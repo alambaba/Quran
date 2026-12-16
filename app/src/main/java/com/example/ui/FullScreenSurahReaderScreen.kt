@@ -388,8 +388,11 @@ fun FullScreenSurahReaderScreen(
           onSelectSurah(activePlaybackSurah)
         } else {
           val idx = ayahsList.indexOfFirst { it.numberInSurah == activePlaybackAyah }
-          if (idx >= 0) {
-            scope.launch { pagerState.animateScrollToPage(idx) }
+          if (idx in 0 until pagerState.pageCount) {
+            scope.launch {
+              runCatching { pagerState.animateScrollToPage(idx) }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+            }
           }
         }
       } else if (resumeBookmark != null) {
@@ -400,8 +403,11 @@ fun FullScreenSurahReaderScreen(
           onSelectSurah(SurahCatalog.findSurah(savedSurahNum))
         } else {
           val idx = ayahsList.indexOfFirst { it.numberInSurah == savedAyahNum }
-          if (idx >= 0) {
-            scope.launch { pagerState.animateScrollToPage(idx) }
+          if (idx in 0 until pagerState.pageCount) {
+            scope.launch {
+              runCatching { pagerState.animateScrollToPage(idx) }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+            }
           }
         }
       }
@@ -448,9 +454,10 @@ fun FullScreenSurahReaderScreen(
           !(isThisSurahPlaying && playback.isPlaying && activeAyahNum != null)
       ) {
         val idx = ayahsList.indexOfFirst { it.numberInSurah == target }
-        if (idx >= 0) {
+        if (idx in 0 until pagerState.pageCount) {
           if (pagerState.currentPage != idx) {
-            pagerState.scrollToPage(idx)
+            runCatching { pagerState.scrollToPage(idx) }
+              .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
           }
           onConsumePendingTargetAyah()
         }
@@ -473,22 +480,25 @@ fun FullScreenSurahReaderScreen(
       if (!autoScrollEnabled ||
         activeAyahNum == null ||
         ayahsList.isEmpty() ||
+        pagerState.pageCount <= 0 ||
         pagerState.isScrollInProgress ||
         pendingPagerUserDrag
       ) {
         return@LaunchedEffect
       }
       val ayahIdx = ayahsList.indexOfFirst { it.numberInSurah == activeAyahNum }
-      if (ayahIdx >= 0 && ayahIdx != pagerState.currentPage) {
+      if (ayahIdx in 0 until pagerState.pageCount && ayahIdx != pagerState.currentPage) {
         val distance = kotlin.math.abs(ayahIdx - pagerState.currentPage)
-        if (distance > 2) {
-          pagerState.scrollToPage(ayahIdx)
-        } else {
-          pagerState.animateScrollToPage(
-            page = ayahIdx,
-            animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-          )
-        }
+        runCatching {
+          if (distance > 2) {
+            pagerState.scrollToPage(ayahIdx)
+          } else {
+            pagerState.animateScrollToPage(
+              page = ayahIdx,
+              animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+            )
+          }
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
       }
     }
 
@@ -1328,9 +1338,12 @@ fun FullScreenSurahReaderScreen(
                     ) {
                       FilledTonalIconButton(
                         onClick = {
-                          if (pageIndex > 0) {
+                          if (pageIndex > 0 && pageIndex - 1 < pagerState.pageCount) {
                             val prevAyah = ayahsList.getOrNull(pageIndex - 1)
-                            scope.launch { pagerState.animateScrollToPage(pageIndex - 1) }
+                            scope.launch {
+                              runCatching { pagerState.animateScrollToPage(pageIndex - 1) }
+                                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                            }
                             if (isThisSurahPlaying && playback.isPlaying && prevAyah != null) {
                               onPlayFromAyah(prevAyah.numberInSurah)
                             }
@@ -1384,9 +1397,12 @@ fun FullScreenSurahReaderScreen(
 
                       FilledTonalIconButton(
                         onClick = {
-                          if (pageIndex < ayahsList.lastIndex) {
+                          if (pageIndex < ayahsList.lastIndex && pageIndex + 1 < pagerState.pageCount) {
                             val nextAyah = ayahsList.getOrNull(pageIndex + 1)
-                            scope.launch { pagerState.animateScrollToPage(pageIndex + 1) }
+                            scope.launch {
+                              runCatching { pagerState.animateScrollToPage(pageIndex + 1) }
+                                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                            }
                             if (isThisSurahPlaying && playback.isPlaying && nextAyah != null) {
                               onPlayFromAyah(nextAyah.numberInSurah)
                             }
@@ -1445,8 +1461,13 @@ fun FullScreenSurahReaderScreen(
             if (isThisSurahPlaying && playback.reciter?.id == selectedReciter.id) {
               onReversePlayback()
             } else {
-              val prevPage = (pagerState.currentPage - 1).coerceAtLeast(0)
-              scope.launch { pagerState.animateScrollToPage(prevPage) }
+              val prevPage = (pagerState.currentPage - 1).coerceIn(0, (pagerState.pageCount - 1).coerceAtLeast(0))
+              if (prevPage < pagerState.pageCount) {
+                scope.launch {
+                  runCatching { pagerState.animateScrollToPage(prevPage) }
+                    .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                }
+              }
               val prevAyah = ayahsList.getOrNull(prevPage)?.numberInSurah ?: 1
               onPlayFromAyah(prevAyah)
             }
@@ -1456,8 +1477,13 @@ fun FullScreenSurahReaderScreen(
               onForwardPlayback()
             } else {
               val nextPage =
-                (pagerState.currentPage + 1).coerceAtMost(ayahsList.lastIndex.coerceAtLeast(0))
-              scope.launch { pagerState.animateScrollToPage(nextPage) }
+                (pagerState.currentPage + 1).coerceIn(0, (ayahsList.lastIndex).coerceAtLeast(0))
+              if (nextPage < pagerState.pageCount) {
+                scope.launch {
+                  runCatching { pagerState.animateScrollToPage(nextPage) }
+                    .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                }
+              }
               val nextAyah = ayahsList.getOrNull(nextPage)?.numberInSurah ?: 1
               onPlayFromAyah(nextAyah)
             }

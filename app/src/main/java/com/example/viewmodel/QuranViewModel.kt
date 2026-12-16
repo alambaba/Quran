@@ -561,7 +561,7 @@ class QuranViewModel(
                     if (isValidSurahPayload && curPlayback.isVisible && curPlayback.surah?.number == surahNumber) {
                         playbackController.updateSurahAyahsMetadata(surahNumber, ayahs)
                     }
-                    if (_selectedSurah.value.number == surahNumber && isValidSurahPayload && _wordByWordEnabled.value) {
+                    if (_selectedSurah.value.number == surahNumber && isValidSurahPayload) {
                         launchWordEnrichmentForSurah(surahNumber, ayahs)
                     }
                 }
@@ -601,30 +601,14 @@ class QuranViewModel(
     ) {
         if (ayahs.isEmpty()) return
         wordEnrichmentJob?.cancel()
-        val priorityAyah =
-            _pendingTargetAyah.value
-                ?: playbackState.value.takeIf { it.surah?.number == surahNumber }?.currentAyahNumber
-                ?: 1
         wordEnrichmentJob = viewModelScope.launch {
-            val withRemoteWords =
-                quranRepository.enrichSurahWordsFromQuranCom(surahNumber, ayahs)
-            val baseAyahs =
+            if (!quranRepository.surahHasRemoteWbwCached(surahNumber)) {
+                val withRemoteWords =
+                    quranRepository.enrichSurahWordsFromQuranCom(surahNumber, ayahs)
                 if (withRemoteWords != null && _selectedSurah.value.number == surahNumber) {
                     _ayahsState.value = UiState.Success(withRemoteWords)
-                    withRemoteWords
-                } else {
-                    ayahs
                 }
-            quranRepository.enrichSurahWordsWithAi(
-                surahNumber = surahNumber,
-                ayahs = baseAyahs,
-                priorityAyah = priorityAyah,
-                onBatchUpdated = { updatedList ->
-                    if (_selectedSurah.value.number == surahNumber) {
-                        _ayahsState.value = UiState.Success(updatedList)
-                    }
-                },
-            )
+            }
         }
     }
 

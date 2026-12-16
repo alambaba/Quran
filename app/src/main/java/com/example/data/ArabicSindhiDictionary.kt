@@ -89,8 +89,9 @@ object ArabicSindhiDictionary {
       }
     }
 
-    // 3. Single attached conjunction/preposition prefixes (only for words >= 4 bare chars)
-    if (bare.length >= 4) {
+    // 3. Single attached conjunction/preposition prefixes only on longer stems (>= 6 bare chars)
+    // to avoid corrupting root radicals (e.g., كتاب != ك + تاب, كبير != ك + بير).
+    if (bare.length >= 6) {
       val singlePrefixRules =
         listOf(
           "و" to { g: String -> "۽ $g" },

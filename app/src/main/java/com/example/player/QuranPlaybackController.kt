@@ -3,7 +3,9 @@ package com.example.player
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes as AndroidAudioAttributes
 import android.net.Uri
+import android.os.Bundle
 import android.os.PowerManager
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -15,9 +17,11 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.example.data.MissingElevenLabsKeyException
 import com.example.data.QuranRepository
+import com.example.data.SindhiDiacriticHelper
 import com.example.data.SurahCatalog
 import com.example.model.AudioTranslationMode
 import com.example.model.AyahItem
@@ -187,7 +191,29 @@ class QuranPlaybackController(
     }
   }
 
+  private val ttsMediaAudioAttributes: AndroidAudioAttributes by lazy {
+    AndroidAudioAttributes.Builder()
+      .setUsage(AndroidAudioAttributes.USAGE_MEDIA)
+      .setContentType(AndroidAudioAttributes.CONTENT_TYPE_MUSIC)
+      .build()
+  }
+
   private fun startServiceKeepAlive(title: String, subtitle: String) {
+    val controller = mediaController
+    if (controller != null && controller.isConnected) {
+      val args =
+        Bundle().apply {
+          putString(QuranPlaybackService.EXTRA_TITLE, title)
+          putString(QuranPlaybackService.EXTRA_SUBTITLE, subtitle)
+        }
+      runCatching {
+        controller.sendCustomCommand(
+          SessionCommand(QuranPlaybackService.CMD_START_KEEP_ALIVE, Bundle.EMPTY),
+          args,
+        )
+        return
+      }
+    }
     runCatching {
       val intent =
         Intent(appContext, QuranPlaybackService::class.java).apply {
@@ -202,12 +228,14 @@ class QuranPlaybackController(
   }
 
   private fun stopServiceKeepAlive() {
-    runCatching {
-      val intent =
-        Intent(appContext, QuranPlaybackService::class.java).apply {
-          action = QuranPlaybackService.ACTION_STOP_FOREGROUND_KEEPALIVE
-        }
-      appContext.startService(intent)
+    val controller = mediaController
+    if (controller != null && controller.isConnected) {
+      runCatching {
+        controller.sendCustomCommand(
+          SessionCommand(QuranPlaybackService.CMD_STOP_KEEP_ALIVE, Bundle.EMPTY),
+          Bundle.EMPTY,
+        )
+      }
     }
   }
 
@@ -239,6 +267,7 @@ class QuranPlaybackController(
           ttsInitTimeoutJob = null
           if (status == TextToSpeech.SUCCESS) {
             val tts = textToSpeech ?: return@launch
+            runCatching { tts.setAudioAttributes(ttsMediaAudioAttributes) }
             val preferredLocales =
               listOf(
                 Locale("sd", "PK"),
@@ -886,7 +915,6 @@ class QuranPlaybackController(
       if (activePlayer.isConnected) {
         runCatching {
           activePlayer.pause()
-          activePlayer.clearMediaItems()
           activePlayer.repeatMode = Player.REPEAT_MODE_OFF
         }
       }
@@ -947,7 +975,6 @@ class QuranPlaybackController(
       if (activePlayer.isConnected) {
         runCatching {
           activePlayer.pause()
-          activePlayer.clearMediaItems()
         }
       }
     }
@@ -1413,7 +1440,6 @@ class QuranPlaybackController(
       if (activePlayer.isConnected) {
         runCatching {
           activePlayer.pause()
-          activePlayer.clearMediaItems()
         }
       }
     }
@@ -1500,12 +1526,18 @@ class QuranPlaybackController(
       return
     }
     val targetLang = resolveTargetTranslationLanguage()
-    val translationText =
+    val rawTranslationText =
       when (targetLang) {
         TranslationLanguage.URDU -> ayah.urduText?.trim().orEmpty()
         TranslationLanguage.ENGLISH -> ayah.englishText?.trim().orEmpty()
         TranslationLanguage.SINDHI,
         TranslationLanguage.NONE -> ayah.sindhiText?.trim().orEmpty()
+      }
+    val translationText =
+      if (targetLang == TranslationLanguage.SINDHI || targetLang == TranslationLanguage.NONE) {
+        SindhiDiacriticHelper.enrichSindhiWithDiacritics(rawTranslationText, forSpeech = true)
+      } else {
+        rawTranslationText
       }
     if (translationText.isBlank()) {
       advanceAfterSindhiTts()
@@ -1737,6 +1769,7 @@ class QuranPlaybackController(
     activeUtteranceId = uttId
     val speakOutcome =
       runCatching {
+        tts.setAudioAttributes(ttsMediaAudioAttributes)
         tts.setSpeechRate(_state.value.playbackSpeed)
         tts.speak(translationText, TextToSpeech.QUEUE_FLUSH, null, uttId)
       }
@@ -1837,16 +1870,19 @@ class QuranPlaybackController(
           if (surahNum != null) ayahMediaPrefix(surahNum, ayahNumber)
           else "ayah:$ayahNumber:"
         var matchIdx = -1
-        for (i in 0 until count) {
-          val id = player.getMediaItemAt(i).mediaId
+        val liveCount = player.mediaItemCount.coerceAtMost(count)
+        for (i in 0 until liveCount) {
+          val id = runCatching { player.getMediaItemAt(i).mediaId }.getOrNull().orEmpty()
           if (id.startsWith(targetPrefix) || id.startsWith("ayah:$ayahNumber:")) {
             matchIdx = i
             break
           }
         }
-        if (matchIdx >= 0) {
+        if (matchIdx in 0 until player.mediaItemCount) {
           player.seekTo(matchIdx, 0L)
-          syncAyahFromMediaItem(player.getMediaItemAt(matchIdx), player, allowPhaseSwitch = true)
+          runCatching {
+            syncAyahFromMediaItem(player.getMediaItemAt(matchIdx), player, allowPhaseSwitch = true)
+          }
           player.play()
         } else {
           val dur = player.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L

@@ -787,9 +787,10 @@ private fun SurahCardAyahWheel(
 
   LaunchedEffect(isSurahSelected, clampedExternal) {
     if (isSurahSelected && !wheelState.isScrollInProgress && !pendingUserDrag) {
-      val targetIdx = clampedExternal - 1
-      if (centeredIndex != targetIdx) {
-        wheelState.animateScrollToItem(targetIdx)
+      val targetIdx = (clampedExternal - 1).coerceIn(0, (totalAyahs - 1).coerceAtLeast(0))
+      if (centeredIndex != targetIdx && targetIdx < totalAyahs) {
+        runCatching { wheelState.animateScrollToItem(targetIdx) }
+          .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
       }
     }
   }
@@ -916,7 +917,7 @@ private fun QariCardsHorizontalStrip(
   LaunchedEffect(selectedReciter.id, list.size) {
     if (!rowState.isScrollInProgress && !pendingRowUserDrag) {
       val idx = list.indexOfFirst { it.id == selectedReciter.id }
-      if (idx >= 0) {
+      if (idx in list.indices) {
         val visibleCenter =
           rowState.layoutInfo.visibleItemsInfo.minByOrNull { item ->
             val viewportCenter =
@@ -924,7 +925,8 @@ private fun QariCardsHorizontalStrip(
             ((item.offset + item.size / 2) - viewportCenter).absoluteValue
           }?.index
         if (visibleCenter != idx) {
-          rowState.animateScrollToItem(idx)
+          runCatching { rowState.animateScrollToItem(idx) }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
         }
       }
     }
@@ -996,7 +998,7 @@ private fun QariCardsHorizontalStrip(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth().testTag("qari_horizontal_slide_row"),
       ) {
-        items(list, key = { it.id }) { reciter ->
+        itemsIndexed(list, key = { _, rec -> rec.id }) { index, reciter ->
           val isSelected = reciter.id == selectedReciter.id
           Card(
             onClick = { onSelectReciter(reciter) },
@@ -1031,9 +1033,24 @@ private fun QariCardsHorizontalStrip(
                   verticalAlignment = Alignment.CenterVertically,
                   horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                  Surface(
+                    color =
+                      if (isSelected) LightGoldenBorder
+                      else MaterialTheme.colorScheme.secondaryContainer,
+                    shape = RoundedCornerShape(8.dp),
+                  ) {
+                    Text(
+                      text = "قاري نمبر ${index + 1}",
+                      fontSize = 11.5.sp,
+                      fontWeight = FontWeight.ExtraBold,
+                      color = if (isSelected) DeepForestEmerald else OnGoldContainer,
+                      maxLines = 1,
+                      modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                  }
                   Box(
                     modifier =
-                      Modifier.size(26.dp)
+                      Modifier.size(24.dp)
                         .clip(CircleShape)
                         .background(
                           if (isSelected) MaterialTheme.colorScheme.secondary
@@ -1045,14 +1062,16 @@ private fun QariCardsHorizontalStrip(
                       imageVector = if (reciter.isLocalCustom) Icons.Rounded.Mic else Icons.Rounded.Person,
                       contentDescription = null,
                       tint = if (isSelected) Color.White else MaterialTheme.colorScheme.primary,
-                      modifier = Modifier.size(16.dp),
+                      modifier = Modifier.size(14.dp),
                     )
                   }
                   Text(
                     text = if (reciter.isLocalCustom) "مقامي قاري رڪارڊنگ" else "مشهور قاري",
-                    fontSize = 12.5.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = OnGoldContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                   )
                 }
 

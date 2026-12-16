@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.SindhiDiacriticHelper
 import com.example.data.WordAlignmentHelper
 import com.example.model.AyahItem
 import com.example.model.AyahWordItem
@@ -266,7 +267,12 @@ fun SingleAyahWordBody(
         ayah.englishText?.takeIf { it.isNotBlank() } ?: "English translation not available"
       TranslationLanguage.SINDHI,
       TranslationLanguage.NONE ->
-        ayah.sindhiText?.takeIf { it.isNotBlank() } ?: "سنڌي ترجمو دستياب نه ٿي سگهيو"
+        remember(ayah.sindhiText) {
+          ayah.sindhiText
+            ?.takeIf { it.isNotBlank() }
+            ?.let { SindhiDiacriticHelper.enrichSindhiWithDiacritics(it, forSpeech = false) }
+            ?: "سنڌي ترجمو دستياب نه ٿي سگهيو"
+        }
     }
 
   val translationFamily =
@@ -281,7 +287,7 @@ fun SingleAyahWordBody(
       TranslationLanguage.URDU -> 1.65f
       TranslationLanguage.ENGLISH -> 1.38f
       TranslationLanguage.SINDHI,
-      TranslationLanguage.NONE -> 1.42f
+      TranslationLanguage.NONE -> 1.62f
     }
   val translationDirection =
     if (effectiveTranslationLang == TranslationLanguage.ENGLISH) TextDirection.Ltr
@@ -1094,13 +1100,16 @@ fun AyahDetailsBottomSheet(
               Text(
                 text =
                   buildUnderlinedWordsText(
-                    ayah.sindhiText?.takeIf { it.isNotBlank() } ?: "سنڌي ترجمو دستياب ناهي",
+                    ayah.sindhiText
+                      ?.takeIf { it.isNotBlank() }
+                      ?.let { SindhiDiacriticHelper.enrichSindhiWithDiacritics(it, forSpeech = false) }
+                      ?: "سنڌي ترجمو دستياب ناهي",
                     underlineWordsEnabled,
                   ),
                 style = TextStyle(textDirection = TextDirection.Rtl),
                 fontFamily = NotoSindhiFontFamily,
                 fontSize = 18.sp,
-                lineHeight = 28.sp,
+                lineHeight = 32.sp,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.fillMaxWidth(),
               )
