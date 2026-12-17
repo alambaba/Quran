@@ -55,15 +55,27 @@ internal object SindhiQuranLexicon {
       "وَلَا" to "۽ نه",
       "الضَّالِّينَ" to "گمراهه ٿيل",
       "وَقَالُوا" to "۽ انهن چيو",
+      "وَقَالُوا۟" to "۽ انهن چيو",
+      "قَالُوا" to "انهن چيو",
+      "قَالُوا۟" to "انهن چيو",
+      "وَقَالَ" to "۽ هن چيو",
+      "قَالَ" to "هن چيو",
       "لَنْ" to "هرگز نه",
+      "لَن" to "هرگز نه",
       "نُؤْمِنَ" to "اسين ايمان آڻيون",
-      "حَتَّي" to "جيستائين",
+      "نُّؤْمِنَ" to "اسين ايمان آڻيون",
+      "حَتَّىٰ" to "جيستائين",
+      "حَتَّى" to "جيستائين",
+      "حَتّي" to "جيستائين",
       "تَفْجُرَ" to "تون جاري ڪرين",
       "تُفَجِّرَ" to "تون جاري ڪرين",
       "لَنَا" to "اسان لاءِ",
       "مِنَ" to "مان",
       "الْأَرْضِ" to "زمين",
+      "ٱلْأَرْضِ" to "زمين",
       "يَنبُوعًا" to "چشمو",
+      "يَنۢبُوعًا" to "چشمو",
+      "يَنْبُوعًا" to "چشمو",
       "الْجَنَّةِ" to "بهشت",
       "الْجِنَّةِ" to "جنن مان",
       "مَنْ" to "جيڪو / ڪير",
@@ -234,13 +246,28 @@ internal object SindhiQuranLexicon {
     // Contextual prepositions/pronouns verified by English gloss
     if (bare == "لك") {
       return when {
-        enLower.contains("in you") -> "توتي"
+        enLower.contains("in you") || enLower.contains("believe") -> "توتي"
         enLower.contains("upon you") -> "تو تي"
         else -> "تنهنجي لاءِ"
       }
     }
     if (bare == "لكم") {
-      return if (enLower.contains("in you")) "توهان تي" else "توهان لاءِ"
+      return if (enLower.contains("in you") || enLower.contains("believe")) "توهان تي" else "توهان لاءِ"
+    }
+    if (bare == "لنا") {
+      return "اسان لاءِ"
+    }
+    if (bare == "تفجر" || bare == "تفجرا") {
+      return "تون جاري ڪرين"
+    }
+    if (bare == "ينبوعا" || bare == "ينبوع") {
+      return "چشمو"
+    }
+    if (bare == "الارض") {
+      return "زمين"
+    }
+    if (bare == "حتي") {
+      return "جيستائين"
     }
     if (bare == "عليه" && enLower.contains("against")) {
       return "ان جي خلاف"

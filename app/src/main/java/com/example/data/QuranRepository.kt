@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.content.Context
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import com.example.BuildConfig
 import com.example.ai.QuranSindhiWordTranslator
@@ -14,6 +15,8 @@ import com.example.data.local.QuranDao
 import com.example.data.local.QuranDatabase
 import com.example.data.remote.ElevenLabsTtsRequest
 import com.example.data.remote.ElevenLabsVoiceSettings
+import com.example.data.remote.Mp3QuranAyahTimingDto
+import com.example.data.remote.Mp3QuranTimingReadDto
 import com.example.data.remote.QuranComWordDto
 import com.example.data.remote.QuranNetworkClients
 import com.example.model.AudioTranslationMode
@@ -27,6 +30,7 @@ import com.example.model.FavoriteRecitation
 import com.example.model.ReaderDisplayMode
 import com.example.model.RecitationBookmark
 import com.example.model.Reciter
+import com.example.model.ReciterAudioSegment
 import com.example.model.SurahInfo
 import com.example.model.TranslationLanguage
 import com.google.firebase.Timestamp
@@ -45,6 +49,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import org.json.JSONArray
@@ -97,8 +103,18 @@ class QuranRepository(
   }
 
   private val recitersCacheFile: File by lazy {
-    File(context.applicationContext.filesDir, "cached_reciters_v1.json")
+    File(context.applicationContext.filesDir, "cached_reciters_v2.json")
   }
+
+  private val timingReadsCacheFile: File by lazy {
+    File(context.applicationContext.filesDir, "cached_ayat_timing_reads_v1.json")
+  }
+
+  private val timingReadsMutex = Mutex()
+  @Volatile
+  private var timingReadsMemoryCache: List<Mp3QuranTimingReadDto>? = null
+
+  private val surahDurationMemoryCache = ConcurrentHashMap<String, Long>()
 
   private val surahAyahsMemoryCache = ConcurrentHashMap<Int, List<AyahItem>>()
 
@@ -256,10 +272,12 @@ class QuranRepository(
     if (!saved.isNullOrBlank()) {
       return AudioTranslationMode.fromCode(saved)
     }
-    if (isUseElevenLabsForSindhi() && getSelectedElevenLabsVoiceId().isNotBlank()) {
-      return AudioTranslationMode.ARABIC_THEN_SINDHI
+    return when (getPreferredLanguage()) {
+      TranslationLanguage.URDU -> AudioTranslationMode.ARABIC_THEN_URDU
+      TranslationLanguage.ENGLISH -> AudioTranslationMode.ARABIC_THEN_ENGLISH
+      TranslationLanguage.SINDHI -> AudioTranslationMode.ARABIC_THEN_SINDHI
+      TranslationLanguage.NONE -> AudioTranslationMode.ARABIC_ONLY
     }
-    return AudioTranslationMode.ARABIC_ONLY
   }
 
   fun setAudioMode(mode: AudioTranslationMode) {
@@ -793,6 +811,85 @@ class QuranRepository(
       }
     }
 
+  private fun normalizeServerUrl(url: String): String =
+    url.trim().trimEnd('/').lowercase()
+
+  private suspend fun fetchOrLoadTimingReads(): List<Mp3QuranTimingReadDto> =
+    withContext(Dispatchers.IO) {
+      timingReadsMemoryCache?.let { return@withContext it }
+      timingReadsMutex.withLock {
+        timingReadsMemoryCache?.let { return@withLock it }
+        val sevenDaysMs = 7L * 24L * 60L * 60L * 1000L
+        val diskReads = loadTimingReadsFromDisk()
+        val cacheAgeMs = System.currentTimeMillis() - timingReadsCacheFile.lastModified()
+        if (diskReads.isNotEmpty() && cacheAgeMs in 0L..sevenDaysMs) {
+          timingReadsMemoryCache = diskReads
+          return@withLock diskReads
+        }
+        val fetched =
+          try {
+            QuranNetworkClients.mp3QuranApi.getAyatTimingReads()
+              .filter { it.id > 0 && it.folderUrl.isNotBlank() }
+          } catch (e: CancellationException) {
+            throw e
+          } catch (_: Exception) {
+            emptyList()
+          }
+        if (fetched.isNotEmpty()) {
+          saveTimingReadsToDisk(fetched)
+          timingReadsMemoryCache = fetched
+          fetched
+        } else {
+          if (diskReads.isNotEmpty()) {
+            timingReadsMemoryCache = diskReads
+          }
+          diskReads
+        }
+      }
+    }
+
+  private fun loadTimingReadsFromDisk(): List<Mp3QuranTimingReadDto> {
+    if (!timingReadsCacheFile.exists() || timingReadsCacheFile.length() <= 0L) return emptyList()
+    return runCatching {
+      val arr = JSONArray(timingReadsCacheFile.readText())
+      buildList {
+        for (i in 0 until arr.length()) {
+          val obj = arr.optJSONObject(i) ?: continue
+          val id = obj.optInt("id", 0)
+          val folderUrl = obj.optString("folderUrl").trim()
+          if (id > 0 && folderUrl.isNotBlank()) {
+            add(
+              Mp3QuranTimingReadDto(
+                id = id,
+                name = obj.optString("name"),
+                rewaya = obj.optString("rewaya"),
+                folderUrl = folderUrl,
+              )
+            )
+          }
+        }
+      }
+    }.getOrDefault(emptyList())
+  }
+
+  private fun saveTimingReadsToDisk(reads: List<Mp3QuranTimingReadDto>) {
+    if (reads.isEmpty()) return
+    runCatching {
+      val arr = JSONArray()
+      reads.forEach { read ->
+        arr.put(
+          JSONObject().apply {
+            put("id", read.id)
+            put("name", read.name)
+            put("rewaya", read.rewaya)
+            put("folderUrl", read.folderUrl)
+          }
+        )
+      }
+      timingReadsCacheFile.writeText(arr.toString())
+    }
+  }
+
   private fun loadCachedRemoteReciters(): List<Reciter> {
     if (!recitersCacheFile.exists() || recitersCacheFile.length() <= 0L) return emptyList()
     return runCatching {
@@ -814,6 +911,7 @@ class QuranRepository(
                 }
               }
             }.ifEmpty { (1..114).toSet() }
+          val moshafId = obj.optInt("moshafId", 0).takeIf { it > 0 }
           add(
             Reciter(
               id = id,
@@ -822,6 +920,7 @@ class QuranRepository(
               serverUrl = serverUrl,
               availableSurahs = surahSet,
               countrySindhi = obj.optString("countrySindhi").ifBlank { "عالم اسلام" },
+              moshafId = moshafId,
             )
           )
         }
@@ -842,6 +941,7 @@ class QuranRepository(
             put("serverUrl", reciter.serverUrl)
             put("countrySindhi", reciter.countrySindhi)
             put("availableSurahs", JSONArray(reciter.availableSurahs.sorted()))
+            reciter.moshafId?.let { put("moshafId", it) }
           }
         )
       }
@@ -861,10 +961,32 @@ class QuranRepository(
       }
 
       try {
-        val response = QuranNetworkClients.mp3QuranApi.getReciters(language = "ar")
+        val (response, timingReads) = coroutineScope {
+          val recitersDef = async { QuranNetworkClients.mp3QuranApi.getReciters(language = "ar") }
+          val readsDef = async { fetchOrLoadTimingReads() }
+          recitersDef.await() to readsDef.await()
+        }
+        val timingReadIds = timingReads.map { it.id }.toSet()
+        val folderUrlToReadId = timingReads.associate { normalizeServerUrl(it.folderUrl) to it.id }
+
         val remoteReciters =
           response.reciters.mapNotNull { dto ->
-            val moshaf = dto.moshaf.firstOrNull { it.server.isNotBlank() } ?: return@mapNotNull null
+            val validMoshafs = dto.moshaf.filter { it.server.isNotBlank() }
+            val moshaf =
+              validMoshafs.maxByOrNull { candidate ->
+                val surahCount =
+                  candidate.surahList.split(",").count { it.trim().toIntOrNull() != null }
+                val hasTiming =
+                  candidate.id in timingReadIds ||
+                    normalizeServerUrl(candidate.server) in folderUrlToReadId
+                val isHafs = candidate.name.contains("حفص")
+                val isMurattal = candidate.name.contains("مرتل")
+                (if (hasTiming) 10_000 else 0) +
+                  (if (isHafs) 1_000 else 0) +
+                  (if (isMurattal) 500 else 0) +
+                  surahCount
+              } ?: return@mapNotNull null
+
             val surahSet =
               moshaf.surahList
                 .split(",")
@@ -872,6 +994,9 @@ class QuranRepository(
                 .filter { it in 1..114 }
                 .toSet()
                 .ifEmpty { (1..114).toSet() }
+            val resolvedMoshafId =
+              folderUrlToReadId[normalizeServerUrl(moshaf.server)]
+                ?: moshaf.id.takeIf { it > 0 }
             Reciter(
               id = "mp3_${dto.id}",
               name = dto.name.trim(),
@@ -879,6 +1004,7 @@ class QuranRepository(
               serverUrl = moshaf.server.trim(),
               availableSurahs = surahSet,
               countrySindhi = inferReciterCountry(dto.name),
+              moshafId = resolvedMoshafId,
             )
           }
         if (remoteReciters.isEmpty()) {
@@ -1355,21 +1481,31 @@ class QuranRepository(
     return null
   }
 
-  private fun loadCachedUrlMap(reciterId: String, surahNumber: Int): Map<Int, String> {
-    val file = File(ayahUrlMapCacheDir, "${safeToken(reciterId)}_${surahNumber}.json")
+  private fun loadCachedUrlMap(reciter: Reciter, surahNumber: Int): Map<Int, String> {
+    val file = File(ayahUrlMapCacheDir, "${safeToken(reciter.id)}_${surahNumber}.json")
     if (!file.exists() || file.length() <= 0L) return emptyMap()
-    return runCatching {
-      val json = JSONObject(file.readText())
-      buildMap {
-        val keys = json.keys()
-        while (keys.hasNext()) {
-          val k = keys.next()
-          val ayahNum = k.toIntOrNull() ?: continue
-          val url = json.optString(k).trim()
-          if (url.isNotEmpty()) put(ayahNum, url)
+    val loaded =
+      runCatching {
+        val json = JSONObject(file.readText())
+        buildMap {
+          val keys = json.keys()
+          while (keys.hasNext()) {
+            val k = keys.next()
+            val ayahNum = k.toIntOrNull() ?: continue
+            val url = json.optString(k).trim()
+            if (url.isNotEmpty()) put(ayahNum, url)
+          }
         }
-      }
-    }.getOrDefault(emptyMap())
+      }.getOrDefault(emptyMap())
+    // Purge stale cache entries that accidentally stored Alafasy URLs for a different reciter
+    if (loaded.isNotEmpty() &&
+      !SurahCatalog.isAlafasyReciter(reciter) &&
+      loaded.values.any { it.contains("ar.alafasy", ignoreCase = true) || it.contains("Alafasy_", ignoreCase = true) }
+    ) {
+      runCatching { file.delete() }
+      return emptyMap()
+    }
+    return loaded
   }
 
   private fun persistCachedUrlMap(reciterId: String, surahNumber: Int, map: Map<Int, String>) {
@@ -1393,6 +1529,440 @@ class QuranRepository(
       } ?: url
     }
 
+  fun getAutoCachedSurahFileIfExists(
+    reciterId: String,
+    surahNumber: Int,
+  ): File? {
+    val surahPadded = surahNumber.toString().padStart(3, '0')
+    val autoFile = File(autoSurahAudioDir, "${safeToken(reciterId)}_${surahPadded}.mp3")
+    if (isValidAudioFile(autoFile)) return autoFile
+    if (autoFile.exists()) runCatching { autoFile.delete() }
+    return null
+  }
+
+  private suspend fun resolveTimingReadId(reciter: Reciter): Int? {
+    reciter.moshafId?.takeIf { it > 0 }?.let { return it }
+    val reads = fetchOrLoadTimingReads()
+    if (reciter.serverUrl.isNotBlank()) {
+      val norm = normalizeServerUrl(reciter.serverUrl)
+      reads.firstOrNull { normalizeServerUrl(it.folderUrl) == norm }?.let { return it.id }
+    }
+    val numericId = reciter.id.removePrefix("mp3_").toIntOrNull()
+    if (numericId != null && numericId > 0) {
+      reads.firstOrNull { it.id == numericId }?.let { return it.id }
+    }
+    return null
+  }
+
+  private fun timingCacheFile(readId: Int, surahNumber: Int): File =
+    File(ayahUrlMapCacheDir, "timing_${readId}_${surahNumber}_v1.json")
+
+  private fun loadCachedAyatTimings(readId: Int, surahNumber: Int): List<Mp3QuranAyahTimingDto> {
+    val file = timingCacheFile(readId, surahNumber)
+    if (!file.exists() || file.length() <= 0L) return emptyList()
+    return runCatching {
+      val arr = JSONArray(file.readText())
+      buildList {
+        for (i in 0 until arr.length()) {
+          val obj = arr.optJSONObject(i) ?: continue
+          val ayah = obj.optInt("ayah", 0)
+          val start =
+            if (obj.has("start")) obj.optLong("start", -1L)
+            else obj.optLong("start_time", -1L)
+          val end =
+            if (obj.has("end")) obj.optLong("end", -1L)
+            else obj.optLong("end_time", -1L)
+          if (ayah >= 1 && start >= 0L && end > start) {
+            add(Mp3QuranAyahTimingDto(ayah = ayah, startTime = start, endTime = end))
+          }
+        }
+      }.sortedBy { it.ayah }
+    }.getOrDefault(emptyList())
+  }
+
+  private fun saveCachedAyatTimings(
+    readId: Int,
+    surahNumber: Int,
+    timings: List<Mp3QuranAyahTimingDto>,
+  ) {
+    if (timings.isEmpty()) return
+    runCatching {
+      val arr = JSONArray()
+      timings.forEach { dto ->
+        arr.put(
+          JSONObject().apply {
+            put("ayah", dto.ayah)
+            put("start", dto.startTime)
+            put("end", dto.endTime)
+          }
+        )
+      }
+      timingCacheFile(readId, surahNumber).writeText(arr.toString())
+    }
+  }
+
+  private suspend fun loadOrFetchAyatTimings(
+    surahNumber: Int,
+    readId: Int,
+  ): List<Mp3QuranAyahTimingDto> =
+    withContext(Dispatchers.IO) {
+      val cached = loadCachedAyatTimings(readId, surahNumber)
+      if (cached.isNotEmpty()) return@withContext cached
+      try {
+        val fetched =
+          QuranNetworkClients.mp3QuranApi.getAyatTimings(surahNumber, readId)
+            .filter { it.ayah >= 1 && it.endTime > it.startTime }
+            .sortedBy { it.ayah }
+        if (fetched.isNotEmpty()) {
+          saveCachedAyatTimings(readId, surahNumber, fetched)
+        }
+        fetched
+      } catch (e: CancellationException) {
+        throw e
+      } catch (_: Exception) {
+        emptyList()
+      }
+    }
+
+  private fun timingsToSegmentMap(
+    timings: List<Mp3QuranAyahTimingDto>,
+    sourceUrl: String,
+    surahNumber: Int,
+    ayahs: List<AyahItem>,
+  ): Map<Int, ReciterAudioSegment> {
+    if (timings.isEmpty() || sourceUrl.isBlank()) return emptyMap()
+    val byAyah = timings.associateBy { it.ayah }
+    val targetAyahNums =
+      if (ayahs.isNotEmpty()) ayahs.map { it.numberInSurah }
+      else (1..SurahCatalog.findSurah(surahNumber).ayahCount).toList()
+
+    val result = mutableMapOf<Int, ReciterAudioSegment>()
+    targetAyahNums.forEach { ayahNum ->
+      val exact = byAyah[ayahNum]
+      if (exact != null && exact.endTime > exact.startTime) {
+        result[ayahNum] =
+          ReciterAudioSegment(
+            url = sourceUrl,
+            clipStartMs = exact.startTime.coerceAtLeast(0L),
+            clipEndMs = exact.endTime,
+          )
+      }
+    }
+    // Fill any gap ayahs by interpolating between neighboring known timings
+    if (result.size in 1 until targetAyahNums.size) {
+      targetAyahNums.forEach { ayahNum ->
+        if (ayahNum !in result) {
+          val prev = timings.lastOrNull { it.ayah < ayahNum }
+          val next = timings.firstOrNull { it.ayah > ayahNum }
+          val start = prev?.endTime ?: 0L
+          val end = next?.startTime ?: (start + 4000L)
+          if (end > start) {
+            result[ayahNum] =
+              ReciterAudioSegment(
+                url = sourceUrl,
+                clipStartMs = start.coerceAtLeast(0L),
+                clipEndMs = end,
+              )
+          }
+        }
+      }
+    }
+    return result
+  }
+
+  private suspend fun probeAudioDurationMs(
+    reciterId: String,
+    surahNumber: Int,
+    sourceUrl: String,
+  ): Long =
+    withContext(Dispatchers.IO) {
+      if (sourceUrl.isBlank()) return@withContext 0L
+      val cacheKey = "${safeToken(reciterId)}_${surahNumber}"
+      surahDurationMemoryCache[cacheKey]?.let { if (it > 0L) return@withContext it }
+      val durFile = File(ayahUrlMapCacheDir, "${cacheKey}_dur_v1.txt")
+      if (durFile.exists()) {
+        val saved = runCatching { durFile.readText().trim().toLong() }.getOrDefault(0L)
+        if (saved > 0L) {
+          surahDurationMemoryCache[cacheKey] = saved
+          return@withContext saved
+        }
+      }
+
+      val retriever = MediaMetadataRetriever()
+      val measuredMs =
+        runCatching {
+          when {
+            sourceUrl.startsWith("file://") -> {
+              val path = Uri.parse(sourceUrl).path.orEmpty()
+              if (path.isNotBlank()) retriever.setDataSource(path)
+            }
+            File(sourceUrl).exists() -> retriever.setDataSource(sourceUrl)
+            else -> retriever.setDataSource(sourceUrl, hashMapOf("User-Agent" to "QuranVision/1.0 (Android)"))
+          }
+          retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+            ?.toLongOrNull()
+            ?.coerceAtLeast(0L)
+            ?: 0L
+        }.getOrDefault(0L)
+      runCatching { retriever.release() }
+
+      if (measuredMs > 0L) {
+        surahDurationMemoryCache[cacheKey] = measuredMs
+        runCatching { durFile.writeText(measuredMs.toString()) }
+      }
+      measuredMs
+    }
+
+  fun buildWeightedSegmentsFromDuration(
+    sourceUrl: String,
+    surahNumber: Int,
+    durationMs: Long,
+    ayahs: List<AyahItem>,
+  ): Map<Int, ReciterAudioSegment> {
+    if (sourceUrl.isBlank() || durationMs <= 0L || ayahs.isEmpty()) return emptyMap()
+    val ordered = ayahs.sortedBy { it.numberInSurah }
+    val weights = DoubleArray(ordered.size)
+    var totalWeight = 0.0
+    ordered.forEachIndexed { idx, ayah ->
+      var letterWeight = 0.0
+      for (ch in ayah.arabicText) {
+        when {
+          ch.isWhitespace() -> letterWeight += 0.35
+          ch == '\u0651' || ch == '\u0653' || ch == '\u0670' -> letterWeight += 1.6
+          ch == '\u0627' || ch == '\u0648' || ch == '\u064A' || ch == '\u0649' -> letterWeight += 1.25
+          ch in '\u0621'..'\u064A' -> letterWeight += 1.0
+        }
+      }
+      letterWeight = letterWeight.coerceAtLeast(4.0)
+      val openingWeight =
+        when {
+          idx == 0 && surahNumber == 1 -> 16.0
+          idx == 0 && surahNumber != 9 -> 34.0
+          else -> 0.0
+        }
+      val w = (letterWeight + 12.0 + openingWeight).coerceAtLeast(14.0)
+      weights[idx] = w
+      totalWeight += w
+    }
+    if (totalWeight <= 0.0) return emptyMap()
+
+    val result = mutableMapOf<Int, ReciterAudioSegment>()
+    var running = 0.0
+    ordered.forEachIndexed { idx, ayah ->
+      val startMs = ((running / totalWeight) * durationMs).toLong().coerceIn(0L, durationMs)
+      running += weights[idx]
+      val endMs =
+        if (idx == ordered.lastIndex) durationMs
+        else ((running / totalWeight) * durationMs).toLong().coerceIn(startMs + 250L, durationMs)
+      if (endMs > startMs) {
+        result[ayah.numberInSurah] =
+          ReciterAudioSegment(
+            url = sourceUrl,
+            clipStartMs = startMs,
+            clipEndMs = endMs,
+          )
+      }
+    }
+    return result
+  }
+
+  private fun resolveSurahSourceUri(
+    reciter: Reciter,
+    surahNumber: Int,
+    localAudioPath: String? = null,
+  ): String {
+    val validLocal =
+      localAudioPath?.takeIf { it.isNotBlank() && isValidAudioFile(File(it)) }
+        ?: getLocalQariSurahAudioPath(reciter.id, surahNumber)?.takeIf { isValidAudioFile(File(it)) }
+        ?: getAutoCachedSurahFileIfExists(reciter.id, surahNumber)?.absolutePath
+    return if (validLocal != null) {
+      Uri.fromFile(File(validLocal)).toString()
+    } else {
+      reciter.surahAudioUrl(surahNumber)
+    }
+  }
+
+  suspend fun resolveSingleAyahAudioSegment(
+    surahNumber: Int,
+    ayahNumber: Int,
+    globalNumber: Int,
+    reciter: Reciter,
+    localAudioPath: String? = null,
+  ): ReciterAudioSegment? =
+    withContext(Dispatchers.IO) {
+      if (reciter.isLocalCustom || reciter.id.startsWith("local_qari_")) {
+        getLocalQariAudioMap(reciter.id, surahNumber)[ayahNumber]?.let {
+          return@withContext ReciterAudioSegment(url = it)
+        }
+        val localSurah =
+          localAudioPath?.takeIf { isValidAudioFile(File(it)) }
+            ?: getLocalQariSurahAudioPath(reciter.id, surahNumber)?.takeIf { isValidAudioFile(File(it)) }
+        if (localSurah != null) {
+          val ayahs = fetchSurahAyahs(surahNumber).getOrNull().orEmpty()
+          val dur = probeAudioDurationMs(reciter.id, surahNumber, localSurah)
+          if (dur > 0L && ayahs.isNotEmpty()) {
+            return@withContext buildWeightedSegmentsFromDuration(
+              sourceUrl = Uri.fromFile(File(localSurah)).toString(),
+              surahNumber = surahNumber,
+              durationMs = dur,
+              ayahs = ayahs,
+            )[ayahNumber]
+          }
+        }
+        return@withContext null
+      }
+
+      getAutoCachedAyahFileIfExists(reciter.id, surahNumber, ayahNumber)?.let { localFile ->
+        return@withContext ReciterAudioSegment(url = Uri.fromFile(localFile).toString())
+      }
+
+      val diskUrl = loadCachedUrlMap(reciter, surahNumber)[ayahNumber]
+      if (!diskUrl.isNullOrBlank()) {
+        return@withContext ReciterAudioSegment(url = diskUrl)
+      }
+
+      SurahCatalog.directAyahAudioUrl(
+        reciter = reciter,
+        surahNumber = surahNumber,
+        ayahNumber = ayahNumber,
+        globalNumber = globalNumber,
+      )?.let { directUrl ->
+        return@withContext ReciterAudioSegment(url = directUrl)
+      }
+
+      val sourceUri = resolveSurahSourceUri(reciter, surahNumber, localAudioPath)
+      val readId = resolveTimingReadId(reciter)
+      if (readId != null && sourceUri.isNotBlank()) {
+        val timings = loadOrFetchAyatTimings(surahNumber, readId)
+        val exact = timings.firstOrNull { it.ayah == ayahNumber && it.endTime > it.startTime }
+        if (exact != null) {
+          return@withContext ReciterAudioSegment(
+            url = sourceUri,
+            clipStartMs = exact.startTime.coerceAtLeast(0L),
+            clipEndMs = exact.endTime,
+          )
+        }
+      }
+
+      if (sourceUri.isNotBlank()) {
+        val dur = probeAudioDurationMs(reciter.id, surahNumber, sourceUri)
+        if (dur > 0L) {
+          val ayahs = fetchSurahAyahs(surahNumber).getOrNull().orEmpty()
+          if (ayahs.isNotEmpty()) {
+            buildWeightedSegmentsFromDuration(sourceUri, surahNumber, dur, ayahs)[ayahNumber]?.let {
+              return@withContext it
+            }
+          }
+        }
+      }
+      null
+    }
+
+  suspend fun fetchReciterAyahAudioSegments(
+    surahNumber: Int,
+    reciter: Reciter,
+    ayahs: List<AyahItem>,
+    localAudioPath: String? = null,
+  ): Map<Int, ReciterAudioSegment> =
+    withContext(Dispatchers.IO) {
+      if (reciter.isLocalCustom || reciter.id.startsWith("local_qari_")) {
+        val perAyah = getLocalQariAudioMap(reciter.id, surahNumber)
+        val localSurah =
+          localAudioPath?.takeIf { isValidAudioFile(File(it)) }
+            ?: getLocalQariSurahAudioPath(reciter.id, surahNumber)?.takeIf { isValidAudioFile(File(it)) }
+        if (perAyah.isNotEmpty() && (localSurah == null || ayahs.all { it.numberInSurah in perAyah })) {
+          return@withContext perAyah.mapValues { (_, u) -> ReciterAudioSegment(url = u) }
+        }
+        val weighted =
+          if (localSurah != null && ayahs.isNotEmpty()) {
+            val dur = probeAudioDurationMs(reciter.id, surahNumber, localSurah)
+            buildWeightedSegmentsFromDuration(
+              sourceUrl = Uri.fromFile(File(localSurah)).toString(),
+              surahNumber = surahNumber,
+              durationMs = dur,
+              ayahs = ayahs,
+            )
+          } else {
+            emptyMap()
+          }
+        return@withContext weighted + perAyah.mapValues { (_, u) -> ReciterAudioSegment(url = u) }
+      }
+
+      // 1. Auto-cached / direct per-ayah URLs (EveryAyah or verified AlQuranCloud edition)
+      val everyAyahFolder = SurahCatalog.resolveEveryAyahFolder(reciter)
+      if (!everyAyahFolder.isNullOrBlank()) {
+        val surahPadded = surahNumber.toString().padStart(3, '0')
+        val generatedMap =
+          ayahs.associate { ayah ->
+            val ayahPadded = ayah.numberInSurah.toString().padStart(3, '0')
+            ayah.numberInSurah to "https://everyayah.com/data/$everyAyahFolder/${surahPadded}${ayahPadded}.mp3"
+          }
+        persistCachedUrlMap(reciter.id, surahNumber, generatedMap)
+        return@withContext resolveCachedAyahUrls(reciter.id, surahNumber, generatedMap)
+          .mapValues { (_, u) -> ReciterAudioSegment(url = u) }
+      }
+
+      val edition = SurahCatalog.resolveAyahEdition(reciter)
+      if (!edition.isNullOrBlank()) {
+        val directEditionMap =
+          ayahs.associate { ayah ->
+            val gNum =
+              if (ayah.globalNumber > 0) ayah.globalNumber
+              else SurahCatalog.globalAyahNumber(surahNumber, ayah.numberInSurah)
+            ayah.numberInSurah to "https://cdn.islamic.network/quran/audio/128/$edition/$gNum.mp3"
+          }
+        persistCachedUrlMap(reciter.id, surahNumber, directEditionMap)
+        return@withContext resolveCachedAyahUrls(reciter.id, surahNumber, directEditionMap)
+          .mapValues { (_, u) -> ReciterAudioSegment(url = u) }
+      }
+
+      val diskMap = loadCachedUrlMap(reciter, surahNumber)
+      if (
+        diskMap.isNotEmpty() &&
+        ayahs.isNotEmpty() &&
+        ayahs.all { !diskMap[it.numberInSurah].isNullOrBlank() }
+      ) {
+        return@withContext resolveCachedAyahUrls(reciter.id, surahNumber, diskMap)
+          .mapValues { (_, u) -> ReciterAudioSegment(url = u) }
+      }
+
+      // 2. Official mp3quran ayat_timing API (exact per-ayah timestamps on the Qari's own MP3)
+      val sourceUri = resolveSurahSourceUri(reciter, surahNumber, localAudioPath)
+      val readId = resolveTimingReadId(reciter)
+      if (readId != null && sourceUri.isNotBlank()) {
+        val timings = loadOrFetchAyatTimings(surahNumber, readId)
+        val timingSegments = timingsToSegmentMap(timings, sourceUri, surahNumber, ayahs)
+        if (timingSegments.isNotEmpty()) {
+          return@withContext timingSegments
+        }
+      }
+
+      // 3. Weighted full-surah clipping fallback on the Qari's own MP3 / downloaded local file
+      if (sourceUri.isNotBlank() && ayahs.isNotEmpty()) {
+        val dur = probeAudioDurationMs(reciter.id, surahNumber, sourceUri)
+        val weighted = buildWeightedSegmentsFromDuration(sourceUri, surahNumber, dur, ayahs)
+        if (weighted.isNotEmpty()) {
+          return@withContext weighted
+        }
+      }
+
+      // 4. Genuine Alafasy fallback ONLY for Alafasy reciter
+      if (SurahCatalog.isAlafasyReciter(reciter)) {
+        val fallbackMap =
+          ayahs.associate { ayah ->
+            val gNum =
+              if (ayah.globalNumber > 0) ayah.globalNumber
+              else SurahCatalog.globalAyahNumber(surahNumber, ayah.numberInSurah)
+            ayah.numberInSurah to "https://cdn.islamic.network/quran/audio/128/ar.alafasy/$gNum.mp3"
+          }
+        persistCachedUrlMap(reciter.id, surahNumber, fallbackMap)
+        resolveCachedAyahUrls(reciter.id, surahNumber, fallbackMap)
+          .mapValues { (_, u) -> ReciterAudioSegment(url = u) }
+      } else {
+        emptyMap()
+      }
+    }
+
   fun resolveSingleAyahAudioUrl(
     surahNumber: Int,
     ayahNumber: Int,
@@ -1405,7 +1975,7 @@ class QuranRepository(
     getAutoCachedAyahFileIfExists(reciter.id, surahNumber, ayahNumber)?.let { localFile ->
       return Uri.fromFile(localFile).toString()
     }
-    val diskUrl = loadCachedUrlMap(reciter.id, surahNumber)[ayahNumber]
+    val diskUrl = loadCachedUrlMap(reciter, surahNumber)[ayahNumber]
     if (!diskUrl.isNullOrBlank()) return diskUrl
     return SurahCatalog.directAyahAudioUrl(
       reciter = reciter,
@@ -1420,56 +1990,9 @@ class QuranRepository(
     reciter: Reciter,
     ayahs: List<AyahItem>,
   ): Map<Int, String> =
-    withContext(Dispatchers.IO) {
-      if (reciter.isLocalCustom || reciter.id.startsWith("local_qari_")) {
-        return@withContext getLocalQariAudioMap(reciter.id, surahNumber)
-      }
-
-      val diskMap = loadCachedUrlMap(reciter.id, surahNumber)
-      if (
-        diskMap.isNotEmpty() &&
-        ayahs.isNotEmpty() &&
-        ayahs.all { !diskMap[it.numberInSurah].isNullOrBlank() }
-      ) {
-        return@withContext resolveCachedAyahUrls(reciter.id, surahNumber, diskMap)
-      }
-
-      // Compute ayah URLs locally in 0ms whenever reciter EveryAyah folder or edition is known
-      val everyAyahFolder = SurahCatalog.resolveEveryAyahFolder(reciter)
-      if (!everyAyahFolder.isNullOrBlank()) {
-        val surahPadded = surahNumber.toString().padStart(3, '0')
-        val generatedMap =
-          ayahs.associate { ayah ->
-            val ayahPadded = ayah.numberInSurah.toString().padStart(3, '0')
-            ayah.numberInSurah to "https://everyayah.com/data/$everyAyahFolder/${surahPadded}${ayahPadded}.mp3"
-          }
-        persistCachedUrlMap(reciter.id, surahNumber, generatedMap)
-        return@withContext resolveCachedAyahUrls(reciter.id, surahNumber, generatedMap)
-      }
-
-      val edition = SurahCatalog.resolveAyahEdition(reciter)
-      if (!edition.isNullOrBlank()) {
-        val directEditionMap =
-          ayahs.associate { ayah ->
-            ayah.numberInSurah to
-              "https://cdn.islamic.network/quran/audio/128/$edition/${ayah.globalNumber}.mp3"
-          }
-        persistCachedUrlMap(reciter.id, surahNumber, directEditionMap)
-        return@withContext resolveCachedAyahUrls(reciter.id, surahNumber, directEditionMap)
-      }
-
-      if (reciter.id == "afs" || reciter.serverUrl.isBlank()) {
-        val fallbackMap =
-          ayahs.associate { ayah ->
-            ayah.numberInSurah to
-              "https://cdn.islamic.network/quran/audio/128/ar.alafasy/${ayah.globalNumber}.mp3"
-          }
-        persistCachedUrlMap(reciter.id, surahNumber, fallbackMap)
-        resolveCachedAyahUrls(reciter.id, surahNumber, fallbackMap)
-      } else {
-        emptyMap()
-      }
-    }
+    fetchReciterAyahAudioSegments(surahNumber, reciter, ayahs)
+      .filterValues { !it.isClipped }
+      .mapValues { (_, seg) -> seg.url }
 
   suspend fun precacheSingleAyahAudio(
     reciter: Reciter,
@@ -1494,7 +2017,7 @@ class QuranRepository(
     reciter: Reciter,
     surah: SurahInfo,
     ayahs: List<AyahItem>,
-    arabicAyahAudioMap: Map<Int, String>,
+    arabicAyahSegments: Map<Int, ReciterAudioSegment>,
     startAyahNumber: Int = 1,
   ) =
     withContext(Dispatchers.IO) {
@@ -1504,25 +2027,25 @@ class QuranRepository(
       val surahPadded = surah.number.toString().padStart(3, '0')
       val safeReciter = safeToken(reciter.id)
 
-      // 1. Pre-cache Ayah-by-Ayah MP3 files starting from startAyahNumber outward
+      // 1. Pre-cache genuine unclipped per-ayah MP3 files starting from startAyahNumber outward
       val orderedAyahs =
         ayahs.filter { it.numberInSurah >= startAyahNumber } +
           ayahs.filter { it.numberInSurah < startAyahNumber }
       for (ayah in orderedAyahs) {
         if (!currentCoroutineContext().isActive) return@withContext
-        val rawUrl = arabicAyahAudioMap[ayah.numberInSurah].orEmpty()
-        if (rawUrl.isBlank() || rawUrl.startsWith("file://")) continue
+        val seg = arabicAyahSegments[ayah.numberInSurah] ?: continue
+        if (seg.isClipped || seg.url.isBlank() || seg.url.startsWith("file://")) continue
         val ayahPadded = ayah.numberInSurah.toString().padStart(3, '0')
         val destAyah = File(autoAyahAudioDir, "${safeReciter}_${surahPadded}_${ayahPadded}.mp3")
         if (!isValidAudioFile(destAyah)) {
           if (destAyah.exists()) runCatching { destAyah.delete() }
-          downloadUrlToFileSilently(rawUrl, destAyah)
+          downloadUrlToFileSilently(seg.url, destAyah)
           delay(180L)
         }
       }
 
       if (!currentCoroutineContext().isActive) return@withContext
-      // 2. Pre-cache full-surah MP3 afterward if reciter provides a serverUrl
+      // 2. Pre-cache full-surah MP3 (makes clipped ayat_timing reciters instant offline for all remaining ayahs!)
       val fullSurahUrl = reciter.surahAudioUrl(surah.number)
       if (fullSurahUrl.isNotBlank()) {
         val destFull = File(autoSurahAudioDir, "${safeReciter}_${surahPadded}.mp3")

@@ -7,7 +7,7 @@ import org.json.JSONObject
 
 object WordAlignmentHelper {
 
-  private const val WORDS_JSON_VERSION = 5
+  private const val WORDS_JSON_VERSION = 6
 
   private val pauseMarkRegex = Regex("^[\\u06D6-\\u06ED۞۩\\s]+$")
   private val leadingPunctuationCleanup = Regex("^[،؛۔؟!\"'()\\[\\]{}«»﴿﴾*.:/\\\\\\-]+$")
@@ -19,6 +19,32 @@ object WordAlignmentHelper {
     var ur: String,
     var en: String,
   )
+
+  fun cleanEnglishGloss(raw: String): String {
+    var s = raw.trim()
+    if (s.isEmpty()) return ""
+    // Remove leading brackets like "(of) ", "(the) ", "(will) ", "(to) ", "(in) ", "(is) "
+    s = s.replace(Regex("^\\((?:of|the|to|will|in|is|for|from|with|and)\\)\\s*", RegexOption.IGNORE_CASE), "")
+    // Remove surrounding parentheses if present e.g. "(All praises)" -> "All praises"
+    if (s.startsWith("(") && s.endsWith(")") && s.count { it == '(' } == 1) {
+      s = s.substring(1, s.length - 1).trim()
+    }
+    // Clean remaining internal bracketed particles if isolated e.g. "(will) we believe" -> "We believe"
+    s = s.replace(Regex("\\((?:will|to|of|the|is|are|a|an)\\)\\s*", RegexOption.IGNORE_CASE), "")
+    s = s.replace(Regex("\\s+"), " ").trim()
+    if (s.isEmpty()) return ""
+    return s.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+  }
+
+  fun cleanUrduGloss(raw: String): String {
+    var s = raw.trim()
+    if (s.isEmpty()) return ""
+    s = s.replace("لئے", "لیے")
+    s = s.replace(Regex("^[،؛۔؟!\"'()\\[\\]{}«»*.:/\\\\\\-\\s]+"), "")
+    s = s.replace(Regex("[،؛۔؟!\"'()\\[\\]{}«»*.:/\\\\\\-\\s]+$"), "")
+    s = s.replace(Regex("\\s+"), " ").trim()
+    return s
+  }
 
   fun isCurrentWordsJson(raw: String?): Boolean {
     if (raw.isNullOrBlank()) return false
@@ -157,40 +183,55 @@ object WordAlignmentHelper {
       val cur = entries[i]
       val bare = QuranWbwLexicon.bareArabicKey(cur.imlaeiWord ?: cur.arabicWord)
 
+      cur.en = cleanEnglishGloss(cur.en)
+      cur.ur = cleanUrduGloss(cur.ur)
+
       // 1. Disentangle split subject pronoun on لَنْ + following imperfect verb
       if ((bare == "لن" || bare == "ولن" || bare == "فلن") && i + 1 < entries.size) {
         val nxt = entries[i + 1]
         val frontedPrefix =
           when {
-            cur.ur.startsWith("ہم ہرگز") -> "ہم"
-            cur.ur.startsWith("وہ ہرگز") -> "وہ"
-            cur.ur.startsWith("تم ہرگز") -> "تم"
+            cur.ur.startsWith("ہم ہرگز") || cur.ur.startsWith("ہم") -> "ہم"
+            cur.ur.startsWith("وہ ہرگز") || cur.ur.startsWith("وہ") -> "وہ"
+            cur.ur.startsWith("تم ہرگز") || cur.ur.startsWith("تم") -> "تم"
             else -> null
           }
-        if (frontedPrefix != null) {
-          cur.ur =
-            when (bare) {
-              "ولن" -> "اور ہرگز نہیں"
-              "فلن" -> "تو ہرگز نہیں"
-              else -> "ہرگز نہیں"
-            }
-          if (!nxt.ur.startsWith(frontedPrefix)) {
-            val cleanedNext =
-              if (nxt.ur.endsWith(" گے") && frontedPrefix == "ہم") {
-                nxt.ur.removeSuffix(" گے").trim()
-              } else {
-                nxt.ur
-              }
-            nxt.ur = "$frontedPrefix $cleanedNext".trim()
+        cur.ur =
+          when (bare) {
+            "ولن" -> "اور ہرگز نہیں"
+            "فلن" -> "تو ہرگز نہیں"
+            else -> "ہرگز نہیں"
           }
+        if (cur.en.isBlank() || cur.en.equals("Never", ignoreCase = true)) {
+          cur.en = "Never / Will not"
+        }
+        if (frontedPrefix != null && !nxt.ur.startsWith(frontedPrefix)) {
+          val cleanedNext =
+            if (nxt.ur.endsWith(" گے") && frontedPrefix == "ہم") {
+              nxt.ur.removeSuffix(" گے").trim()
+            } else {
+              nxt.ur
+            }
+          nxt.ur = "$frontedPrefix $cleanedNext".trim()
+        }
+        if (nxt.en.startsWith("we believe", ignoreCase = true) || nxt.en.equals("we will believe", ignoreCase = true)) {
+          nxt.en = "We believe"
         }
       }
 
-      // 2. Faithful past-tense alignment on وَقَالُوا۟ ("اور انہوں نے کہا")
-      if (bare == "وقالوا" && cur.ur == "اور انہوں نے کہا" && cur.en.equals("And they say", ignoreCase = true)) {
+      // 2. Faithful past-tense alignment on وَقَالُوا۟ / قَالُوا۟ ("اور انہوں نے کہا" / "And they said")
+      if (bare == "وقالوا") {
+        if (cur.ur.isBlank() || cur.ur == "اور کہتے ہیں") cur.ur = "اور انہوں نے کہا"
         cur.en = "And they said"
-      } else if (bare == "قالوا" && cur.ur == "انہوں نے کہا" && cur.en.equals("They say", ignoreCase = true)) {
+      } else if (bare == "قالوا") {
+        if (cur.ur.isBlank() || cur.ur == "کہتے ہیں") cur.ur = "انہوں نے کہا"
         cur.en = "They said"
+      } else if (bare == "وقال") {
+        if (cur.ur.isBlank() || cur.ur == "اور کہتا ہے") cur.ur = "اور اس نے کہا"
+        cur.en = "And he said"
+      } else if (bare == "قال") {
+        if (cur.ur.isBlank() || cur.ur == "کہتا ہے") cur.ur = "اس نے کہا"
+        cur.en = "He said"
       }
 
       // 3. Contextual لَكَ / لَكُمْ with ایمان/believe ("in you" -> "تم پر" / "توتي")
@@ -198,28 +239,42 @@ object WordAlignmentHelper {
       val precededByBelieve =
         prev != null &&
           (prev.en.contains("believe", ignoreCase = true) || prev.ur.contains("ایمان"))
-      if (bare == "لك" && (cur.en.equals("in you", ignoreCase = true) || precededByBelieve)) {
+      if (bare == "لك" && (cur.en.contains("in you", ignoreCase = true) || precededByBelieve)) {
         cur.ur = "تم پر"
         cur.en = "In you"
-      } else if (bare == "لكم" && (cur.en.equals("in you", ignoreCase = true) || precededByBelieve)) {
+      } else if (bare == "لكم" && (cur.en.contains("in you", ignoreCase = true) || precededByBelieve)) {
         cur.ur = "تم پر"
         cur.en = "In you"
       }
 
       // 4. Clean second-person singular subjunctive تَفْجُرَ / تُفَجِّرَ
-      if ((bare == "تفجر" || bare == "تفجرا") && cur.ur == "تو جاری کرے") {
+      if (bare == "تفجر" || bare == "تفجرا") {
         cur.ur = "تم جاری کرو"
-        if (cur.en.equals("you cause to gush forth", ignoreCase = true)) {
-          cur.en = "You cause to gush forth"
-        }
+        cur.en = "You cause to gush forth"
       }
 
       // 5. Clean singular spring noun يَنْبُوعًا
-      if (bare == "ينبوعا" && (cur.ur == "ایک چشمہ" || cur.ur == "چشمہ")) {
+      if (bare == "ينبوعا" || bare == "ينبوع") {
         cur.ur = "چشمہ"
-        if (cur.en.equals("a spring", ignoreCase = true)) {
-          cur.en = "A spring"
-        }
+        cur.en = "A spring"
+      }
+
+      // 6. Preposition لَنَا
+      if (bare == "لنا") {
+        cur.ur = "ہمارے لیے"
+        cur.en = "For us"
+      }
+
+      // 7. Earth الْأَرْضِ / ٱلْأَرْضِ
+      if (bare == "الارض" || bare == "ارض") {
+        cur.ur = "زمین"
+        cur.en = "The earth"
+      }
+
+      // 8. Preposition مِنْ / مِنَ
+      if (bare == "من" && (cur.en.equals("from", ignoreCase = true) || cur.ur == "سے")) {
+        cur.ur = "سے"
+        cur.en = "From"
       }
     }
   }

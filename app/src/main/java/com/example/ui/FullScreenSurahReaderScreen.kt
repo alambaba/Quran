@@ -45,6 +45,7 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FormatSize
@@ -1049,19 +1050,37 @@ fun FullScreenSurahReaderScreen(
               }
             }
 
-            if (!playback.errorMessage.isNullOrBlank()) {
+            var isPlaybackErrorDismissed by remember(playback.errorMessage) { mutableStateOf(false) }
+            if (!playback.errorMessage.isNullOrBlank() && !isPlaybackErrorDismissed) {
               Surface(
                 color = MaterialTheme.colorScheme.errorContainer,
                 shape = RoundedCornerShape(10.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
                 modifier = Modifier.fillMaxWidth().testTag("reader_playback_error_banner"),
               ) {
-                Text(
-                  text = playback.errorMessage,
-                  style = MaterialTheme.typography.labelMedium,
-                  color = MaterialTheme.colorScheme.onErrorContainer,
-                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                )
+                Row(
+                  modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                  Text(
+                    text = playback.errorMessage,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.weight(1f),
+                  )
+                  IconButton(
+                    onClick = { isPlaybackErrorDismissed = true },
+                    modifier = Modifier.size(28.dp),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.Close,
+                      contentDescription = "بند ڪريو",
+                      tint = MaterialTheme.colorScheme.onErrorContainer,
+                      modifier = Modifier.size(16.dp),
+                    )
+                  }
+                }
               }
             }
           }
@@ -1327,6 +1346,8 @@ fun FullScreenSurahReaderScreen(
                       isImmersiveFullScreen = isImmersiveFullScreen,
                       onFullScreenTouch = { onSetImmersiveFullScreen(false) },
                       onLongPressReturnCurrent = ::returnToCurrentPositionFullScreen,
+                      onQuietWordByWord = { onSetWordByWordEnabled(false) },
+                      onEnableWordByWord = { onSetWordByWordEnabled(true) },
                       modifier = Modifier.weight(1f),
                     )
 

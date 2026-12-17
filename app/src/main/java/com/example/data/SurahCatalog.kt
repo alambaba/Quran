@@ -12,6 +12,7 @@ object SurahCatalog {
       serverUrl = "https://server8.mp3quran.net/afs/",
       ayahEditionId = "ar.alafasy",
       countrySindhi = "ڪويت",
+      moshafId = 123,
     ),
     Reciter(
       id = "basit",
@@ -20,6 +21,7 @@ object SurahCatalog {
       serverUrl = "https://server7.mp3quran.net/basit/",
       ayahEditionId = "ar.abdulbasitmurattal",
       countrySindhi = "مصر",
+      moshafId = 53,
     ),
     Reciter(
       id = "sds",
@@ -28,6 +30,7 @@ object SurahCatalog {
       serverUrl = "https://server11.mp3quran.net/sds/",
       ayahEditionId = "ar.abdurrahmaansudais",
       countrySindhi = "سعودي عرب",
+      moshafId = 54,
     ),
     Reciter(
       id = "husr",
@@ -36,6 +39,7 @@ object SurahCatalog {
       serverUrl = "https://server13.mp3quran.net/husr/",
       ayahEditionId = "ar.husary",
       countrySindhi = "مصر",
+      moshafId = 118,
     ),
     Reciter(
       id = "minsh",
@@ -44,6 +48,7 @@ object SurahCatalog {
       serverUrl = "https://server10.mp3quran.net/minsh/",
       ayahEditionId = "ar.minshawi",
       countrySindhi = "مصر",
+      moshafId = 112,
     ),
     Reciter(
       id = "maher",
@@ -52,6 +57,7 @@ object SurahCatalog {
       serverUrl = "https://server12.mp3quran.net/maher/",
       ayahEditionId = "ar.mahermuaiqly",
       countrySindhi = "سعودي عرب",
+      moshafId = 102,
     ),
     Reciter(
       id = "yasser",
@@ -60,6 +66,7 @@ object SurahCatalog {
       serverUrl = "https://server11.mp3quran.net/yasser/",
       ayahEditionId = null,
       countrySindhi = "سعودي عرب",
+      moshafId = 92,
     ),
     Reciter(
       id = "shur",
@@ -68,6 +75,7 @@ object SurahCatalog {
       serverUrl = "https://server7.mp3quran.net/shur/",
       ayahEditionId = "ar.saoodshuraym",
       countrySindhi = "سعودي عرب",
+      moshafId = 31,
     ),
   )
 
@@ -191,49 +199,74 @@ object SurahCatalog {
   fun findSurah(number: Int): SurahInfo =
     allSurahs.firstOrNull { it.number == number } ?: allSurahs.first()
 
+  private fun normalizeArabicReciterName(raw: String): String =
+    raw.trim()
+      .replace("أ", "ا")
+      .replace("إ", "ا")
+      .replace("آ", "ا")
+      .replace("عبد الرحمن", "عبدالرحمن")
+      .replace("عبد الرحمان", "عبدالرحمان")
+      .replace("عبد الباسط", "عبدالباسط")
+      .replace("عبد الله", "عبدالله")
+      .replace(Regex("\\s+"), " ")
+
+  private fun matchesFullName(normalized: String, target: String): Boolean =
+    normalized == target ||
+      normalized.startsWith("$target ") ||
+      (normalized.contains(target) && !normalized.contains("بن $target") && !normalized.contains("ابن $target"))
+
+  fun isAlafasyReciter(reciter: Reciter): Boolean {
+    val norm = normalizeArabicReciterName(reciter.name)
+    return reciter.id == "afs" ||
+      reciter.ayahEditionId == "ar.alafasy" ||
+      norm.contains("العفاسي")
+  }
+
   fun resolveAyahEdition(reciter: Reciter): String? {
     reciter.ayahEditionId?.let { return it }
-    val name = reciter.name
+    val name = normalizeArabicReciterName(reciter.name)
     return when {
       name.contains("العفاسي") -> "ar.alafasy"
-      name.contains("عبد الباسط") || name.contains("عبدالباسط") -> "ar.abdulbasitmurattal"
-      name.contains("السديس") -> "ar.abdurrahmaansudais"
-      name.contains("الحصري") -> "ar.husary"
+      name.contains("عبدالباسط") -> "ar.abdulbasitmurattal"
+      name.contains("عبدالرحمن السديس") || name.contains("عبدالرحمان السديس") -> "ar.abdurrahmaansudais"
+      name.contains("محمود خليل الحصري") -> "ar.husary"
       name.contains("المنشاوي") -> "ar.minshawi"
-      name.contains("المعيقلي") -> "ar.mahermuaiqly"
-      name.contains("الشريم") -> "ar.saoodshuraym"
-      name.contains("الحذيفي") -> "ar.hudhaify"
-      name.contains("الشاطري") -> "ar.shaatree"
-      name.contains("بصفر") -> "ar.abdullahbasfar"
-      name.contains("العجمي") -> "ar.ahmedajamy"
-      name.contains("محمد أيوب") || name.contains("ايوب") -> "ar.muhammadayyoub"
+      name.contains("ماهر المعيقلي") -> "ar.mahermuaiqly"
+      matchesFullName(name, "سعود الشريم") -> "ar.saoodshuraym"
+      matchesFullName(name, "علي بن عبدالرحمن الحذيفي") || matchesFullName(name, "علي الحذيفي") -> "ar.hudhaify"
+      matchesFullName(name, "ابو بكر الشاطري") -> "ar.shaatree"
+      matchesFullName(name, "عبدالله بصفر") -> "ar.abdullahbasfar"
+      matchesFullName(name, "احمد بن علي العجمي") || matchesFullName(name, "احمد العجمي") -> "ar.ahmedajamy"
+      matchesFullName(name, "محمد ايوب") -> "ar.muhammadayyoub"
+      matchesFullName(name, "هاني الرفاعي") -> "ar.hanirifai"
+      matchesFullName(name, "محمد جبريل") -> "ar.muhammadjibreel"
       else -> null
     }
   }
 
   fun resolveEveryAyahFolder(reciter: Reciter): String? {
-    val name = reciter.name
+    val name = normalizeArabicReciterName(reciter.name)
     val id = reciter.id
     return when {
       id == "afs" || name.contains("العفاسي") -> "Alafasy_128kbps"
-      id == "basit" || name.contains("عبد الباسط") || name.contains("عبدالباسط") ->
-        "Abdul_Basit_Murattal_192kbps"
-      id == "sds" || name.contains("السديس") -> "Abdurrahmaan_As-Sudais_192kbps"
-      id == "husr" || name.contains("الحصري") -> "Husary_128kbps"
+      id == "basit" || name.contains("عبدالباسط") -> "Abdul_Basit_Murattal_192kbps"
+      id == "sds" || name.contains("عبدالرحمن السديس") || name.contains("عبدالرحمان السديس") ->
+        "Abdurrahmaan_As-Sudais_192kbps"
+      id == "husr" || name.contains("محمود خليل الحصري") -> "Husary_128kbps"
       id == "minsh" || name.contains("المنشاوي") -> "Minshawy_Murattal_128kbps"
-      id == "maher" || name.contains("المعيقلي") -> "MaherAlMuaiqly128kbps"
-      id == "yasser" || name.contains("ياسر الدوسري") || name.contains("الدوسري") ->
-        "Yasser_Ad-Dussary_128kbps"
-      id == "shur" || name.contains("الشريم") -> "Saood_ash-Shuraym_128kbps"
-      name.contains("الحذيفي") -> "Hudhaify_128kbps"
-      name.contains("الشاطري") -> "Abu_Bakr_Ash-Shaatree_128kbps"
-      name.contains("العجمي") -> "Ahmed_ibn_Ali_al-Ajamy_128kbps_ketaballah.net"
-      name.contains("بصفر") -> "Abdullah_Basfar_192kbps"
-      name.contains("فارس عباد") -> "Fares_Abbad_64kbps"
-      name.contains("القطامي") -> "Nasser_Alqatami_128kbps"
-      name.contains("الرفاعي") -> "Hani_Rifai_192kbps"
-      name.contains("محمد جبريل") || name.contains("جبريل") -> "Muhammad_Jibreel_128kbps"
-      name.contains("محمد أيوب") || name.contains("ايوب") -> "Muhammad_Ayyoub_128kbps"
+      id == "maher" || name.contains("ماهر المعيقلي") -> "MaherAlMuaiqly128kbps"
+      id == "yasser" || matchesFullName(name, "ياسر الدوسري") -> "Yasser_Ad-Dussary_128kbps"
+      id == "shur" || matchesFullName(name, "سعود الشريم") -> "Saood_ash-Shuraym_128kbps"
+      matchesFullName(name, "علي بن عبدالرحمن الحذيفي") || matchesFullName(name, "علي الحذيفي") -> "Hudhaify_128kbps"
+      matchesFullName(name, "ابو بكر الشاطري") -> "Abu_Bakr_Ash-Shaatree_128kbps"
+      matchesFullName(name, "احمد بن علي العجمي") || matchesFullName(name, "احمد العجمي") ->
+        "Ahmed_ibn_Ali_al-Ajamy_128kbps_ketaballah.net"
+      matchesFullName(name, "عبدالله بصفر") -> "Abdullah_Basfar_192kbps"
+      matchesFullName(name, "فارس عباد") -> "Fares_Abbad_64kbps"
+      matchesFullName(name, "ناصر القطامي") -> "Nasser_Alqatami_128kbps"
+      matchesFullName(name, "هاني الرفاعي") -> "Hani_Rifai_192kbps"
+      matchesFullName(name, "محمد جبريل") -> "Muhammad_Jibreel_128kbps"
+      matchesFullName(name, "محمد ايوب") -> "Muhammad_Ayyoub_128kbps"
       else -> null
     }
   }
@@ -263,7 +296,7 @@ object SurahCatalog {
     if (!edition.isNullOrBlank()) {
       return "https://cdn.islamic.network/quran/audio/128/$edition/$globalNumber.mp3"
     }
-    return if (reciter.id == "afs" || reciter.serverUrl.isBlank()) {
+    return if (isAlafasyReciter(reciter)) {
       "https://cdn.islamic.network/quran/audio/128/ar.alafasy/$globalNumber.mp3"
     } else {
       null

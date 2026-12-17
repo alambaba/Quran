@@ -181,6 +181,7 @@ data class Reciter(
   val ayahEditionId: String? = null,
   val countrySindhi: String = "عالم اسلام",
   val isLocalCustom: Boolean = false,
+  val moshafId: Int? = null,
 ) {
   fun surahAudioUrl(surahNumber: Int): String {
     if (serverUrl.isBlank()) return ""
@@ -188,6 +189,15 @@ data class Reciter(
     val base = if (serverUrl.endsWith("/")) serverUrl else "$serverUrl/"
     return "$base$padded.mp3"
   }
+}
+
+data class ReciterAudioSegment(
+  val url: String,
+  val clipStartMs: Long? = null,
+  val clipEndMs: Long? = null,
+) {
+  val isClipped: Boolean
+    get() = clipStartMs != null && clipEndMs != null && clipEndMs > clipStartMs
 }
 
 data class SurahInfo(

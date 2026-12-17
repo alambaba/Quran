@@ -24,6 +24,7 @@ import com.example.model.QuranDuaItem
 import com.example.model.ReaderDisplayMode
 import com.example.model.RecitationBookmark
 import com.example.model.Reciter
+import com.example.model.ReciterAudioSegment
 import com.example.model.SurahInfo
 import com.example.model.TranslationLanguage
 import com.example.model.UiState
@@ -463,8 +464,8 @@ class QuranViewModel(
             val list = quranRepository.fetchReciters()
             _reciters.value = list
             if (!hasManualReciterSelectionThisSession) {
-                val savedId = quranRepository.getLastReciterId()
-                val match = savedId?.let { id -> list.firstOrNull { it.id == id } }
+                val targetId = quranRepository.getLastReciterId() ?: _selectedReciter.value.id
+                val match = list.firstOrNull { it.id == targetId }
                 if (match != null) {
                     _selectedReciter.value = match
                 }
@@ -640,12 +641,13 @@ class QuranViewModel(
         persistPreferences()
 
         val current = playbackState.value
-        if (current.isVisible && current.reciter?.id != reciter.id) {
+        val inFlightSwitch = playSpecificJob?.isActive == true && current.reciter?.id != reciter.id
+        if ((current.isVisible && current.reciter?.id != reciter.id) || inFlightSwitch) {
             val activeSurah = current.surah ?: _selectedSurah.value
             val targetAyah =
                 (_pendingTargetAyah.value ?: current.currentAyahNumber ?: _currentReaderAyah.value)
                     .coerceIn(1, activeSurah.ayahCount)
-            if (current.isPlaying) {
+            if (current.isPlaying || current.isBuffering || inFlightSwitch) {
                 playSpecific(
                     reciter = reciter,
                     surah = activeSurah,
@@ -653,8 +655,8 @@ class QuranViewModel(
                     startAyahNumber = targetAyah,
                 )
             } else {
-                // Stop stale paused/stopped session belonging to the previous reciter
-                playbackController.stopPlayback()
+                playSpecificJob?.cancel()
+                playbackController.updateReciterWhenIdle(reciter)
             }
         }
     }
@@ -697,42 +699,39 @@ class QuranViewModel(
 
             TranslationLanguage.SINDHI -> {
                 _useUrduAudioTrack.value = false
-
-                if (_audioMode.value == AudioTranslationMode.ARABIC_THEN_URDU ||
-                    _audioMode.value == AudioTranslationMode.URDU_ONLY ||
-                    _audioMode.value == AudioTranslationMode.ARABIC_THEN_ENGLISH ||
-                    _audioMode.value == AudioTranslationMode.ENGLISH_ONLY
-                ) {
-                    _audioMode.value =
-                        AudioTranslationMode.ARABIC_THEN_SINDHI
+                if (_audioMode.value != AudioTranslationMode.SINDHI_ONLY) {
+                    _audioMode.value = AudioTranslationMode.ARABIC_THEN_SINDHI
                 }
             }
 
             TranslationLanguage.URDU -> {
                 _useUrduAudioTrack.value = true
-
-                if (_audioMode.value == AudioTranslationMode.ARABIC_THEN_SINDHI ||
-                    _audioMode.value == AudioTranslationMode.SINDHI_ONLY ||
-                    _audioMode.value == AudioTranslationMode.ARABIC_THEN_ENGLISH ||
-                    _audioMode.value == AudioTranslationMode.ENGLISH_ONLY
-                ) {
-                    _audioMode.value =
-                        AudioTranslationMode.ARABIC_THEN_URDU
+                if (_audioMode.value != AudioTranslationMode.URDU_ONLY) {
+                    _audioMode.value = AudioTranslationMode.ARABIC_THEN_URDU
                 }
             }
 
             TranslationLanguage.ENGLISH -> {
                 _useUrduAudioTrack.value = false
-
                 if (_audioMode.value != AudioTranslationMode.ENGLISH_ONLY) {
-                    _audioMode.value =
-                        AudioTranslationMode.ARABIC_THEN_ENGLISH
+                    _audioMode.value = AudioTranslationMode.ARABIC_THEN_ENGLISH
                 }
             }
         }
 
         quranRepository.setAudioMode(_audioMode.value)
         persistPreferences()
+
+        val currentPlayback = playbackState.value
+        if (currentPlayback.isVisible && (currentPlayback.isPlaying || currentPlayback.isBuffering)) {
+            val resumeAyah = currentPlayback.currentAyahNumber ?: _currentReaderAyah.value
+            playSpecific(
+                reciter = _selectedReciter.value,
+                surah = _selectedSurah.value,
+                language = language,
+                startAyahNumber = resumeAyah,
+            )
+        }
     }
 
     fun selectAudioMode(mode: AudioTranslationMode) {
@@ -1405,13 +1404,13 @@ class QuranViewModel(
                             sindhiText = null,
                             urduText = null,
                         )
-                val singleUrl =
+                val singleSegment =
                     if (
                         activeAudioMode != AudioTranslationMode.URDU_ONLY &&
                         activeAudioMode != AudioTranslationMode.SINDHI_ONLY &&
                         activeAudioMode != AudioTranslationMode.ENGLISH_ONLY
                     ) {
-                        quranRepository.resolveSingleAyahAudioUrl(
+                        quranRepository.resolveSingleAyahAudioSegment(
                             surahNumber = surah.number,
                             ayahNumber = singleAyah.numberInSurah,
                             globalNumber = singleAyah.globalNumber,
@@ -1420,8 +1419,8 @@ class QuranViewModel(
                     } else {
                         null
                     }
-                val singleMap =
-                    if (!singleUrl.isNullOrBlank()) mapOf(singleAyah.numberInSurah to singleUrl)
+                val singleSegments =
+                    if (singleSegment != null) mapOf(singleAyah.numberInSurah to singleSegment)
                     else emptyMap()
 
                 playbackController.playRecitation(
@@ -1430,7 +1429,7 @@ class QuranViewModel(
                     translationLanguage = language,
                     audioMode = activeAudioMode,
                     ayahs = listOf(singleAyah),
-                    arabicAyahAudioMap = singleMap,
+                    arabicAyahSegments = singleSegments,
                     localAudioPath = null,
                     startAyahNumber = clampedStart,
                     useElevenLabsForSindhi = _useElevenLabsForSindhi.value,
@@ -1441,7 +1440,7 @@ class QuranViewModel(
                     loopEnabled = loopEnabled,
                 )
 
-                if (!singleUrl.isNullOrBlank()) {
+                if (singleSegment != null && !singleSegment.isClipped && singleSegment.url.isNotBlank()) {
                     autoCacheAudioJob?.cancel()
                     autoCacheAudioJob =
                         viewModelScope.launch {
@@ -1449,7 +1448,7 @@ class QuranViewModel(
                                 reciter = reciter,
                                 surahNumber = surah.number,
                                 ayahNumber = singleAyah.numberInSurah,
-                                audioUrl = singleUrl,
+                                audioUrl = singleSegment.url,
                             )
                         }
                 }
@@ -1477,13 +1476,13 @@ class QuranViewModel(
                 val quickAyah =
                     quranRepository.fetchSingleAyah(surah.number, clampedStart).getOrNull()
                 if (quickAyah != null) {
-                    val quickUrl =
+                    val quickSegment =
                         if (
                             activeAudioMode != AudioTranslationMode.URDU_ONLY &&
                             activeAudioMode != AudioTranslationMode.SINDHI_ONLY &&
                             activeAudioMode != AudioTranslationMode.ENGLISH_ONLY
                         ) {
-                            quranRepository.resolveSingleAyahAudioUrl(
+                            quranRepository.resolveSingleAyahAudioSegment(
                                 surahNumber = surah.number,
                                 ayahNumber = quickAyah.numberInSurah,
                                 globalNumber = quickAyah.globalNumber,
@@ -1492,11 +1491,11 @@ class QuranViewModel(
                         } else {
                             null
                         }
-                    val quickMap =
-                        if (!quickUrl.isNullOrBlank()) mapOf(quickAyah.numberInSurah to quickUrl)
+                    val quickSegments =
+                        if (quickSegment != null) mapOf(quickAyah.numberInSurah to quickSegment)
                         else emptyMap()
 
-                    if (quickMap.isNotEmpty() ||
+                    if (quickSegments.isNotEmpty() ||
                         activeAudioMode == AudioTranslationMode.URDU_ONLY ||
                         activeAudioMode == AudioTranslationMode.SINDHI_ONLY ||
                         activeAudioMode == AudioTranslationMode.ENGLISH_ONLY
@@ -1507,7 +1506,7 @@ class QuranViewModel(
                             translationLanguage = language,
                             audioMode = activeAudioMode,
                             ayahs = listOf(quickAyah),
-                            arabicAyahAudioMap = quickMap,
+                            arabicAyahSegments = quickSegments,
                             localAudioPath = null,
                             startAyahNumber = clampedStart,
                             useElevenLabsForSindhi = _useElevenLabsForSindhi.value,
@@ -1544,17 +1543,18 @@ class QuranViewModel(
                 _ayahsState.value = UiState.Success(ayahs)
             }
 
-            val arabicAyahAudioMap =
+            val arabicAyahSegments: Map<Int, ReciterAudioSegment> =
                 if (
                     ayahs.isNotEmpty() &&
                     activeAudioMode != AudioTranslationMode.URDU_ONLY &&
                     activeAudioMode != AudioTranslationMode.SINDHI_ONLY &&
                     activeAudioMode != AudioTranslationMode.ENGLISH_ONLY
                 ) {
-                    quranRepository.fetchReciterAyahAudioMap(
-                        surah.number,
-                        reciter,
-                        ayahs,
+                    quranRepository.fetchReciterAyahAudioSegments(
+                        surahNumber = surah.number,
+                        reciter = reciter,
+                        ayahs = ayahs,
+                        localAudioPath = localPath,
                     )
                 } else {
                     emptyMap()
@@ -1576,7 +1576,7 @@ class QuranViewModel(
                     surah = surah,
                     audioMode = activeAudioMode,
                     fullAyahs = ayahs,
-                    arabicAyahAudioMap = arabicAyahAudioMap,
+                    arabicAyahSegments = arabicAyahSegments,
                 )
                 playbackController.setLoopEnabled(loopEnabled)
             } else {
@@ -1586,7 +1586,7 @@ class QuranViewModel(
                     translationLanguage = language,
                     audioMode = activeAudioMode,
                     ayahs = ayahs,
-                    arabicAyahAudioMap = arabicAyahAudioMap,
+                    arabicAyahSegments = arabicAyahSegments,
                     localAudioPath = localPath,
                     startAyahNumber = clampedStart,
                     useElevenLabsForSindhi = _useElevenLabsForSindhi.value,
@@ -1607,7 +1607,7 @@ class QuranViewModel(
                             reciter = reciter,
                             surah = surah,
                             ayahs = ayahs,
-                            arabicAyahAudioMap = arabicAyahAudioMap,
+                            arabicAyahSegments = arabicAyahSegments,
                             startAyahNumber = clampedStart,
                         )
                     }.onFailure { err ->
@@ -1621,6 +1621,9 @@ class QuranViewModel(
     }
 
     fun playOfflineEntity(entity: DownloadedSurahEntity) {
+        if (_isAudioMuted.value) {
+            _isAudioMuted.value = false
+        }
         val reciter =
             _reciters.value.firstOrNull {
                 it.id == entity.reciterId
@@ -1632,36 +1635,85 @@ class QuranViewModel(
             )
 
         val surah = SurahCatalog.findSurah(entity.surahNumber)
-        val lang =
-            TranslationLanguage.fromCode(entity.translationLanguage)
+        val downloadedLang = TranslationLanguage.fromCode(entity.translationLanguage)
+        val effectiveLang =
+            if (downloadedLang != TranslationLanguage.NONE) downloadedLang
+            else _selectedLanguage.value
 
         _pendingTargetAyah.value = null
         _currentReaderAyah.value = 1
         _selectedReciter.value = reciter
         _selectedSurah.value = surah
-        _selectedLanguage.value = lang
-        _audioMode.value = AudioTranslationMode.ARABIC_ONLY
+        _selectedLanguage.value = effectiveLang
+        if (_audioMode.value != AudioTranslationMode.ARABIC_ONLY && effectiveLang != TranslationLanguage.NONE) {
+            syncAudioModeToLanguage(effectiveLang)
+        }
+        val activeAudioMode = _audioMode.value
 
-        val expectedFirstGlobal = SurahCatalog.globalAyahNumber(surah.number, 1)
-        val cachedAyahs =
-            (_ayahsState.value as? UiState.Success)?.data
-                ?.takeIf {
-                    _selectedSurah.value.number == surah.number &&
-                        it.size == surah.ayahCount &&
-                        it.firstOrNull()?.globalNumber == expectedFirstGlobal
-                }
-                .orEmpty()
+        val selectedVoiceId = _selectedElevenLabsVoiceId.value
+        val preferCustomClonedVoice =
+            selectedVoiceId.isNotBlank() &&
+                quranRepository.getCustomElevenLabsVoices().any { it.voiceId == selectedVoiceId }
+        val selectedVoiceName =
+            _elevenLabsVoices.value
+                .firstOrNull { it.voiceId == selectedVoiceId }?.name
+                ?: selectedVoiceId
+        val selectedModelId = _selectedElevenLabsModel.value.modelId
 
         loadSurahAyahs(surah.number)
-
-        playbackController.playRecitation(
+        playSpecificJob?.cancel()
+        playbackController.prepareSwitchTransition(
             reciter = reciter,
             surah = surah,
-            translationLanguage = lang,
-            audioMode = AudioTranslationMode.ARABIC_ONLY,
-            ayahs = cachedAyahs,
-            localAudioPath = entity.localAudioPath,
+            startAyahNumber = 1,
+            audioMode = activeAudioMode,
+            translationLanguage = effectiveLang,
         )
+        playSpecificJob = viewModelScope.launch {
+            val expectedFirstGlobal = SurahCatalog.globalAyahNumber(surah.number, 1)
+            val cachedAyahs =
+                (_ayahsState.value as? UiState.Success)?.data
+                    ?.takeIf {
+                        _selectedSurah.value.number == surah.number &&
+                            it.size == surah.ayahCount &&
+                            it.firstOrNull()?.globalNumber == expectedFirstGlobal
+                    }
+                    ?: quranRepository.fetchSurahAyahs(surah.number).getOrNull().orEmpty()
+
+            val arabicSegments =
+                if (
+                    cachedAyahs.isNotEmpty() &&
+                    activeAudioMode != AudioTranslationMode.URDU_ONLY &&
+                    activeAudioMode != AudioTranslationMode.SINDHI_ONLY &&
+                    activeAudioMode != AudioTranslationMode.ENGLISH_ONLY
+                ) {
+                    quranRepository.fetchReciterAyahAudioSegments(
+                        surahNumber = surah.number,
+                        reciter = reciter,
+                        ayahs = cachedAyahs,
+                        localAudioPath = entity.localAudioPath,
+                    )
+                } else {
+                    emptyMap()
+                }
+
+            playbackController.playRecitation(
+                reciter = reciter,
+                surah = surah,
+                translationLanguage = effectiveLang,
+                audioMode = activeAudioMode,
+                ayahs = cachedAyahs,
+                arabicAyahSegments = arabicSegments,
+                localAudioPath = entity.localAudioPath,
+                startAyahNumber = 1,
+                useElevenLabsForSindhi = _useElevenLabsForSindhi.value,
+                elevenLabsVoiceId = selectedVoiceId,
+                elevenLabsVoiceName = selectedVoiceName,
+                elevenLabsModelId = selectedModelId,
+                preferCustomClonedVoice = preferCustomClonedVoice,
+            )
+            persistPreferences()
+        }
     }
 
     fun playFavorite(fav: FavoriteRecitation) {

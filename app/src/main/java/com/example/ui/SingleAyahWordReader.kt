@@ -9,6 +9,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,6 +49,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -120,6 +124,186 @@ private data class FittedWordTypography(
   val sentenceSp: Float,
 )
 
+@Composable
+fun AuthenticWordByWordCard(
+  word: AyahWordItem,
+  isSelected: Boolean = false,
+  onClick: (() -> Unit)? = null,
+  modifier: Modifier = Modifier,
+) {
+  val swatch = wordHighlighterForPosition(word.position)
+  val containerColor = if (isSelected) swatch.activeContainer else swatch.idleContainer
+  val borderStroke =
+    if (isSelected) {
+      BorderStroke(2.dp, swatch.borderColor)
+    } else {
+      BorderStroke(1.2.dp, swatch.borderColor.copy(alpha = 0.55f))
+    }
+
+  Surface(
+    color = containerColor,
+    shape = RoundedCornerShape(14.dp),
+    border = borderStroke,
+    shadowElevation = if (isSelected) 3.dp else 1.dp,
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+  ) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+      Row(
+        modifier =
+          Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        // RIGHT SIDE: Big Arabic Word + Serial Number
+        Column(
+          modifier = Modifier.widthIn(min = 96.dp, max = 145.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.Center,
+        ) {
+          // Serial number badge
+          Surface(
+            color = swatch.borderColor.copy(alpha = 0.18f),
+            shape = RoundedCornerShape(8.dp),
+            border = BorderStroke(1.dp, swatch.borderColor.copy(alpha = 0.45f)),
+            modifier = Modifier.padding(bottom = 4.dp),
+          ) {
+            Text(
+              text = "#${word.position}",
+              style = MaterialTheme.typography.labelSmall,
+              fontWeight = FontWeight.Bold,
+              color = swatch.accentInk,
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            )
+          }
+
+          Text(
+            text = word.arabicWord,
+            style = TextStyle(textDirection = TextDirection.Rtl),
+            fontFamily = AmiriFontFamily,
+            fontSize = 26.sp,
+            fontWeight = FontWeight.Bold,
+            color = swatch.accentInk,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+          )
+        }
+
+        // Vertical divider
+        Box(
+          modifier =
+            Modifier.width(1.5.dp)
+              .height(72.dp)
+              .background(swatch.borderColor.copy(alpha = 0.35f)),
+        )
+
+        // OPPOSITE (LEFT) SIDE: English, Sindhi, and Urdu translations with clear labels
+        Column(
+          modifier = Modifier.weight(1f),
+          verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+          // Sindhi Translation
+          val sindhi = word.sindhiTranslation?.takeIf { it.isNotBlank() } ?: "—"
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Surface(
+              color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+              shape = RoundedCornerShape(6.dp),
+            ) {
+              Text(
+                text = "سنڌي",
+                style = MaterialTheme.typography.labelSmall,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+              )
+            }
+            Text(
+              text = sindhi,
+              style = TextStyle(textDirection = TextDirection.Rtl),
+              fontFamily = NotoSindhiFontFamily,
+              fontSize = 15.sp,
+              fontWeight = FontWeight.SemiBold,
+              color = swatch.accentInk,
+              modifier = Modifier.weight(1f),
+            )
+          }
+
+          // Urdu Translation
+          val urdu = word.urduTranslation?.takeIf { it.isNotBlank() } ?: "—"
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Surface(
+              color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f),
+              shape = RoundedCornerShape(6.dp),
+            ) {
+              Text(
+                text = "اردو",
+                style = MaterialTheme.typography.labelSmall,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+              )
+            }
+            Text(
+              text = urdu,
+              style = TextStyle(textDirection = TextDirection.Rtl),
+              fontFamily = NotoUrduFontFamily,
+              fontSize = 15.sp,
+              lineHeight = 22.sp,
+              color = MaterialTheme.colorScheme.onSurface,
+              modifier = Modifier.weight(1f),
+            )
+          }
+
+          // English Translation
+          val english = word.englishTranslation?.takeIf { it.isNotBlank() } ?: "—"
+          CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Surface(
+                color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f),
+                shape = RoundedCornerShape(6.dp),
+              ) {
+                Text(
+                  text = "EN",
+                  style = MaterialTheme.typography.labelSmall,
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.Bold,
+                  color = MaterialTheme.colorScheme.tertiary,
+                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+              }
+              Text(
+                text = english,
+                style = TextStyle(textDirection = TextDirection.Ltr),
+                fontFamily = FontFamily.SansSerif,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SingleAyahWordBody(
@@ -140,6 +324,8 @@ fun SingleAyahWordBody(
   isImmersiveFullScreen: Boolean = false,
   onFullScreenTouch: (() -> Unit)? = null,
   onLongPressReturnCurrent: (() -> Unit)? = null,
+  onQuietWordByWord: (() -> Unit)? = null,
+  onEnableWordByWord: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   val textMeasurer = rememberTextMeasurer()
@@ -366,8 +552,11 @@ fun SingleAyahWordBody(
       modifier =
         Modifier.fillMaxWidth()
           .heightIn(min = maxHeight)
-          .verticalScroll(pageScrollState),
-      verticalArrangement = Arrangement.SpaceEvenly,
+          .verticalScroll(pageScrollState)
+          .padding(horizontal = 4.dp, vertical = 6.dp),
+      verticalArrangement =
+        if (wordNumberingEnabled && wordPairs.isNotEmpty()) Arrangement.spacedBy(10.dp)
+        else Arrangement.SpaceEvenly,
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
       if (showBismillah) {
@@ -382,52 +571,142 @@ fun SingleAyahWordBody(
         )
       }
 
-      if (showArabic) {
-        if (wordNumberingEnabled && wordPairs.isNotEmpty()) {
-          CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-            FlowRow(
-              modifier = Modifier.fillMaxWidth().testTag("numbered_arabic_words_flow"),
-              horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-              verticalArrangement = Arrangement.spacedBy(8.dp),
+      if (wordNumberingEnabled && wordPairs.isNotEmpty()) {
+        // Top Header Strip: Title + "سادو ڏيک (Quiet)" action button
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Surface(
+              color = MaterialTheme.colorScheme.primaryContainer,
+              shape = CircleShape,
+              modifier = Modifier.size(28.dp),
             ) {
-              wordPairs.forEach { word ->
-                val isSelected = activeWordPosition == word.position
-                HighlightedWordToken(
-                  position = word.position,
-                  wordText = word.arabicWord,
-                  fontFamily = AmiriFontFamily,
-                  fontSizeSp = fitted.arabicSp,
-                  lineHeightFactor = 1.38f,
-                  textDirection = TextDirection.Rtl,
-                  underlined = underlineWordsEnabled,
-                  isSelected = isSelected,
-                  onClick = {
-                    selectedWordPosition =
-                      if (selectedWordPosition == word.position) null else word.position
-                  },
-                  onLongClick = onLongPressReturnCurrent,
-                  modifier = Modifier.testTag("arabic_word_${ayah.numberInSurah}_${word.position}"),
-                )
-              }
-              // End-of-Ayah Ornament Marker
-              Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                shape = CircleShape,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)),
-                modifier = Modifier.align(Alignment.CenterVertically),
-              ) {
+              Box(contentAlignment = Alignment.Center) {
                 Text(
                   text = "﴿${ayah.numberInSurah}﴾",
                   fontFamily = AmiriFontFamily,
-                  fontSize = (fitted.arabicSp * 0.72f).coerceIn(14f, 26f).sp,
+                  fontSize = 13.sp,
                   fontWeight = FontWeight.Bold,
-                  color = MaterialTheme.colorScheme.onSecondaryContainer,
-                  modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                  color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
               }
             }
+            Text(
+              text = "لفظ به لفظ معنيٰ",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.primary,
+            )
           }
-        } else {
+
+          if (onQuietWordByWord != null) {
+            FilledTonalButton(
+              onClick = onQuietWordByWord,
+              contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+              modifier =
+                Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 40.dp)
+                  .testTag("quiet_word_by_word_header_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+              )
+              Spacer(Modifier.width(4.dp))
+              Text("سادو ڏيک (Quiet)", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
+          }
+        }
+
+        // Complete Continuous Ayah Arabic Text Card
+        Card(
+          shape = RoundedCornerShape(16.dp),
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+          modifier = Modifier.fillMaxWidth().testTag("ayah_arabic_full_card"),
+        ) {
+          Text(
+            text = styledArabicParagraph,
+            style = TextStyle(textDirection = TextDirection.Rtl),
+            fontFamily = AmiriFontFamily,
+            fontSize = fitted.arabicSp.sp,
+            lineHeight = (fitted.arabicSp * 1.48f).sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+          )
+        }
+
+        // Authentic Word-by-Word Cards Column:
+        // Right: Big Arabic Word + Serial Number (#1, #2)
+        // Opposite (Left): English, Sindhi, and Urdu translations
+        Column(
+          modifier = Modifier.fillMaxWidth().testTag("authentic_word_cards_column"),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          wordPairs.forEach { word ->
+            val isSelected = activeWordPosition == word.position
+            AuthenticWordByWordCard(
+              word = word,
+              isSelected = isSelected,
+              onClick = {
+                selectedWordPosition =
+                  if (selectedWordPosition == word.position) null else word.position
+              },
+              modifier = Modifier.testTag("word_card_${ayah.numberInSurah}_${word.position}"),
+            )
+          }
+        }
+
+        // Full flowing Ayah translation card below word cards
+        Surface(
+          color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+          shape = RoundedCornerShape(14.dp),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
+          modifier = Modifier.fillMaxWidth().padding(top = 4.dp).testTag("ayah_full_translation_card"),
+        ) {
+          CompositionLocalProvider(LocalLayoutDirection provides translationLayoutDirection) {
+            Text(
+              text = styledTranslationParagraph,
+              style = TextStyle(textDirection = translationDirection),
+              fontFamily = translationFamily,
+              fontSize = fitted.sentenceSp.sp,
+              lineHeight = (fitted.sentenceSp * translationLineHeightFactor).sp,
+              color = MaterialTheme.colorScheme.onSurface,
+              textAlign = TextAlign.Center,
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            )
+          }
+        }
+
+        // Bottom Quiet button so the user can easily exit back to clean simple text
+        if (onQuietWordByWord != null) {
+          OutlinedButton(
+            onClick = onQuietWordByWord,
+            modifier =
+              Modifier.fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+                .testTag("quiet_word_by_word_bottom_button"),
+            shape = RoundedCornerShape(12.dp),
+          ) {
+            Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(
+              "سادو ڏيک ۾ پڙهو • Quiet Word-by-Word",
+              fontSize = 14.sp,
+              fontWeight = FontWeight.Bold,
+            )
+          }
+        }
+      } else {
+        // Normal clean single-page reading view (Quiet mode or standard)
+        if (showArabic) {
           Text(
             text = styledArabicParagraph,
             style = TextStyle(textDirection = TextDirection.Rtl),
@@ -439,167 +718,15 @@ fun SingleAyahWordBody(
             modifier = Modifier.fillMaxWidth(),
           )
         }
-      }
 
-      // Interactive & Live Tilawat Highlighted Word Pair Meaning Spotlight
-      val highlightedWord =
-        if (wordNumberingEnabled) {
-          wordPairs.firstOrNull { it.position == activeWordPosition }
-        } else {
-          null
-        }
-      AnimatedVisibility(
-        visible = highlightedWord != null,
-        enter = expandVertically() + fadeIn(),
-        exit = shrinkVertically() + fadeOut(),
-      ) {
-        if (highlightedWord != null) {
-          val selectedMeaning =
-            wordMeaningForLanguage(highlightedWord, effectiveTranslationLang)
-          val spotlightSwatch = wordHighlighterForPosition(highlightedWord.position)
-          Surface(
-            color = spotlightSwatch.activeContainer,
-            shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(2.dp, spotlightSwatch.borderColor),
-            shadowElevation = 2.dp,
-            modifier =
-              Modifier.fillMaxWidth()
-                .padding(vertical = 4.dp)
-                .testTag("selected_word_spotlight"),
-          ) {
-            Row(
-              modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              Text(
-                text = highlightedWord.arabicWord,
-                style = TextStyle(textDirection = TextDirection.Rtl),
-                fontFamily = AmiriFontFamily,
-                fontSize = 21.sp,
-                fontWeight = FontWeight.Bold,
-                color = spotlightSwatch.accentInk,
-              )
-              Text(
-                text = "=",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                color = spotlightSwatch.borderColor,
-              )
-              CompositionLocalProvider(LocalLayoutDirection provides translationLayoutDirection) {
-                Column(
-                  modifier = Modifier.weight(1f),
-                  horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                  Text(
-                    text = selectedMeaning,
-                    style = TextStyle(textDirection = translationDirection),
-                    fontFamily = translationFamily,
-                    fontSize = 17.sp,
-                    lineHeight = (17f * translationLineHeightFactor).sp,
-                    fontWeight = FontWeight.Bold,
-                    color = spotlightSwatch.accentInk,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                  )
-                  val dictDef = highlightedWord.dictionaryMeaning?.takeIf {
-                    it.isNotBlank() &&
-                      it != selectedMeaning &&
-                      (effectiveTranslationLang == TranslationLanguage.SINDHI ||
-                        effectiveTranslationLang == TranslationLanguage.NONE)
-                  }
-                  if (dictDef != null) {
-                    Text(
-                      text = "لغت: $dictDef",
-                      style = TextStyle(textDirection = TextDirection.Rtl),
-                      fontFamily = NotoSindhiFontFamily,
-                      fontSize = 12.sp,
-                      lineHeight = 17.sp,
-                      color = spotlightSwatch.accentInk.copy(alpha = 0.85f),
-                      textAlign = TextAlign.Center,
-                      modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                    )
-                  }
-                }
-              }
-              if (selectedWordPosition != null) {
-                IconButton(
-                  onClick = { selectedWordPosition = null },
-                  modifier = Modifier.size(36.dp),
-                ) {
-                  Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "بند ڪريو",
-                    tint = spotlightSwatch.accentInk,
-                    modifier = Modifier.size(18.dp),
-                  )
-                }
-              }
-            }
-          }
-        }
-      }
-
-      if (showTranslation) {
-        if (displayMode == ReaderDisplayMode.BOTH) {
-          HorizontalDivider(
-            color = MaterialTheme.colorScheme.outline,
-            modifier = Modifier.padding(vertical = 6.dp),
-          )
-        }
-
-        if (wordNumberingEnabled && wordPairs.isNotEmpty()) {
-          CompositionLocalProvider(LocalLayoutDirection provides translationLayoutDirection) {
-            FlowRow(
-              modifier = Modifier.fillMaxWidth().testTag("numbered_translation_words_flow"),
-              horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-              verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              wordPairs.forEach { word ->
-                val isSelected = activeWordPosition == word.position
-                val meaning = wordMeaningForLanguage(word, effectiveTranslationLang)
-                HighlightedWordToken(
-                  position = word.position,
-                  wordText = meaning,
-                  fontFamily = translationFamily,
-                  fontSizeSp = fitted.translationSp,
-                  lineHeightFactor = translationLineHeightFactor,
-                  textDirection = translationDirection,
-                  underlined = underlineWordsEnabled,
-                  isSelected = isSelected,
-                  onClick = {
-                    selectedWordPosition =
-                      if (selectedWordPosition == word.position) null else word.position
-                  },
-                  onLongClick = onLongPressReturnCurrent,
-                  modifier =
-                    Modifier.testTag("translation_word_${ayah.numberInSurah}_${word.position}"),
-                )
-              }
-            }
+        if (showTranslation) {
+          if (displayMode == ReaderDisplayMode.BOTH) {
+            HorizontalDivider(
+              color = MaterialTheme.colorScheme.outline,
+              modifier = Modifier.padding(vertical = 6.dp),
+            )
           }
 
-          // Full flowing Ayah translation below the highlighted word pairs for smooth sentence context
-          CompositionLocalProvider(LocalLayoutDirection provides translationLayoutDirection) {
-            Surface(
-              color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-              shape = RoundedCornerShape(14.dp),
-              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
-              modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            ) {
-              Text(
-                text = styledTranslationParagraph,
-                style = TextStyle(textDirection = translationDirection),
-                fontFamily = translationFamily,
-                fontSize = fitted.sentenceSp.sp,
-                lineHeight = (fitted.sentenceSp * translationLineHeightFactor).sp,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-              )
-            }
-          }
-        } else {
           CompositionLocalProvider(LocalLayoutDirection provides translationLayoutDirection) {
             Text(
               text = styledTranslationParagraph,
@@ -610,6 +737,30 @@ fun SingleAyahWordBody(
               color = MaterialTheme.colorScheme.primary,
               textAlign = TextAlign.Center,
               modifier = Modifier.fillMaxWidth(),
+            )
+          }
+        }
+
+        if (wordPairs.isNotEmpty() && onEnableWordByWord != null) {
+          FilledTonalButton(
+            onClick = onEnableWordByWord,
+            modifier =
+              Modifier.padding(top = 10.dp)
+                .defaultMinSize(minHeight = 48.dp)
+                .testTag("open_word_by_word_button"),
+            shape = RoundedCornerShape(12.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.AutoAwesome,
+              contentDescription = null,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+              "لفظ به لفظ معنيٰ ڏيکاريو (Word by Word)",
+              fontSize = 14.sp,
+              fontWeight = FontWeight.SemiBold,
             )
           }
         }
@@ -1170,93 +1321,12 @@ fun AyahDetailsBottomSheet(
         )
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           wordPairs.forEach { word ->
-            val swatch = wordHighlighterForPosition(word.position)
-            Surface(
-              color = swatch.idleContainer,
-              shape = RoundedCornerShape(12.dp),
-              border = BorderStroke(1.2.dp, swatch.borderColor.copy(alpha = 0.65f)),
-              modifier = Modifier.fillMaxWidth(),
-            ) {
-              Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-              ) {
-                Box(
-                  modifier =
-                    Modifier.width(5.dp)
-                      .height(42.dp)
-                      .clip(RoundedCornerShape(4.dp))
-                      .background(swatch.borderColor),
-                )
-                Text(
-                  text = word.arabicWord,
-                  style = TextStyle(textDirection = TextDirection.Rtl),
-                  fontFamily = AmiriFontFamily,
-                  fontSize = 21.sp,
-                  fontWeight = FontWeight.Bold,
-                  textDecoration =
-                    if (underlineWordsEnabled) TextDecoration.Underline else TextDecoration.None,
-                  color = swatch.accentInk,
-                )
-                Column(
-                  modifier = Modifier.weight(1f),
-                  verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                  word.sindhiTranslation?.takeIf { it.isNotBlank() }?.let { sd ->
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                      Text(
-                        text = "سنڌي: $sd",
-                        style = TextStyle(textDirection = TextDirection.Rtl),
-                        fontFamily = NotoSindhiFontFamily,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = swatch.accentInk,
-                        modifier = Modifier.fillMaxWidth(),
-                      )
-                    }
-                  }
-                  word.dictionaryMeaning?.takeIf {
-                    it.isNotBlank() && it != word.sindhiTranslation
-                  }?.let { dict ->
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                      Text(
-                        text = "عربي-سنڌي لغت: $dict",
-                        style = TextStyle(textDirection = TextDirection.Rtl),
-                        fontFamily = NotoSindhiFontFamily,
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp,
-                        color = swatch.accentInk.copy(alpha = 0.8f),
-                        modifier = Modifier.fillMaxWidth(),
-                      )
-                    }
-                  }
-                  word.urduTranslation?.takeIf { it.isNotBlank() }?.let { ur ->
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                      Text(
-                        text = "اردو: $ur",
-                        style = TextStyle(textDirection = TextDirection.Rtl),
-                        fontFamily = NotoUrduFontFamily,
-                        fontSize = 14.sp,
-                        lineHeight = 22.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth(),
-                      )
-                    }
-                  }
-                  word.englishTranslation?.takeIf { it.isNotBlank() }?.let { en ->
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                      Text(
-                        text = "EN: $en",
-                        style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
-                        color = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.fillMaxWidth(),
-                      )
-                    }
-                  }
-                }
-              }
-            }
+            AuthenticWordByWordCard(
+              word = word,
+              isSelected = false,
+              onClick = null,
+              modifier = Modifier.fillMaxWidth().testTag("sheet_word_card_${ayah.numberInSurah}_${word.position}"),
+            )
           }
         }
       }

@@ -84,9 +84,33 @@ data class FawazVerseDto(
   val text: String = "",
 )
 
+@JsonClass(generateAdapter = true)
+data class Mp3QuranAyahTimingDto(
+  val ayah: Int = 0,
+  @Json(name = "start_time") val startTime: Long = 0L,
+  @Json(name = "end_time") val endTime: Long = 0L,
+)
+
+@JsonClass(generateAdapter = true)
+data class Mp3QuranTimingReadDto(
+  val id: Int = 0,
+  val name: String = "",
+  val rewaya: String = "",
+  @Json(name = "folder_url") val folderUrl: String = "",
+)
+
 interface Mp3QuranApi {
   @GET("reciters")
   suspend fun getReciters(@Query("language") language: String = "ar"): Mp3QuranRecitersResponse
+
+  @GET("ayat_timing")
+  suspend fun getAyatTimings(
+    @Query("surah") surahNumber: Int,
+    @Query("read") readId: Int,
+  ): List<Mp3QuranAyahTimingDto>
+
+  @GET("ayat_timing/reads")
+  suspend fun getAyatTimingReads(): List<Mp3QuranTimingReadDto>
 }
 
 interface AlQuranCloudApi {
