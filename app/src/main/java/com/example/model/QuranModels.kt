@@ -13,7 +13,7 @@ enum class TranslationLanguage(val sindhiLabel: String, val code: String) {
 
     companion object {
         fun fromCode(raw: String?): TranslationLanguage =
-            entries.firstOrNull { it.code == raw || it.name == raw } ?: SINDHI
+            entries.firstOrNull { it.code == raw || it.name == raw } ?: ENGLISH
     }
 }
 
@@ -483,7 +483,7 @@ data class PlaybackUiState(
   val isBuffering: Boolean = false,
   val reciter: Reciter? = null,
   val surah: SurahInfo? = null,
-  val translationLanguage: TranslationLanguage = TranslationLanguage.SINDHI,
+  val translationLanguage: TranslationLanguage = TranslationLanguage.ENGLISH,
   val audioMode: AudioTranslationMode = AudioTranslationMode.ARABIC_ONLY,
   val useUrduAudioTrack: Boolean = false,
   val useElevenLabsForSindhi: Boolean = false,

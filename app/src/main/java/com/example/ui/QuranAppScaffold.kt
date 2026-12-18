@@ -239,7 +239,7 @@ fun QuranAppNavigation(
     }
     viewModel.ensureSelectedSurahLoaded()
     viewModel.setWordByWordEnabled(false)
-    viewModel.setImmersiveFullScreen(true)
+    viewModel.setImmersiveFullScreen(false)
     if (navController.currentDestination?.route != ROUTE_FULLSCREEN_READER) {
       navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
     }

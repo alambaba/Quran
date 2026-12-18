@@ -48,6 +48,8 @@ import com.example.ui.theme.SoftRoseButtonBg
 import com.example.ui.theme.SoftRoseButtonInk
 import com.example.ui.theme.SoftSilverButtonBg
 
+import com.example.model.TranslationLanguage
+
 @Composable
 fun SimpleMainFooterBar(
   isPlaying: Boolean,
@@ -59,8 +61,56 @@ fun SimpleMainFooterBar(
   onToggleScreenSize: () -> Unit,
   onOpenOptions: () -> Unit,
   onOpenElevenLabsMore: (() -> Unit)? = null,
+  selectedLanguage: TranslationLanguage = TranslationLanguage.ENGLISH,
   modifier: Modifier = Modifier,
 ) {
+  val optionsLabel = when (selectedLanguage) {
+    TranslationLanguage.ENGLISH -> "Options"
+    TranslationLanguage.URDU -> "آپشنز"
+    else -> "آپشن"
+  }
+  val prevLabel = when (selectedLanguage) {
+    TranslationLanguage.ENGLISH -> "Prev"
+    TranslationLanguage.URDU -> "پیچھے"
+    else -> "پوئتي"
+  }
+  val playLabel = if (isPlaying) {
+    when (selectedLanguage) {
+      TranslationLanguage.ENGLISH -> "Pause"
+      TranslationLanguage.URDU -> "روکیں"
+      else -> "روڪيو"
+    }
+  } else {
+    when (selectedLanguage) {
+      TranslationLanguage.ENGLISH -> "Play"
+      TranslationLanguage.URDU -> "پلے"
+      else -> "پلي"
+    }
+  }
+  val stopLabel = when (selectedLanguage) {
+    TranslationLanguage.ENGLISH -> "Stop"
+    TranslationLanguage.URDU -> "اسٹاپ"
+    else -> "اسٽاپ"
+  }
+  val nextLabel = when (selectedLanguage) {
+    TranslationLanguage.ENGLISH -> "Next"
+    TranslationLanguage.URDU -> "آگے"
+    else -> "اڳتي"
+  }
+  val fullLabel = if (isFullScreenActive) {
+    when (selectedLanguage) {
+      TranslationLanguage.ENGLISH -> "Exit"
+      TranslationLanguage.URDU -> "عام"
+      else -> "نارمل"
+    }
+  } else {
+    when (selectedLanguage) {
+      TranslationLanguage.ENGLISH -> "Full"
+      TranslationLanguage.URDU -> "فل"
+      else -> "فل"
+    }
+  }
+
   Surface(
     color = MaterialTheme.colorScheme.surface,
     border = BorderStroke(1.dp, LightGoldenBorder.copy(alpha = 0.75f)),
@@ -78,7 +128,7 @@ fun SimpleMainFooterBar(
       ) {
         FooterBigButton(
           icon = Icons.Rounded.RecordVoiceOver,
-          label = "11L•آپشن",
+          label = optionsLabel,
           containerColor = SoftGoldButtonBg,
           contentColor = OnGoldContainer,
           borderColor = LightGoldenBorder,
@@ -89,7 +139,7 @@ fun SimpleMainFooterBar(
         )
         FooterBigButton(
           icon = Icons.Rounded.FastRewind,
-          label = "پوئتي",
+          label = prevLabel,
           containerColor = SoftSilverButtonBg,
           contentColor = DeepSepiaInk,
           borderColor = SilverBorder,
@@ -100,7 +150,7 @@ fun SimpleMainFooterBar(
         )
         FooterBigButton(
           icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-          label = if (isPlaying) "روڪيو" else "پلي",
+          label = playLabel,
           containerColor = SoftMintButtonBg,
           contentColor = SoftMintButtonInk,
           borderColor = LightGoldenBorder,
@@ -111,7 +161,7 @@ fun SimpleMainFooterBar(
         )
         FooterBigButton(
           icon = Icons.Rounded.Stop,
-          label = "اسٽاپ",
+          label = stopLabel,
           containerColor = SoftRoseButtonBg,
           contentColor = SoftRoseButtonInk,
           borderColor = SilverBorder,
@@ -122,7 +172,7 @@ fun SimpleMainFooterBar(
         )
         FooterBigButton(
           icon = Icons.Rounded.FastForward,
-          label = "اڳتي",
+          label = nextLabel,
           containerColor = SoftSilverButtonBg,
           contentColor = DeepSepiaInk,
           borderColor = SilverBorder,
@@ -133,7 +183,7 @@ fun SimpleMainFooterBar(
         )
         FooterBigButton(
           icon = if (isFullScreenActive) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-          label = if (isFullScreenActive) "نارمل" else "فل",
+          label = fullLabel,
           containerColor = SoftGoldButtonBg,
           contentColor = OnGoldContainer,
           borderColor = LightGoldenBorder,

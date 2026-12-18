@@ -261,7 +261,7 @@ class QuranRepository(
   }
 
   fun isAutoPhaseFullScreenEnabled(): Boolean =
-    prefs.getBoolean("auto_phase_fullscreen_enabled", false)
+    prefs.getBoolean("auto_phase_fullscreen_enabled", true)
 
   fun setAutoPhaseFullScreenEnabled(enabled: Boolean) {
     prefs.edit().putBoolean("auto_phase_fullscreen_enabled", enabled).apply()

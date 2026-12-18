@@ -27,7 +27,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -81,8 +80,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -125,30 +122,6 @@ import com.example.ui.theme.SoftRoseButtonBg
 import com.example.ui.theme.SoftRoseButtonInk
 import com.example.viewmodel.HomeTab
 import kotlin.math.absoluteValue
-
-fun Modifier.mushafPageTurn(
-  pagerState: PagerState,
-  pageIndex: Int,
-  isRtl: Boolean = true,
-): Modifier =
-  graphicsLayer {
-    val pageOffset = ((pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction)
-    val clamped = pageOffset.coerceIn(-1f, 1f)
-    cameraDistance = 16f * density
-    if (isRtl) {
-      transformOrigin =
-        if (clamped < 0f) TransformOrigin(0f, 0.5f) else TransformOrigin(1f, 0.5f)
-      rotationY = clamped * 42f
-    } else {
-      transformOrigin =
-        if (clamped < 0f) TransformOrigin(1f, 0.5f) else TransformOrigin(0f, 0.5f)
-      rotationY = -clamped * 42f
-    }
-    val scale = 1f - (clamped.absoluteValue * 0.06f)
-    scaleX = scale
-    scaleY = scale
-    alpha = (1f - clamped.absoluteValue * 0.35f).coerceIn(0.45f, 1f)
-  }
 
 @Composable
 fun OpenQuranFirstPageContent(

@@ -64,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -113,6 +114,116 @@ internal fun buildUnderlinedWordsText(text: String, enabled: Boolean): Annotated
           append(text.substring(start, index))
         }
       }
+    }
+  }
+}
+
+private object SinglePageHighlightPalette {
+  val ArabicBlockBg = Color(0xFFE0F2FE)
+  val ArabicBlockBorder = Color(0xFF38BDF8)
+  val ArabicWordBg = Color(0xFF7DD3FC)
+  val ArabicWordInk = Color(0xFF0C4A6E)
+
+  val TranslationBlockBg = Color(0xFFFEF9C3)
+  val TranslationBlockBorder = Color(0xFFEAB308)
+  val TranslationWordBg = Color(0xFFFDE047)
+  val TranslationWordInk = Color(0xFF713F12)
+}
+
+private val SinglePageTokenRegex = Regex("\\S+")
+
+private fun computePhaseTokenFractions(
+  text: String,
+  ranges: List<IntRange>,
+  isArabic: Boolean,
+): DoubleArray {
+  if (ranges.isEmpty()) return DoubleArray(0)
+  val weights = DoubleArray(ranges.size)
+  var total = 0.0
+  ranges.forEachIndexed { idx, range ->
+    var charWeight = 0.0
+    for (i in range.first..range.last) {
+      val ch = text[i]
+      charWeight +=
+        if (isArabic) {
+          when {
+            ch.isWhitespace() -> 0.25
+            ch == '\u0651' || ch == '\u0653' || ch == '\u0670' -> 1.5
+            ch == '\u0627' || ch == '\u0648' || ch == '\u064A' || ch == '\u0649' -> 1.2
+            else -> 1.0
+          }
+        } else {
+          if (ch.isLetterOrDigit()) 1.0 else 0.6
+        }
+    }
+    val itemWeight = (charWeight + 2.0).coerceAtLeast(3.0)
+    weights[idx] = itemWeight
+    total += itemWeight
+  }
+  val cumulative = DoubleArray(ranges.size)
+  var running = 0.0
+  for (i in weights.indices) {
+    running += weights[i]
+    cumulative[i] = (running / total.coerceAtLeast(1.0)).coerceIn(0.0, 1.0)
+  }
+  cumulative[cumulative.lastIndex] = 1.0
+  return cumulative
+}
+
+private fun resolvePhaseActiveTokenIndex(
+  isPlayingPhase: Boolean,
+  tokenCount: Int,
+  fractions: DoubleArray,
+  playbackPositionMs: Long,
+  playbackDurationMs: Long,
+  fallbackTickIndex: Int,
+): Int? {
+  if (!isPlayingPhase || tokenCount <= 0) return null
+  return if (playbackDurationMs > 0L && fractions.size == tokenCount) {
+    val rawRatio = (playbackPositionMs.toDouble() / playbackDurationMs.toDouble()).coerceIn(0.0, 1.0)
+    val speechProgress = ((rawRatio - 0.02) / (0.95 - 0.02)).coerceIn(0.0, 0.9999)
+    var matchedIdx = tokenCount - 1
+    for (i in fractions.indices) {
+      if (speechProgress < fractions[i]) {
+        matchedIdx = i
+        break
+      }
+    }
+    matchedIdx
+  } else {
+    fallbackTickIndex.takeIf { it in 0 until tokenCount }
+  }
+}
+
+private fun buildHighlightedParagraph(
+  fullText: String,
+  ranges: List<IntRange>,
+  activeIndex: Int?,
+  highlightBg: Color,
+  highlightInk: Color,
+  underlineWords: Boolean,
+): AnnotatedString {
+  if (!underlineWords && (activeIndex == null || activeIndex !in ranges.indices)) {
+    return AnnotatedString(fullText)
+  }
+  return buildAnnotatedString {
+    append(fullText)
+    if (underlineWords) {
+      SinglePageTokenRegex.findAll(fullText).forEach { match ->
+        addStyle(
+          style = SpanStyle(textDecoration = TextDecoration.Underline),
+          start = match.range.first,
+          end = match.range.last + 1,
+        )
+      }
+    }
+    if (activeIndex != null && activeIndex in ranges.indices) {
+      val range = ranges[activeIndex]
+      addStyle(
+        style = SpanStyle(background = highlightBg, color = highlightInk),
+        start = range.first,
+        end = range.last + 1,
+      )
     }
   }
 }
@@ -318,6 +429,7 @@ fun SingleAyahWordBody(
   manualFontSizeSp: Int,
   pageScrollState: ScrollState,
   isCurrentAyahPlaying: Boolean = false,
+  isCurrentAyahActive: Boolean = isCurrentAyahPlaying,
   playbackPositionMs: Long = 0L,
   playbackDurationMs: Long = 0L,
   playbackPhase: PlaybackPhase = PlaybackPhase.ARABIC,
@@ -487,18 +599,105 @@ fun SingleAyahWordBody(
   val showArabic = displayMode != ReaderDisplayMode.TRANSLATION_ONLY
   val showTranslation = displayMode != ReaderDisplayMode.ARABIC_ONLY
 
+  val arabicDisplayText = remember(ayah.arabicText, ayah.numberInSurah) {
+    "${ayah.arabicText}  ﴿${ayah.numberInSurah}﴾"
+  }
+  val arabicHighlightRanges = remember(ayah.arabicText) {
+    SinglePageTokenRegex.findAll(ayah.arabicText).map { it.range }.toList()
+  }
+  val arabicTokenFractions = remember(ayah.arabicText, arabicHighlightRanges) {
+    computePhaseTokenFractions(ayah.arabicText, arabicHighlightRanges, isArabic = true)
+  }
+
+  val translationHighlightRanges = remember(translationString) {
+    SinglePageTokenRegex.findAll(translationString).map { it.range }.toList()
+  }
+  val translationTokenFractions = remember(translationString, translationHighlightRanges) {
+    computePhaseTokenFractions(translationString, translationHighlightRanges, isArabic = false)
+  }
+
+  val isArabicPhaseActive = isCurrentAyahActive && playbackPhase == PlaybackPhase.ARABIC
+  val isTranslationPhaseActive = isCurrentAyahActive && playbackPhase == PlaybackPhase.TRANSLATION
+  val isArabicPlaying = isCurrentAyahPlaying && playbackPhase == PlaybackPhase.ARABIC
+  val isTranslationPlaying = isCurrentAyahPlaying && playbackPhase == PlaybackPhase.TRANSLATION
+
+  var arabicPhaseTickIdx by remember(ayah.numberInSurah, surahNumber) { mutableIntStateOf(-1) }
+  var translationPhaseTickIdx by remember(ayah.numberInSurah, surahNumber) { mutableIntStateOf(-1) }
+
+  LaunchedEffect(ayah.numberInSurah, surahNumber, isArabicPlaying, playbackDurationMs, arabicHighlightRanges.size) {
+    if (!isArabicPlaying || arabicHighlightRanges.isEmpty() || playbackDurationMs > 0L) {
+      arabicPhaseTickIdx = -1
+      return@LaunchedEffect
+    }
+    for (idx in arabicHighlightRanges.indices) {
+      arabicPhaseTickIdx = idx
+      delay(550L)
+    }
+  }
+
+  LaunchedEffect(ayah.numberInSurah, surahNumber, isTranslationPlaying, playbackDurationMs, translationHighlightRanges.size) {
+    if (!isTranslationPlaying || translationHighlightRanges.isEmpty() || playbackDurationMs > 0L) {
+      translationPhaseTickIdx = -1
+      return@LaunchedEffect
+    }
+    for (idx in translationHighlightRanges.indices) {
+      translationPhaseTickIdx = idx
+      delay(480L)
+    }
+  }
+
+  val activeArabicTokenIdx =
+    resolvePhaseActiveTokenIndex(
+      isPlayingPhase = isArabicPlaying,
+      tokenCount = arabicHighlightRanges.size,
+      fractions = arabicTokenFractions,
+      playbackPositionMs = playbackPositionMs,
+      playbackDurationMs = playbackDurationMs,
+      fallbackTickIndex = arabicPhaseTickIdx,
+    )
+
+  val activeTranslationTokenIdx =
+    resolvePhaseActiveTokenIndex(
+      isPlayingPhase = isTranslationPlaying,
+      tokenCount = translationHighlightRanges.size,
+      fractions = translationTokenFractions,
+      playbackPositionMs = playbackPositionMs,
+      playbackDurationMs = playbackDurationMs,
+      fallbackTickIndex = translationPhaseTickIdx,
+    )
+
   val styledArabicParagraph =
-    remember(ayah.arabicText, ayah.numberInSurah, underlineWordsEnabled, wordNumberingEnabled) {
-      buildUnderlinedWordsText(
-        "${ayah.arabicText}  ﴿${ayah.numberInSurah}﴾",
-        underlineWordsEnabled && wordNumberingEnabled,
+    remember(
+      arabicDisplayText,
+      arabicHighlightRanges,
+      activeArabicTokenIdx,
+      underlineWordsEnabled,
+      wordNumberingEnabled,
+    ) {
+      buildHighlightedParagraph(
+        fullText = arabicDisplayText,
+        ranges = arabicHighlightRanges,
+        activeIndex = activeArabicTokenIdx,
+        highlightBg = SinglePageHighlightPalette.ArabicWordBg,
+        highlightInk = SinglePageHighlightPalette.ArabicWordInk,
+        underlineWords = underlineWordsEnabled && wordNumberingEnabled,
       )
     }
   val styledTranslationParagraph =
-    remember(translationString, underlineWordsEnabled, wordNumberingEnabled) {
-      buildUnderlinedWordsText(
-        translationString,
-        underlineWordsEnabled && wordNumberingEnabled,
+    remember(
+      translationString,
+      translationHighlightRanges,
+      activeTranslationTokenIdx,
+      underlineWordsEnabled,
+      wordNumberingEnabled,
+    ) {
+      buildHighlightedParagraph(
+        fullText = translationString,
+        ranges = translationHighlightRanges,
+        activeIndex = activeTranslationTokenIdx,
+        highlightBg = SinglePageHighlightPalette.TranslationWordBg,
+        highlightInk = SinglePageHighlightPalette.TranslationWordInk,
+        underlineWords = underlineWordsEnabled && wordNumberingEnabled,
       )
     }
 
@@ -507,7 +706,8 @@ fun SingleAyahWordBody(
     contentAlignment = Alignment.Center,
   ) {
     val density = LocalDensity.current
-    val availWidthPx = constraints.maxWidth.coerceAtLeast(100)
+    val horizontalReservePx = with(density) { 28.dp.roundToPx() }
+    val availWidthPx = (constraints.maxWidth - horizontalReservePx).coerceAtLeast(100)
     val availHeightPx = constraints.maxHeight.coerceAtLeast(100)
 
     val fitted =
@@ -516,8 +716,8 @@ fun SingleAyahWordBody(
         ayah.numberInSurah,
         ayah.globalNumber,
         wordPairs,
-        styledArabicParagraph,
-        styledTranslationParagraph,
+        arabicDisplayText,
+        translationString,
         displayMode,
         effectiveTranslationLang,
         showBismillah,
@@ -543,8 +743,8 @@ fun SingleAyahWordBody(
           translationFamily = translationFamily,
           translationLineHeightFactor = translationLineHeightFactor,
           wordPairs = wordPairs,
-          styledArabicParagraph = styledArabicParagraph,
-          styledTranslationParagraph = styledTranslationParagraph,
+          styledArabicParagraph = AnnotatedString(arabicDisplayText),
+          styledTranslationParagraph = AnnotatedString(translationString),
         )
       }
 
@@ -553,7 +753,7 @@ fun SingleAyahWordBody(
         Modifier.fillMaxWidth()
           .heightIn(min = maxHeight)
           .verticalScroll(pageScrollState)
-          .padding(horizontal = 4.dp, vertical = 6.dp),
+          .padding(horizontal = 8.dp, vertical = 6.dp),
       verticalArrangement =
         if (wordNumberingEnabled && wordPairs.isNotEmpty()) Arrangement.spacedBy(10.dp)
         else Arrangement.SpaceEvenly,
@@ -627,8 +827,17 @@ fun SingleAyahWordBody(
         // Complete Continuous Ayah Arabic Text Card
         Card(
           shape = RoundedCornerShape(16.dp),
-          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+          colors = CardDefaults.cardColors(
+            containerColor =
+              if (isArabicPhaseActive) SinglePageHighlightPalette.ArabicBlockBg
+              else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+          ),
+          border = BorderStroke(
+            width = if (isArabicPhaseActive) 1.5.dp else 1.dp,
+            color =
+              if (isArabicPhaseActive) SinglePageHighlightPalette.ArabicBlockBorder
+              else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+          ),
           modifier = Modifier.fillMaxWidth().testTag("ayah_arabic_full_card"),
         ) {
           Text(
@@ -666,9 +875,16 @@ fun SingleAyahWordBody(
 
         // Full flowing Ayah translation card below word cards
         Surface(
-          color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+          color =
+            if (isTranslationPhaseActive) SinglePageHighlightPalette.TranslationBlockBg
+            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
           shape = RoundedCornerShape(14.dp),
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
+          border = BorderStroke(
+            width = if (isTranslationPhaseActive) 1.5.dp else 1.dp,
+            color =
+              if (isTranslationPhaseActive) SinglePageHighlightPalette.TranslationBlockBorder
+              else MaterialTheme.colorScheme.outline.copy(alpha = 0.7f),
+          ),
           modifier = Modifier.fillMaxWidth().padding(top = 4.dp).testTag("ayah_full_translation_card"),
         ) {
           CompositionLocalProvider(LocalLayoutDirection provides translationLayoutDirection) {
@@ -678,7 +894,9 @@ fun SingleAyahWordBody(
               fontFamily = translationFamily,
               fontSize = fitted.sentenceSp.sp,
               lineHeight = (fitted.sentenceSp * translationLineHeightFactor).sp,
-              color = MaterialTheme.colorScheme.onSurface,
+              color =
+                if (isTranslationPhaseActive) SinglePageHighlightPalette.TranslationWordInk
+                else MaterialTheme.colorScheme.onSurface,
               textAlign = TextAlign.Center,
               modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
             )
@@ -705,18 +923,27 @@ fun SingleAyahWordBody(
           }
         }
       } else {
-        // Normal clean single-page reading view (Quiet mode or standard)
+        // Normal clean single-page reading view (SkyBlue highlighter on Arabic, Yellow highlighter on Translation)
         if (showArabic) {
-          Text(
-            text = styledArabicParagraph,
-            style = TextStyle(textDirection = TextDirection.Rtl),
-            fontFamily = AmiriFontFamily,
-            fontSize = fitted.arabicSp.sp,
-            lineHeight = (fitted.arabicSp * 1.48f).sp,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-          )
+          Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = if (isArabicPhaseActive) SinglePageHighlightPalette.ArabicBlockBg else Color.Transparent,
+            border =
+              if (isArabicPhaseActive) BorderStroke(1.5.dp, SinglePageHighlightPalette.ArabicBlockBorder)
+              else null,
+            modifier = Modifier.fillMaxWidth().testTag("single_page_arabic_block_${ayah.numberInSurah}"),
+          ) {
+            Text(
+              text = styledArabicParagraph,
+              style = TextStyle(textDirection = TextDirection.Rtl),
+              fontFamily = AmiriFontFamily,
+              fontSize = fitted.arabicSp.sp,
+              lineHeight = (fitted.arabicSp * 1.48f).sp,
+              color = MaterialTheme.colorScheme.onSurface,
+              textAlign = TextAlign.Center,
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+            )
+          }
         }
 
         if (showTranslation) {
@@ -727,17 +954,28 @@ fun SingleAyahWordBody(
             )
           }
 
-          CompositionLocalProvider(LocalLayoutDirection provides translationLayoutDirection) {
-            Text(
-              text = styledTranslationParagraph,
-              style = TextStyle(textDirection = translationDirection),
-              fontFamily = translationFamily,
-              fontSize = fitted.translationSp.sp,
-              lineHeight = (fitted.translationSp * translationLineHeightFactor).sp,
-              color = MaterialTheme.colorScheme.primary,
-              textAlign = TextAlign.Center,
-              modifier = Modifier.fillMaxWidth(),
-            )
+          Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = if (isTranslationPhaseActive) SinglePageHighlightPalette.TranslationBlockBg else Color.Transparent,
+            border =
+              if (isTranslationPhaseActive) BorderStroke(1.5.dp, SinglePageHighlightPalette.TranslationBlockBorder)
+              else null,
+            modifier = Modifier.fillMaxWidth().testTag("single_page_translation_block_${ayah.numberInSurah}"),
+          ) {
+            CompositionLocalProvider(LocalLayoutDirection provides translationLayoutDirection) {
+              Text(
+                text = styledTranslationParagraph,
+                style = TextStyle(textDirection = translationDirection),
+                fontFamily = translationFamily,
+                fontSize = fitted.translationSp.sp,
+                lineHeight = (fitted.translationSp * translationLineHeightFactor).sp,
+                color =
+                  if (isTranslationPhaseActive) SinglePageHighlightPalette.TranslationWordInk
+                  else MaterialTheme.colorScheme.primary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+              )
+            }
           }
         }
 
