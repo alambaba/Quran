@@ -296,6 +296,12 @@ class QuranRepository(
     prefs.edit().putBoolean("auto_fit_font_enabled", enabled).apply()
   }
 
+  fun getFontChoiceKey(script: String): String? = prefs.getString("font_choice_$script", null)
+
+  fun setFontChoiceKey(script: String, key: String) {
+    prefs.edit().putString("font_choice_$script", key).apply()
+  }
+
   fun isAudioMuted(): Boolean = prefs.getBoolean("audio_muted", false)
 
   fun setAudioMuted(muted: Boolean) {

@@ -692,6 +692,7 @@ fun QuranAppNavigation(
       onSelectAudioMode = viewModel::selectAudioMode,
       onSetWordByWordEnabled = viewModel::setWordByWordEnabled,
       onSetAutoFitFontEnabled = viewModel::setAutoFitFontEnabled,
+      onSelectFont = viewModel::setFontChoice,
       onIncreaseFont = viewModel::increaseFontSize,
       onDecreaseFont = viewModel::decreaseFontSize,
       onSetFontSize = viewModel::setFontSize,

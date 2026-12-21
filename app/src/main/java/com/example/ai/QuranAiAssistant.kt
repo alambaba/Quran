@@ -2,6 +2,7 @@ package com.example.ai
 
 import android.content.Context
 import android.util.Log
+import com.example.BuildConfig
 import com.example.model.AyahItem
 import com.example.model.SurahInfo
 import com.example.model.TranslationLanguage
@@ -10,9 +11,6 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
-import com.google.firebase.ai.type.QuotaExceededException
-import com.google.firebase.ai.type.RequestTimeoutException
-import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
@@ -25,22 +23,10 @@ import kotlinx.coroutines.withTimeout
 
 private const val TAG = "QuranAiAssistant"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
-private const val FALLBACK_TIMEOUT_MS = 35_000L
+private const val FALLBACK_TIMEOUT_MS = 25_000L
+private const val TOTAL_BUDGET_MS = 80_000L
 
-private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
-private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
-private val TRANSIENT_SERVER_ERROR_PHRASES =
-  listOf(
-    "unavailable",
-    "overloaded",
-    "high demand",
-    "resource exhausted",
-    "resource_exhausted",
-    "quota",
-    "rate limit",
-    "too many requests",
-    "deadline exceeded",
-  )
+private val NON_TRANSIENT_AUTH_REGEX = Regex("\\b(?:401|403)\\b")
 
 data class GeminiChatMessage(
   val id: String,
@@ -117,57 +103,118 @@ class QuranAiAssistant(context: Context) {
     }
   }
 
-  private fun createModel(modelName: String, level: ThinkingLevel): GenerativeModel {
-    ensureFirebaseReady()
-    return Firebase.ai.generativeModel(
-      modelName = modelName,
-      generationConfig =
-        generationConfig {
-          thinkingConfig = thinkingConfig { thinkingLevel = level }
-        },
-      systemInstruction = systemInstructionContent,
+  private data class AiAttempt(val modelName: String, val level: ThinkingLevel?)
+
+  // Tried in order. Some models reject certain thinking levels with HTTP 400, so every model is
+  // also tried without a thinking config. Order: best quality first, widest compatibility last.
+  private val attempts =
+    listOf(
+      AiAttempt("gemini-4-hydrogen", ThinkingLevel.LOW),
+      AiAttempt("gemini-4-hydrogen", null),
+      AiAttempt("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL),
+      AiAttempt("gemini-3.5-flash-lite", null),
+      AiAttempt("gemini-3.1-flash-lite", null),
     )
-  }
 
-  private val primaryModel: GenerativeModel by lazy {
-    // gemini-4-hydrogen defaults to HIGH and rejects MINIMAL with HTTP 400; use LOW.
-    createModel(modelName = "gemini-4-hydrogen", level = ThinkingLevel.LOW)
-  }
+  private val modelCache = HashMap<AiAttempt, GenerativeModel>()
 
-  private val fallbackModel: GenerativeModel by lazy {
-    createModel(modelName = "gemini-3.5-flash-lite", level = ThinkingLevel.MINIMAL)
-  }
-
-  private fun isTransientAiFailure(e: Exception): Boolean {
-    if (e is RequestTimeoutException || e is QuotaExceededException) {
-      return true
-    }
-    if (e is ServerException) {
-      val message = e.message.orEmpty().lowercase()
-      if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
-        return false
+  private fun modelFor(attempt: AiAttempt): GenerativeModel =
+    synchronized(modelCache) {
+      modelCache.getOrPut(attempt) {
+        ensureFirebaseReady()
+        Firebase.ai.generativeModel(
+          modelName = attempt.modelName,
+          generationConfig =
+            attempt.level?.let { lvl ->
+              generationConfig { thinkingConfig = thinkingConfig { thinkingLevel = lvl } }
+            },
+          systemInstruction = systemInstructionContent,
+        )
       }
-      return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
-        TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
     }
-    return false
+
+  /** Errors that will fail identically on every model, so trying other models is pointless. */
+  private fun isFatalForAllModels(e: Throwable): Boolean {
+    val msg = (e.message.orEmpty() + " " + (e.cause?.message.orEmpty())).lowercase()
+    return "app check" in msg ||
+      "api key" in msg ||
+      "permission_denied" in msg ||
+      "permission denied" in msg ||
+      "has not been used" in msg ||
+      "is disabled" in msg ||
+      "unauthenticated" in msg ||
+      NON_TRANSIENT_AUTH_REGEX.containsMatchIn(msg) ||
+      (e is IllegalStateException && ("google-services" in msg || "firebase" in msg))
   }
 
   private suspend fun <T> runWithFallback(block: suspend (GenerativeModel) -> T): T {
-    try {
-      return withTimeout(PRIMARY_TIMEOUT_MS) { block(primaryModel) }
-    } catch (e: TimeoutCancellationException) {
-      currentCoroutineContext().ensureActive()
-      Log.w(TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
-      if (!isTransientAiFailure(e)) {
+    var firstError: Exception? = null
+    val deadline = System.currentTimeMillis() + TOTAL_BUDGET_MS
+    for ((index, attempt) in attempts.withIndex()) {
+      val remaining = deadline - System.currentTimeMillis()
+      if (remaining <= 0L) break
+      val timeout = minOf(if (index == 0) PRIMARY_TIMEOUT_MS else FALLBACK_TIMEOUT_MS, remaining)
+      try {
+        return withTimeout(timeout) { block(modelFor(attempt)) }
+      } catch (e: TimeoutCancellationException) {
+        currentCoroutineContext().ensureActive()
+        Log.w(TAG, "Attempt $attempt timed out after ${timeout}ms", e)
+        if (firstError == null) firstError = e
+      } catch (e: CancellationException) {
         throw e
+      } catch (e: Exception) {
+        Log.w(TAG, "Attempt $attempt failed: ${e.javaClass.simpleName}: ${e.message}", e)
+        if (firstError == null) firstError = e
+        if (isFatalForAllModels(e)) throw e
       }
-      Log.w(TAG, "Primary model hit transient error; falling back", e)
     }
-    return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallbackModel) }
+    throw firstError ?: IllegalStateException("Gemini: no attempt could be made")
+  }
+
+  /** Human-readable (Sindhi) explanation of an AI failure, with the technical detail appended. */
+  fun describeFailure(e: Throwable): String {
+    val raw = e.message.orEmpty()
+    val low = (raw + " " + e.cause?.message.orEmpty()).lowercase()
+    val detail =
+      "${e.javaClass.simpleName}: ${raw.replace('\n', ' ').take(260)}".trim().trimEnd(':')
+    val head =
+      when {
+        e is IllegalStateException && e.message?.contains("google-services") == true -> e.message.orEmpty()
+        "app check" in low || ("403" in low && "token" in low) -> {
+          val token = readAppCheckDebugToken()
+          buildString {
+            append("App Check تصديق ناڪام ٿي. ")
+            if (token != null) {
+              append("Firebase Console ← App Check ← Apps ← ايپ جي ٽن ڊٽن ← Manage debug tokens ۾ هي ٽوڪن شامل ڪريو:\n$token")
+            } else {
+              append("Firebase Console ۾ App Check کي ايپ لاءِ رجسٽر ڪريو يا Enforcement بند ڪريو.")
+            }
+          }
+        }
+        "api key" in low || "permission_denied" in low || "permission denied" in low ||
+          "has not been used" in low || "is disabled" in low ->
+          "Firebase AI Logic فعال ناهي يا API key تي پابندي آهي. Firebase Console ← Build ← AI Logic ۾ Get started ڪريو (Gemini Developer API)، ۽ Google Cloud ۾ API key جي پابندين ۾ Firebase AI Logic API / Generative Language API شامل ڪريو."
+        "quota" in low || "429" in low || "resource_exhausted" in low || "rate limit" in low ->
+          "هن وقت AI جي حد (quota) پوري ٿي وئي آهي. ٿورو دير کان پوءِ ٻيهر ڪوشش ڪريو."
+        "unable to resolve host" in low || "failed to connect" in low || "timeout" in low ||
+          "network" in low || "unknownhost" in low ->
+          "انٽرنيٽ ڪنيڪشن نه مليو يا سست آهي — نيٽ ورڪ چيڪ ڪري ٻيهر ڪوشش ڪريو."
+        else -> "AI کان جواب وٺڻ ۾ مسئلو آيو."
+      }
+    return "$head\n\n[$detail]"
+  }
+
+  /** Debug builds only: the App Check debug secret that must be registered in the Firebase console. */
+  private fun readAppCheckDebugToken(): String? {
+    if (!BuildConfig.DEBUG) return null
+    return runCatching {
+        val key = FirebaseApp.getInstance().persistenceKey
+        appContext
+          .getSharedPreferences("com.google.firebase.appcheck.debug.store.$key", Context.MODE_PRIVATE)
+          .getString("com.google.firebase.appcheck.debug.DEBUG_SECRET", null)
+      }
+      .getOrNull()
+      ?.takeIf { it.isNotBlank() }
   }
 
   private fun buildAlternatingSdkHistory(history: List<GeminiChatMessage>): List<Content> {
