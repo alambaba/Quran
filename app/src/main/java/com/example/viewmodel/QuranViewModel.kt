@@ -1422,6 +1422,8 @@ class QuranViewModel(
                 val singleSegments =
                     if (singleSegment != null) mapOf(singleAyah.numberInSurah to singleSegment)
                     else emptyMap()
+                val localSinglePath =
+                    quranRepository.getLocalAudioPathIfDownloaded(reciter.id, surah.number, language)
 
                 playbackController.playRecitation(
                     reciter = reciter,
@@ -1430,7 +1432,7 @@ class QuranViewModel(
                     audioMode = activeAudioMode,
                     ayahs = listOf(singleAyah),
                     arabicAyahSegments = singleSegments,
-                    localAudioPath = null,
+                    localAudioPath = localSinglePath,
                     startAyahNumber = clampedStart,
                     useElevenLabsForSindhi = _useElevenLabsForSindhi.value,
                     elevenLabsVoiceId = selectedVoiceId,
@@ -1772,6 +1774,23 @@ class QuranViewModel(
                 loopEnabled = true,
             )
         }
+    }
+
+    fun downloadFavorite(fav: FavoriteRecitation) {
+        val surahNum = fav.surahNumber.toInt().coerceIn(1, 114)
+        val reciter =
+            _reciters.value.firstOrNull {
+                it.id == fav.reciterId ||
+                    it.name == fav.reciterName
+            } ?: Reciter(
+                id = fav.reciterId,
+                name = fav.reciterName,
+                riwayat = "حفص عن عاصم",
+                serverUrl = fav.audioUrl.substringBeforeLast("/") + "/",
+            )
+        val surah = SurahCatalog.findSurah(surahNum)
+        val lang = TranslationLanguage.fromCode(fav.translationLanguage)
+        downloadOffline(reciter, surah, lang)
     }
 
     fun loopBookmarkAyah(bookmark: RecitationBookmark) {

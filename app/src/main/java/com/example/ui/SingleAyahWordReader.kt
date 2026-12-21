@@ -978,30 +978,6 @@ fun SingleAyahWordBody(
             }
           }
         }
-
-        if (wordPairs.isNotEmpty() && onEnableWordByWord != null) {
-          FilledTonalButton(
-            onClick = onEnableWordByWord,
-            modifier =
-              Modifier.padding(top = 10.dp)
-                .defaultMinSize(minHeight = 48.dp)
-                .testTag("open_word_by_word_button"),
-            shape = RoundedCornerShape(12.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-          ) {
-            Icon(
-              imageVector = Icons.Rounded.AutoAwesome,
-              contentDescription = null,
-              modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-              "لفظ به لفظ معنيٰ ڏيکاريو (Word by Word)",
-              fontSize = 14.sp,
-              fontWeight = FontWeight.SemiBold,
-            )
-          }
-        }
       }
     }
   }

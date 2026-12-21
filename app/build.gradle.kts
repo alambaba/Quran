@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.qurantilaawat.mshfqr"
     minSdk = 24
     targetSdk = 36
-    versionCode = 7
-    versionName = "7.0"
+    versionCode = 8
+    versionName = "8.0"
 
     val envOrPropElevenLabsKey =
       (providers.environmentVariable("ELEVENLABS_API_KEY")

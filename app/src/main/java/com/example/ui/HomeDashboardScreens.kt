@@ -917,6 +917,8 @@ fun FavoritesTabContent(
   selectedSurah: SurahInfo,
   selectedLanguage: TranslationLanguage,
   playback: PlaybackUiState = PlaybackUiState(),
+  downloads: List<DownloadedSurahEntity> = emptyList(),
+  downloadStates: Map<String, DownloadState> = emptyMap(),
   onToggleCurrentFavorite: () -> Unit,
   onLoopCurrentFavorite: () -> Unit = {},
   onResumeBookmark: (RecitationBookmark, Boolean) -> Unit,
@@ -925,6 +927,7 @@ fun FavoritesTabContent(
   onPlayFavorite: (FavoriteRecitation) -> Unit,
   onLoopFavorite: (FavoriteRecitation) -> Unit = {},
   onOpenFullScreenSurah: (SurahInfo) -> Unit,
+  onDownloadFavorite: ((FavoriteRecitation) -> Unit)? = null,
   onRemoveFavorite: (String) -> Unit,
 ) {
   val currentFavId =
@@ -1371,6 +1374,33 @@ fun FavoritesTabContent(
                         if (isLoopingFavSurah) "لوپ بند ڪريو" else "سورة بار بار لوپ ڪريو",
                       tint = MaterialTheme.colorScheme.primary,
                     )
+                  }
+                  if (onDownloadFavorite != null) {
+                    val dlKey = "${fav.reciterId}_${fav.surahNumber}_${fav.translationLanguage}"
+                    val isDownloaded = downloads.any { it.compositeKey == dlKey }
+                    val dlState = downloadStates[dlKey]
+                    IconButton(
+                      onClick = { onDownloadFavorite(fav) },
+                      modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                      if (dlState is DownloadState.Downloading) {
+                        CircularProgressIndicator(
+                          progress = { dlState.progress },
+                          modifier = Modifier.size(18.dp),
+                          strokeWidth = 2.dp,
+                          color = MaterialTheme.colorScheme.primary,
+                        )
+                      } else {
+                        Icon(
+                          imageVector =
+                            if (isDownloaded) Icons.Rounded.CheckCircle
+                            else Icons.Rounded.DownloadForOffline,
+                          contentDescription =
+                            if (isDownloaded) "آف لائن تيار آهي" else "آف لائن ڊائون لوڊ ڪريو",
+                          tint = MaterialTheme.colorScheme.primary,
+                        )
+                      }
+                    }
                   }
                   IconButton(
                     onClick = { onRemoveFavorite(fav.id) },
