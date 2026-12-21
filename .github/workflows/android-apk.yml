@@ -63,12 +63,17 @@ jobs:
 
           echo "Checking Debug Keystore..."
 
-          if [ -z "$DEBUG_KEYSTORE_BASE64" ]; then
-            echo "::error::DEBUG_KEYSTORE_BASE64 secret is EMPTY"
-            exit 1
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 --decode > debug.keystore
+          else
+            echo "DEBUG_KEYSTORE_BASE64 secret not set - generating a new debug keystore."
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -alias androiddebugkey \
+              -storepass android -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
           fi
-
-          printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 --decode > debug.keystore
 
           if [ ! -s debug.keystore ]; then
             echo "::error::Decoded keystore is empty"
