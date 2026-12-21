@@ -459,14 +459,12 @@ class QuranPlaybackController(
           val dur = player.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
           val pos = newPosition.positionMs.coerceAtLeast(0L)
           val total = activeOfflineSurahAyahCount.coerceAtLeast(1)
-          val estAyah =
-            if (dur > 0L) estimateAyahFromFullSurahPosition(pos, dur, total)
-            else null
+          val prog = computeFullStreamProgress(pos, dur, total)
           _state.update { cur ->
             cur.copy(
-              positionMs = pos,
-              durationMs = dur,
-              currentAyahNumber = estAyah ?: cur.currentAyahNumber,
+              positionMs = prog.posMs,
+              durationMs = prog.durMs,
+              currentAyahNumber = prog.ayah ?: cur.currentAyahNumber,
             )
           }
         }
@@ -495,11 +493,12 @@ class QuranPlaybackController(
             pendingInitialSeekAyah = 0
             val targetMs = estimatePositionMsForAyah(seekAyah, totalAyahs, dur)
             player.seekTo(targetMs)
+            val seekProg = computeFullStreamProgress(targetMs, dur, totalAyahs.coerceAtLeast(1))
             _state.update {
               it.copy(
                 currentAyahNumber = seekAyah,
-                positionMs = targetMs,
-                durationMs = dur,
+                positionMs = seekProg.posMs,
+                durationMs = seekProg.durMs,
               )
             }
           } else {
@@ -513,20 +512,37 @@ class QuranPlaybackController(
         val buffering = playbackState == Player.STATE_BUFFERING
         val ended = playbackState == Player.STATE_ENDED
         val validDuration = player?.duration?.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
+        val readyPos = (player?.currentPosition ?: 0L).coerceAtLeast(0L)
+        // A single full-surah stream reports surah-level values; convert to the current ayah's window.
+        val fullStreamId =
+          activeReciter?.let { r -> activeSurah?.let { sn -> "${r.id}_${sn.number}" } }
+        val onFullStream =
+          fullStreamId != null && player?.currentMediaItem?.mediaId == fullStreamId
+        val fullProg =
+          if (playbackState == Player.STATE_READY && onFullStream) {
+            computeFullStreamProgress(
+              readyPos,
+              validDuration,
+              activeOfflineSurahAyahCount.coerceAtLeast(1),
+            )
+          } else {
+            null
+          }
         _state.update {
           it.copy(
             isBuffering = buffering,
             isPlaying = if (ended) false else it.isPlaying,
             errorMessage = if (playbackState == Player.STATE_READY) null else it.errorMessage,
+            currentAyahNumber = fullProg?.ayah ?: it.currentAyahNumber,
             positionMs =
               if (playbackState == Player.STATE_READY) {
-                (player?.currentPosition ?: 0L).coerceAtLeast(0L)
+                fullProg?.posMs ?: readyPos
               } else {
                 it.positionMs
               },
             durationMs =
               if (playbackState == Player.STATE_READY) {
-                validDuration
+                fullProg?.durMs ?: validDuration
               } else if (buffering) {
                 0L
               } else {
@@ -811,13 +827,17 @@ class QuranPlaybackController(
     val parsed = parseAyahMediaId(mediaItem?.mediaId) ?: return
     val ayahNum = parsed.ayahNumber
     val phase = parsed.phase
+    // Position/duration are only trusted if the player is really on this item. Right after a
+    // reciter/surah switch the controller can still report the OLD item's values for a moment.
+    val playerOnThisItem =
+      player != null && player.currentMediaItem?.mediaId == mediaItem?.mediaId
     _state.update { cur ->
       val ayahChanged = cur.currentAyahNumber != ayahNum
       val nextPhase =
         if (ayahChanged || allowPhaseSwitch) phase else cur.currentPhase
       val phaseChanged = cur.currentPhase != nextPhase
       val dur =
-        if (player != null && player.playbackState == Player.STATE_READY) {
+        if (playerOnThisItem && player != null && player.playbackState == Player.STATE_READY) {
           player.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
         } else if (ayahChanged || phaseChanged) {
           0L
@@ -825,7 +845,7 @@ class QuranPlaybackController(
           cur.durationMs
         }
       val pos =
-        if (player != null && player.playbackState == Player.STATE_READY && !ayahChanged && !phaseChanged) {
+        if (playerOnThisItem && player != null && player.playbackState == Player.STATE_READY && !ayahChanged && !phaseChanged) {
           player.currentPosition.coerceAtLeast(0L)
         } else if (ayahChanged || phaseChanged) {
           0L
@@ -1223,7 +1243,7 @@ class QuranPlaybackController(
     val clampedStart = startIndex.coerceIn(0, items.lastIndex)
     if (items.size <= 60) {
       player.setMediaItems(items, clampedStart, 0L)
-      syncAyahFromMediaItem(items.getOrNull(clampedStart))
+      syncAyahFromMediaItem(items.getOrNull(clampedStart), player = null)
       player.repeatMode = if (activeLoopEnabled) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
       player.volume = if (isMutedState) 0f else 1f
       player.setPlaybackSpeed(speed)
@@ -1235,7 +1255,7 @@ class QuranPlaybackController(
     // Play the target ayah immediately and chunk remaining MediaItems to avoid Binder TransactionTooLargeException
     val anchorItem = items[clampedStart]
     player.setMediaItems(listOf(anchorItem), 0, 0L)
-    syncAyahFromMediaItem(anchorItem)
+    syncAyahFromMediaItem(anchorItem, player = null)
     player.repeatMode = if (activeLoopEnabled) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
     player.volume = if (isMutedState) 0f else 1f
     player.setPlaybackSpeed(speed)
@@ -2080,7 +2100,14 @@ class QuranPlaybackController(
           if (activeOfflineSurahAyahCount > 1 && dur > 0L) {
             val targetMs = estimatePositionMsForAyah(ayahNumber, activeOfflineSurahAyahCount, dur)
             player.seekTo(targetMs)
-            _state.update { it.copy(currentAyahNumber = ayahNumber, positionMs = targetMs, durationMs = dur) }
+            val jumpProg = computeFullStreamProgress(targetMs, dur, activeOfflineSurahAyahCount.coerceAtLeast(1))
+            _state.update {
+              it.copy(
+                currentAyahNumber = ayahNumber,
+                positionMs = jumpProg.posMs,
+                durationMs = jumpProg.durMs,
+              )
+            }
             player.play()
           }
         }
@@ -2108,13 +2135,14 @@ class QuranPlaybackController(
       val newPos = (player.currentPosition + 10_000L).coerceAtMost(dur)
       player.seekTo(newPos)
       val total = activeOfflineSurahAyahCount.coerceAtLeast(1)
-      val estAyah =
-        if (dur in 1L until Long.MAX_VALUE) estimateAyahFromFullSurahPosition(newPos, dur, total)
-        else null
+      val prog =
+        if (dur in 1L until Long.MAX_VALUE) computeFullStreamProgress(newPos, dur, total)
+        else FullStreamProgress(null, newPos, 0L)
       _state.update {
         it.copy(
-          positionMs = newPos,
-          currentAyahNumber = estAyah ?: it.currentAyahNumber,
+          positionMs = prog.posMs,
+          durationMs = prog.durMs,
+          currentAyahNumber = prog.ayah ?: it.currentAyahNumber,
         )
       }
       if (!player.isPlaying) {
@@ -2142,13 +2170,14 @@ class QuranPlaybackController(
       val newPos = (player.currentPosition - 10_000L).coerceAtLeast(0L)
       player.seekTo(newPos)
       val total = activeOfflineSurahAyahCount.coerceAtLeast(1)
-      val estAyah =
-        if (dur > 0L) estimateAyahFromFullSurahPosition(newPos, dur, total)
-        else null
+      val prog =
+        if (dur > 0L) computeFullStreamProgress(newPos, dur, total)
+        else FullStreamProgress(null, newPos, 0L)
       _state.update {
         it.copy(
-          positionMs = newPos,
-          currentAyahNumber = estAyah ?: it.currentAyahNumber,
+          positionMs = prog.posMs,
+          durationMs = prog.durMs,
+          currentAyahNumber = prog.ayah ?: it.currentAyahNumber,
         )
       }
       if (!player.isPlaying) {
@@ -2419,6 +2448,38 @@ class QuranPlaybackController(
     return weight.coerceAtLeast(4.0)
   }
 
+  private data class FullStreamProgress(val ayah: Int?, val posMs: Long, val durMs: Long)
+
+  /**
+   * Full-surah MP3s play as ONE item, so player position/duration belong to the whole surah.
+   * The word highlighter needs position/duration of the CURRENT AYAH only, otherwise the
+   * highlight is wrong (this showed up when switching to a reciter that has only a full-surah file).
+   */
+  private fun computeFullStreamProgress(posMs: Long, durMs: Long, total: Int): FullStreamProgress {
+    if (durMs <= 0L) return FullStreamProgress(null, posMs, durMs)
+    val ayah = estimateAyahFromFullSurahPosition(posMs, durMs, total)
+    val seg = activeArabicSegments[ayah]
+    val startMs: Long
+    val endMs: Long
+    if (seg != null && seg.isClipped) {
+      startMs = seg.clipStartMs ?: 0L
+      endMs = (seg.clipEndMs ?: durMs).coerceAtMost(durMs)
+    } else {
+      val cumulative = cumulativeAyahEndFractions
+      val idx = (ayah - 1).coerceAtLeast(0)
+      if (cumulative.size == total && idx < cumulative.size) {
+        startMs = if (idx > 0) (cumulative[idx - 1] * durMs).toLong() else 0L
+        endMs = (cumulative[idx] * durMs).toLong()
+      } else {
+        startMs = (idx.toDouble() / total.toDouble() * durMs).toLong()
+        endMs = ((idx + 1).toDouble() / total.toDouble() * durMs).toLong()
+      }
+    }
+    if (endMs <= startMs) return FullStreamProgress(ayah, posMs, durMs)
+    val windowMs = endMs - startMs
+    return FullStreamProgress(ayah, (posMs - startMs).coerceIn(0L, windowMs), windowMs)
+  }
+
   private fun estimateAyahFromFullSurahPosition(
     posMs: Long,
     durMs: Long,
@@ -2517,23 +2578,18 @@ class QuranPlaybackController(
             } else if (mediaId != null && expectedFullId != null && mediaId == expectedFullId) {
               // Full-Surah offline/stream MP3 weighted Ayah tracking for accurate auto-scroll
               val total = activeOfflineSurahAyahCount.coerceAtLeast(1)
-              val estAyah =
-                if (dur > 0L) {
-                  estimateAyahFromFullSurahPosition(pos, dur, total)
-                } else {
-                  null
-                }
+              val prog = computeFullStreamProgress(pos, dur, total)
               _state.update { cur ->
-                val nextAyah = estAyah ?: cur.currentAyahNumber
-                if (cur.positionMs == pos &&
-                  cur.durationMs == dur &&
+                val nextAyah = prog.ayah ?: cur.currentAyahNumber
+                if (cur.positionMs == prog.posMs &&
+                  cur.durationMs == prog.durMs &&
                   cur.currentAyahNumber == nextAyah
                 ) {
                   cur
                 } else {
                   cur.copy(
-                    positionMs = pos,
-                    durationMs = dur,
+                    positionMs = prog.posMs,
+                    durationMs = prog.durMs,
                     currentAyahNumber = nextAyah,
                   )
                 }

@@ -112,7 +112,7 @@ fun SimpleMainFooterBar(
   }
 
   Surface(
-    color = MaterialTheme.colorScheme.surface,
+    color = Color(0xFFFBF6EA),
     border = BorderStroke(1.dp, LightGoldenBorder.copy(alpha = 0.75f)),
     shadowElevation = 6.dp,
     modifier = modifier.fillMaxWidth(),
@@ -151,9 +151,9 @@ fun SimpleMainFooterBar(
         FooterBigButton(
           icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
           label = playLabel,
-          containerColor = SoftMintButtonBg,
-          contentColor = SoftMintButtonInk,
-          borderColor = LightGoldenBorder,
+          containerColor = Color(0xFF0F5B4A),
+          contentColor = Color(0xFFFBF6EA),
+          borderColor = Color(0xFF0F5B4A),
           testTag = "footer_play_button",
           iconSize = 20.dp,
           modifier = Modifier.weight(1.1f),
@@ -211,17 +211,17 @@ private fun FooterBigButton(
 ) {
   Surface(
     onClick = onClick,
-    shape = RoundedCornerShape(12.dp),
+    shape = RoundedCornerShape(16.dp),
     color = containerColor,
     contentColor = contentColor,
-    border = BorderStroke(1.25.dp, borderColor),
+    border = BorderStroke(1.5.dp, borderColor),
     shadowElevation = 1.dp,
-    modifier = modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag(testTag),
+    modifier = modifier.defaultMinSize(minWidth = 48.dp, minHeight = 62.dp).testTag(testTag),
   ) {
     Column(
-      modifier = Modifier.padding(horizontal = 2.dp, vertical = 4.dp),
+      modifier = Modifier.padding(horizontal = 2.dp, vertical = 6.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(1.dp),
+      verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
     ) {
       Icon(
         imageVector = icon,
@@ -230,7 +230,7 @@ private fun FooterBigButton(
       )
       Text(
         text = label,
-        fontSize = 10.sp,
+        fontSize = 12.sp,
         fontWeight = FontWeight.Bold,
         maxLines = 1,
         softWrap = false,

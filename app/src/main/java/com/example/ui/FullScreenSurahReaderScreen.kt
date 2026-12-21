@@ -12,6 +12,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
@@ -1209,9 +1210,9 @@ fun FullScreenSurahReaderScreen(
                   }
                 val cardBorderColor =
                   when {
-                    isArabicBorder -> Color(0xFF38BDF8) // SkyBlue Arabic page highlight
-                    isTranslationBorder -> Color(0xFFEAB308) // Yellow Translation page highlight
-                    else -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                    isArabicBorder -> Color(0xFFC9A24D) // Golden Arabic page border
+                    isTranslationBorder -> Color(0xFFC9A24D) // Golden Translation page border
+                    else -> Color(0xFFC9A24D).copy(alpha = 0.75f)
                   }
 
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -1221,15 +1222,25 @@ fun FullScreenSurahReaderScreen(
                         .padding(horizontal = 6.dp, vertical = 4.dp),
                     contentAlignment = Alignment.Center,
                   ) {
+                    Box(
+                      modifier =
+                        Modifier.fillMaxSize()
+                          .widthIn(max = 760.dp)
+                          .border(
+                            BorderStroke(1.5.dp, Color(0xFFE3CB8F)),
+                            RoundedCornerShape(26.dp),
+                          )
+                          .padding(4.dp),
+                    ) {
                     Card(
-                      shape = RoundedCornerShape(18.dp),
+                      shape = RoundedCornerShape(22.dp),
                       colors =
                         CardDefaults.cardColors(
                           containerColor = MaterialTheme.colorScheme.surface,
                         ),
                       border =
                         BorderStroke(
-                          width = if (isCurrentAyah) 2.2.dp else 1.5.dp,
+                          width = if (isCurrentAyah) 2.5.dp else 2.dp,
                           color = cardBorderColor,
                         ),
                       elevation =
@@ -1432,6 +1443,7 @@ fun FullScreenSurahReaderScreen(
                           playbackPositionMs = if (isCurrentAyah) playback.positionMs else 0L,
                           playbackDurationMs = if (isCurrentAyah) playback.durationMs else 0L,
                           playbackPhase = activeDisplayPhase,
+                          playbackSpeed = playback.playbackSpeed,
                           isImmersiveFullScreen = isImmersiveFullScreen,
                           onFullScreenTouch = null,
                           onLongPressReturnCurrent = null,
@@ -1533,6 +1545,7 @@ fun FullScreenSurahReaderScreen(
                           }
                         }
                       }
+                    }
                     }
                   }
                 }
