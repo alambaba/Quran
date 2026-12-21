@@ -119,15 +119,15 @@ internal fun buildUnderlinedWordsText(text: String, enabled: Boolean): Annotated
 }
 
 private object SinglePageHighlightPalette {
-  val ArabicBlockBg = Color(0xFFE0F2FE)
-  val ArabicBlockBorder = Color(0xFF38BDF8)
-  val ArabicWordBg = Color(0xFF7DD3FC)
-  val ArabicWordInk = Color(0xFF0C4A6E)
+  val ArabicBlockBg = Color(0xFFFBF3DC)
+  val ArabicBlockBorder = Color(0xFFC9A24D)
+  val ArabicWordBg = Color(0xFFEBD39A)
+  val ArabicWordInk = Color(0xFF0F5B4A)
 
-  val TranslationBlockBg = Color(0xFFFEF9C3)
-  val TranslationBlockBorder = Color(0xFFEAB308)
-  val TranslationWordBg = Color(0xFFFDE047)
-  val TranslationWordInk = Color(0xFF713F12)
+  val TranslationBlockBg = Color(0xFFFBF3DC)
+  val TranslationBlockBorder = Color(0xFFC9A24D)
+  val TranslationWordBg = Color(0xFFEBD39A)
+  val TranslationWordInk = Color(0xFF0F5B4A)
 }
 
 private val SinglePageTokenRegex = Regex("\\S+")
@@ -433,6 +433,7 @@ fun SingleAyahWordBody(
   playbackPositionMs: Long = 0L,
   playbackDurationMs: Long = 0L,
   playbackPhase: PlaybackPhase = PlaybackPhase.ARABIC,
+  playbackSpeed: Float = 1f,
   isImmersiveFullScreen: Boolean = false,
   onFullScreenTouch: (() -> Unit)? = null,
   onLongPressReturnCurrent: (() -> Unit)? = null,
@@ -472,6 +473,7 @@ fun SingleAyahWordBody(
     isCurrentAyahPlaying,
     playbackPhase,
     playbackDurationMs,
+    playbackSpeed,
     wordNumberingEnabled,
     wordPairs.size,
   ) {
@@ -483,7 +485,7 @@ fun SingleAyahWordBody(
       var step = 1
       while (step <= wordPairs.size) {
         ttsTickWordPosition = step
-        delay(650L)
+        delay((650L / playbackSpeed.coerceIn(0.5f, 3f)).toLong())
         step++
       }
     } else {
@@ -539,7 +541,7 @@ fun SingleAyahWordBody(
     if (wordNumberingEnabled && isCurrentAyahPlaying && wordPairs.isNotEmpty()) {
       if (playbackDurationMs > 0L && weightedWordEndFractions.size == wordPairs.size) {
         val rawRatio = (playbackPositionMs.toDouble() / playbackDurationMs.toDouble()).coerceIn(0.0, 1.0)
-        val speechProgress = ((rawRatio - 0.04) / (0.95 - 0.04)).coerceIn(0.0, 0.9999)
+        val speechProgress = ((rawRatio - 0.02) / (0.95 - 0.02)).coerceIn(0.0, 0.9999)
         var matchedIdx = wordPairs.lastIndex
         for (i in weightedWordEndFractions.indices) {
           if (speechProgress < weightedWordEndFractions[i]) {
@@ -624,25 +626,25 @@ fun SingleAyahWordBody(
   var arabicPhaseTickIdx by remember(ayah.numberInSurah, surahNumber) { mutableIntStateOf(-1) }
   var translationPhaseTickIdx by remember(ayah.numberInSurah, surahNumber) { mutableIntStateOf(-1) }
 
-  LaunchedEffect(ayah.numberInSurah, surahNumber, isArabicPlaying, playbackDurationMs, arabicHighlightRanges.size) {
+  LaunchedEffect(ayah.numberInSurah, surahNumber, isArabicPlaying, playbackDurationMs, playbackSpeed, arabicHighlightRanges.size) {
     if (!isArabicPlaying || arabicHighlightRanges.isEmpty() || playbackDurationMs > 0L) {
       arabicPhaseTickIdx = -1
       return@LaunchedEffect
     }
     for (idx in arabicHighlightRanges.indices) {
       arabicPhaseTickIdx = idx
-      delay(550L)
+      delay((550L / playbackSpeed.coerceIn(0.5f, 3f)).toLong())
     }
   }
 
-  LaunchedEffect(ayah.numberInSurah, surahNumber, isTranslationPlaying, playbackDurationMs, translationHighlightRanges.size) {
+  LaunchedEffect(ayah.numberInSurah, surahNumber, isTranslationPlaying, playbackDurationMs, playbackSpeed, translationHighlightRanges.size) {
     if (!isTranslationPlaying || translationHighlightRanges.isEmpty() || playbackDurationMs > 0L) {
       translationPhaseTickIdx = -1
       return@LaunchedEffect
     }
     for (idx in translationHighlightRanges.indices) {
       translationPhaseTickIdx = idx
-      delay(480L)
+      delay((480L / playbackSpeed.coerceIn(0.5f, 3f)).toLong())
     }
   }
 
