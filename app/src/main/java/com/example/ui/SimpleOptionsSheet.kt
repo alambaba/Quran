@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -70,6 +71,9 @@ import com.example.model.ReaderDisplayMode
 import com.example.model.Reciter
 import com.example.model.SurahInfo
 import com.example.model.TranslationLanguage
+import com.example.ui.theme.AppFontChoice
+import com.example.ui.theme.FontScript
+import com.example.ui.theme.ReaderFontPrefs
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -93,6 +97,7 @@ fun SimpleOptionsSheet(
   onSelectAudioMode: (AudioTranslationMode) -> Unit,
   onSetWordByWordEnabled: (Boolean) -> Unit,
   onSetAutoFitFontEnabled: (Boolean) -> Unit,
+  onSelectFont: (FontScript, AppFontChoice) -> Unit,
   onIncreaseFont: () -> Unit,
   onDecreaseFont: () -> Unit,
   onSetFontSize: (Int) -> Unit,
@@ -433,6 +438,45 @@ fun SimpleOptionsSheet(
           ),
         modifier = Modifier.fillMaxWidth().testTag("option_font_slider"),
       )
+
+      HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+      // Font choice per script
+      SectionHeading(icon = Icons.Rounded.TextFields, title = "فونٽ جي چونڊ (عربي / اردو / سنڌي)")
+      listOf(
+        FontScript.ARABIC to "عربي فونٽ",
+        FontScript.URDU to "اردو فونٽ",
+        FontScript.SINDHI to "سنڌي فونٽ",
+      ).forEach { (script, title) ->
+        Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        FlowRow(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          AppFontChoice.entries.forEach { choice ->
+            val selected = ReaderFontPrefs.get(script) == choice
+            FilledTonalButton(
+              onClick = { onSelectFont(script, choice) },
+              shape = RoundedCornerShape(14.dp),
+              colors =
+                ButtonDefaults.filledTonalButtonColors(
+                  containerColor =
+                    if (selected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.surfaceVariant,
+                  contentColor =
+                    if (selected) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
+              modifier =
+                Modifier.defaultMinSize(minHeight = 48.dp)
+                  .testTag("font_${script.name}_${choice.key}"),
+            ) {
+              Text(choice.label, fontFamily = choice.family(), fontSize = 16.sp, maxLines = 1)
+            }
+          }
+        }
+      }
 
       HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
