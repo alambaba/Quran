@@ -296,6 +296,12 @@ class QuranRepository(
     prefs.edit().putBoolean("auto_fit_font_enabled", enabled).apply()
   }
 
+  fun getReverbMode(): Int = prefs.getInt("reverb_mode", 0)
+
+  fun setReverbMode(mode: Int) {
+    prefs.edit().putInt("reverb_mode", mode).apply()
+  }
+
   fun isAudioMuted(): Boolean = prefs.getBoolean("audio_muted", false)
 
   fun setAudioMuted(muted: Boolean) {

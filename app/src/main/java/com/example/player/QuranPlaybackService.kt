@@ -17,6 +17,9 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
@@ -35,6 +38,8 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 
 class QuranPlaybackService : MediaSessionService() {
+  private var reverbListener: android.content.SharedPreferences.OnSharedPreferenceChangeListener? = null
+
   private var mediaSession: MediaSession? = null
   @Volatile private var isKeepAliveActive: Boolean = false
   @Volatile private var keepAliveTitle: String = ""
@@ -169,8 +174,27 @@ class QuranPlaybackService : MediaSessionService() {
     val mediaSourceFactory = DefaultMediaSourceFactory(this).setDataSourceFactory(dataSourceFactory)
 
     val renderersFactory =
-      DefaultRenderersFactory(this)
+      object : DefaultRenderersFactory(this) {
+          override fun buildAudioSink(
+            context: Context,
+            enableFloatOutput: Boolean,
+            enableAudioTrackPlaybackParams: Boolean,
+          ): AudioSink =
+            DefaultAudioSink.Builder(context)
+              .setEnableFloatOutput(false)
+              .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+              .setAudioProcessors(arrayOf<AudioProcessor>(ReverbAudioProcessor()))
+              .build()
+        }
         .setEnableDecoderFallback(true)
+
+    val reversePrefs = getSharedPreferences("quran_reader_prefs", Context.MODE_PRIVATE)
+    ReverbSettings.mode = reversePrefs.getInt(ReverbSettings.PREF_KEY, 0)
+    reverbListener =
+      android.content.SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
+        if (key == ReverbSettings.PREF_KEY) ReverbSettings.mode = p.getInt(key, 0)
+      }
+    reversePrefs.registerOnSharedPreferenceChangeListener(reverbListener)
 
     val player =
       ExoPlayer.Builder(this, renderersFactory)
@@ -266,6 +290,9 @@ class QuranPlaybackService : MediaSessionService() {
   }
 
   override fun onDestroy() {
+    reverbListener?.let {
+      getSharedPreferences("quran_reader_prefs", Context.MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(it)
+    }
     isKeepAliveActive = false
     releaseServiceWakeLock()
     abandonMediaAudioFocus()

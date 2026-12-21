@@ -944,6 +944,15 @@ class QuranViewModel(
         }
     }
 
+    private val _reverbMode = MutableStateFlow(quranRepository.getReverbMode())
+    val reverbMode: StateFlow<Int> = _reverbMode.asStateFlow()
+
+    fun setReverbMode(mode: Int) {
+        _reverbMode.value = mode
+        com.example.player.ReverbSettings.mode = mode
+        quranRepository.setReverbMode(mode)
+    }
+
     fun setAutoFitFontEnabled(enabled: Boolean) {
         _autoFitFontEnabled.value = enabled
         quranRepository.setAutoFitFontEnabled(enabled)

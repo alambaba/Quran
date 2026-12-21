@@ -109,6 +109,7 @@ fun QuranAppNavigation(
   val readerDisplayMode by viewModel.readerDisplayMode.collectAsStateWithLifecycle()
   val wordByWordEnabled by viewModel.wordByWordEnabled.collectAsStateWithLifecycle()
   val autoFitFontEnabled by viewModel.autoFitFontEnabled.collectAsStateWithLifecycle()
+  val reverbMode by viewModel.reverbMode.collectAsStateWithLifecycle()
   val isImmersiveFullScreen by viewModel.isImmersiveFullScreen.collectAsStateWithLifecycle()
   val autoPhaseFullScreenEnabled by viewModel.autoPhaseFullScreenEnabled.collectAsStateWithLifecycle()
   val autoScrollEnabled by viewModel.autoScrollEnabled.collectAsStateWithLifecycle()
@@ -692,6 +693,8 @@ fun QuranAppNavigation(
       onSelectAudioMode = viewModel::selectAudioMode,
       onSetWordByWordEnabled = viewModel::setWordByWordEnabled,
       onSetAutoFitFontEnabled = viewModel::setAutoFitFontEnabled,
+      reverbMode = reverbMode,
+      onSetReverbMode = viewModel::setReverbMode,
       onIncreaseFont = viewModel::increaseFontSize,
       onDecreaseFont = viewModel::decreaseFontSize,
       onSetFontSize = viewModel::setFontSize,
