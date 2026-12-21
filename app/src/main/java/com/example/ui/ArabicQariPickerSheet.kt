@@ -47,8 +47,18 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DownloadForOffline
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.unit.sp
+import com.example.model.DownloadState
+import com.example.data.local.DownloadedSurahEntity
+import com.example.model.FavoriteRecitation
 import com.example.model.Reciter
+import com.example.model.SurahInfo
+import com.example.model.TranslationLanguage
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -56,8 +66,15 @@ import java.util.Locale
 fun ArabicQariPickerSheet(
   reciters: List<Reciter>,
   selectedReciter: Reciter,
+  selectedSurah: SurahInfo? = null,
+  selectedLanguage: TranslationLanguage = TranslationLanguage.SINDHI,
+  favorites: List<FavoriteRecitation> = emptyList(),
+  downloads: List<DownloadedSurahEntity> = emptyList(),
+  downloadStates: Map<String, DownloadState> = emptyMap(),
   onSelectReciter: (Reciter) -> Unit,
   onPlayReciter: (Reciter) -> Unit,
+  onToggleFavoriteReciter: ((Reciter) -> Unit)? = null,
+  onDownloadReciter: ((Reciter) -> Unit)? = null,
   onDismiss: () -> Unit,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -239,22 +256,71 @@ fun ArabicQariPickerSheet(
                 }
               }
 
-              Spacer(Modifier.width(8.dp))
+              Spacer(Modifier.width(4.dp))
 
-              FilledTonalIconButton(
-                onClick = {
-                  onPlayReciter(reciter)
-                  onDismiss()
-                },
-                modifier =
-                  Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .testTag("qari_play_${reciter.id}"),
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
               ) {
-                Icon(
-                  imageVector = Icons.Rounded.PlayArrow,
-                  contentDescription = "تلاوت هلايو",
-                  tint = MaterialTheme.colorScheme.primary,
-                )
+                if (onToggleFavoriteReciter != null && selectedSurah != null) {
+                  val safeReciterId = reciter.id.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(40)
+                  val favDocId = "${safeReciterId}_${selectedSurah.number}_${selectedLanguage.code}"
+                  val isFav = favorites.any { it.id == favDocId }
+                  IconButton(
+                    onClick = { onToggleFavoriteReciter(reciter) },
+                    modifier = Modifier.size(48.dp).testTag("qari_fav_${reciter.id}"),
+                  ) {
+                    Icon(
+                      imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                      contentDescription = if (isFav) "پسنديده مان هٽايو" else "پسنديده لڳايو",
+                      tint = if (isFav) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                      modifier = Modifier.size(20.dp),
+                    )
+                  }
+                }
+
+                if (onDownloadReciter != null && selectedSurah != null) {
+                  val dlKey = "${reciter.id}_${selectedSurah.number}_${selectedLanguage.code}"
+                  val isDl = downloads.any { it.compositeKey == dlKey }
+                  val dlState = downloadStates[dlKey]
+                  IconButton(
+                    onClick = { onDownloadReciter(reciter) },
+                    modifier = Modifier.size(48.dp).testTag("qari_download_${reciter.id}"),
+                  ) {
+                    if (dlState is DownloadState.Downloading) {
+                      CircularProgressIndicator(
+                        progress = { dlState.progress },
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                      )
+                    } else {
+                      Icon(
+                        imageVector = if (isDl) Icons.Rounded.CheckCircle else Icons.Rounded.DownloadForOffline,
+                        contentDescription = if (isDl) "آف لائن تيار آهي" else "آف لائن ڊائون لوڊ ڪريو",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                      )
+                    }
+                  }
+                }
+
+                FilledTonalIconButton(
+                  onClick = {
+                    onPlayReciter(reciter)
+                    onDismiss()
+                  },
+                  modifier =
+                    Modifier.size(48.dp)
+                      .testTag("qari_play_${reciter.id}"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = "تلاوت هلايو",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                  )
+                }
               }
             }
           }

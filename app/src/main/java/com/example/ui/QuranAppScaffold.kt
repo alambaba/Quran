@@ -226,6 +226,13 @@ fun QuranAppNavigation(
       favoritesList.any { it.id == favKey }
     }
 
+  val currentDlKey = "${selectedReciter.id}_${selectedSurah.number}_${selectedLanguage.code}"
+  val isCurrentSurahDownloaded =
+    remember(downloads, currentDlKey) {
+      downloads.any { it.compositeKey == currentDlKey }
+    }
+  val currentSurahDownloadState = downloadStates[currentDlKey]
+
   fun openFullScreenReaderForPlay(ayahNumber: Int? = null) {
     val isLivePlayingThisSurah =
       playbackState.isVisible &&
@@ -540,6 +547,9 @@ fun QuranAppNavigation(
                         viewModel.setImmersiveFullScreen(false)
                         navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
                       },
+                      downloads = downloads,
+                      downloadStates = downloadStates,
+                      onDownloadFavorite = viewModel::downloadFavorite,
                       onRemoveFavorite = viewModel::removeFavorite,
                     )
 
@@ -600,12 +610,15 @@ fun QuranAppNavigation(
         playback = playbackState,
         bookmarks = bookmarksList,
         isFavoriteSurah = isCurrentSurahFavorite,
+        isSurahDownloaded = isCurrentSurahDownloaded,
+        downloadState = currentSurahDownloadState,
         resumeBookmark = resumeBookmark,
         pendingTargetAyah = pendingTargetAyah,
         onSetPendingTargetAyah = viewModel::setPendingTargetAyah,
         onConsumePendingTargetAyah = viewModel::consumePendingTargetAyah,
         onToggleBookmark = { ayah -> viewModel.toggleAyahBookmark(selectedSurah, ayah) },
         onToggleFavoriteSelection = { viewModel.toggleFavorite() },
+        onDownloadSurah = { viewModel.downloadOffline(selectedReciter, selectedSurah, selectedLanguage) },
         onSaveResumePositionNow = { ayah ->
           viewModel.saveResumePositionNow(
             surah = selectedSurah,
@@ -716,6 +729,11 @@ fun QuranAppNavigation(
     ArabicQariPickerSheet(
       reciters = reciters,
       selectedReciter = selectedReciter,
+      selectedSurah = selectedSurah,
+      selectedLanguage = selectedLanguage,
+      favorites = favoritesList,
+      downloads = downloads,
+      downloadStates = downloadStates,
       onSelectReciter = viewModel::selectReciter,
       onPlayReciter = { reciter ->
         viewModel.playSpecific(
@@ -723,6 +741,20 @@ fun QuranAppNavigation(
           surah = selectedSurah,
           language = selectedLanguage,
           startAyahNumber = activeAyahForHome,
+        )
+      },
+      onToggleFavoriteReciter = { reciter ->
+        viewModel.toggleFavorite(
+          reciter = reciter,
+          surah = selectedSurah,
+          language = selectedLanguage,
+        )
+      },
+      onDownloadReciter = { reciter ->
+        viewModel.downloadOffline(
+          reciter = reciter,
+          surah = selectedSurah,
+          language = selectedLanguage,
         )
       },
       onDismiss = { isArabicQariSheetOpen = false },
