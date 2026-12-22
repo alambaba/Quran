@@ -1090,14 +1090,15 @@ class QuranRepository(
             QuranNetworkClients.alQuranCloudApi.getArabicAndUrduSurah(surahNumber)
           }
           val sindhiDeferred = async { fetchSindhiVerses(surahNumber) }
-          val wbwUrDeferred = async { fetchChapterWordByWord(surahNumber, "ur") }
-          val wbwEnDeferred = async { fetchChapterWordByWord(surahNumber, "en") }
+          // Word-by-word data from Quran.com is NOT awaited here any more: it was the slowest
+          // call and delayed the whole surah. QuranViewModel.launchWordEnrichmentForSurah()
+          // fetches it in the background and updates the page when ready.
+          val wbwUrMap = emptyMap<Int, List<QuranComWordDto>>()
+          val wbwEnMap = emptyMap<Int, List<QuranComWordDto>>()
 
           val multiResp = multiDeferred.await()
           val sindhiMap = sindhiDeferred.await()
-          val wbwUrMap = wbwUrDeferred.await()
-          val wbwEnMap = wbwEnDeferred.await()
-          val remoteAvailable = wbwUrMap.isNotEmpty() || wbwEnMap.isNotEmpty()
+          val remoteAvailable = false
 
           val arabicAyahs = multiResp.data.getOrNull(0)?.ayahs.orEmpty().sortedBy { it.numberInSurah }
           val urduAyahs = multiResp.data.getOrNull(1)?.ayahs.orEmpty()
