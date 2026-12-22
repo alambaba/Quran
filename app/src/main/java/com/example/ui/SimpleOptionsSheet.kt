@@ -98,6 +98,8 @@ fun SimpleOptionsSheet(
   onSetWordByWordEnabled: (Boolean) -> Unit,
   onSetAutoFitFontEnabled: (Boolean) -> Unit,
   onSelectFont: (FontScript, AppFontChoice) -> Unit,
+  reverbMode: Int,
+  onSetReverbMode: (Int) -> Unit,
   onIncreaseFont: () -> Unit,
   onDecreaseFont: () -> Unit,
   onSetFontSize: (Int) -> Unit,
@@ -475,6 +477,24 @@ fun SimpleOptionsSheet(
               Text(choice.label, fontFamily = choice.family(), fontSize = 16.sp, maxLines = 1)
             }
           }
+        }
+      }
+
+      HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+      SectionHeading(icon = Icons.Rounded.TextFields, title = "آواز جو اثر (غار / ڪمرو)")
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        listOf(0 to "بند", 1 to "ڪمرو", 2 to "غار").forEach { (m, label) ->
+          LargeOptionChoiceButton(
+            label = label,
+            selected = reverbMode == m,
+            testTag = "option_reverb_$m",
+            modifier = Modifier.weight(1f),
+            onClick = { onSetReverbMode(m) },
+          )
         }
       }
 
