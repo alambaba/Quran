@@ -79,6 +79,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
@@ -953,6 +954,31 @@ fun SingleAyahWordBody(
           }
         }
 
+        if (displayMode == ReaderDisplayMode.TRANSLATION_ONLY && showTranslation) {
+          // Decorative header: ayah-number medallion + ornamental divider
+          Surface(
+            shape = CircleShape,
+            color = SinglePageHighlightPalette.TranslationBlockBg,
+            border = BorderStroke(1.5.dp, SinglePageHighlightPalette.TranslationBlockBorder),
+            modifier = Modifier.size(52.dp),
+          ) {
+            Box(contentAlignment = Alignment.Center) {
+              Text(
+                text = "${ayah.numberInSurah}",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = SinglePageHighlightPalette.TranslationWordInk,
+              )
+            }
+          }
+          Text(
+            text = "──────  ❖  ──────",
+            fontSize = 14.sp,
+            color = SinglePageHighlightPalette.TranslationBlockBorder,
+            textAlign = TextAlign.Center,
+          )
+        }
+
         if (showTranslation) {
           if (displayMode == ReaderDisplayMode.BOTH) {
             HorizontalDivider(
@@ -984,6 +1010,27 @@ fun SingleAyahWordBody(
               )
             }
           }
+        }
+
+        if (displayMode == ReaderDisplayMode.TRANSLATION_ONLY && showTranslation) {
+          Text(
+            text = "──────  ❖  ──────",
+            fontSize = 14.sp,
+            color = SinglePageHighlightPalette.TranslationBlockBorder,
+            textAlign = TextAlign.Center,
+          )
+          Text(
+            text = arabicDisplayText,
+            style = TextStyle(textDirection = TextDirection.Rtl),
+            fontFamily = ReaderFontPrefs.arabic.family(),
+            fontSize = 19.sp,
+            lineHeight = 30.sp,
+            maxLines = 4,
+            overflow = TextOverflow.Ellipsis,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+          )
         }
       }
     }
@@ -1113,7 +1160,8 @@ private fun computeFittedTypography(
       (12 + 8 +
           (if (showArabic) 16 else 0) +
           (if (showTranslation) 16 else 0) +
-          (if (displayMode == ReaderDisplayMode.BOTH) 14 else 0)).dp.roundToPx() +
+          (if (displayMode == ReaderDisplayMode.BOTH) 14 else 0) +
+          (if (displayMode == ReaderDisplayMode.TRANSLATION_ONLY) 230 else 0)).dp.roundToPx() +
         (if (showBismillah) 12.dp.roundToPx() else 0) +
         (if (wordNumberingEnabled && showTranslation) 22.dp.roundToPx() else 0)
     }
