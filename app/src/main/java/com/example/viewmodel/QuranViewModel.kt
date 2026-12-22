@@ -376,6 +376,20 @@ class QuranViewModel(
             )
 
     init {
+        com.example.ui.theme.FontScript.entries.forEach { script ->
+            val def = when (script) {
+                com.example.ui.theme.FontScript.ARABIC -> com.example.ui.theme.AppFontChoice.AMIRI
+                com.example.ui.theme.FontScript.URDU -> com.example.ui.theme.AppFontChoice.NASTALIQ
+                com.example.ui.theme.FontScript.SINDHI -> com.example.ui.theme.AppFontChoice.NASKH
+            }
+            com.example.ui.theme.ReaderFontPrefs.set(
+                script,
+                com.example.ui.theme.AppFontChoice.fromKey(
+                    quranRepository.getFontChoiceKey(script.name),
+                    def,
+                ),
+            )
+        }
         playbackController.connect()
         loadReciters()
         loadSurahAyahs(_selectedSurah.value.number)
@@ -942,6 +956,14 @@ class QuranViewModel(
                 launchWordEnrichmentForSurah(_selectedSurah.value.number, currentAyahs)
             }
         }
+    }
+
+    fun setFontChoice(
+        script: com.example.ui.theme.FontScript,
+        choice: com.example.ui.theme.AppFontChoice,
+    ) {
+        com.example.ui.theme.ReaderFontPrefs.set(script, choice)
+        quranRepository.setFontChoiceKey(script.name, choice.key)
     }
 
     private val _reverbMode = MutableStateFlow(quranRepository.getReverbMode())
@@ -2574,20 +2596,7 @@ class QuranViewModel(
                     throw e
                 } catch (e: Exception) {
                     Log.e(TAG, "Gemini generation failed", e)
-                    val rawMsg = e.localizedMessage.orEmpty()
-                    val friendlyMsg =
-                        when {
-                            rawMsg.contains("FirebaseApp is not initialized", ignoreCase = true) ->
-                                "هن APK جي بلڊ ۾ google-services.json شامل نه هئي. جيڪڏهن توهان GitHub تان APK ٺاهيو آهي ته Secrets ۾ GOOGLE_SERVICES_JSON شامل ڪريو، يا AI Studio مان سڌي APK ڊائون لوڊ ڪريو."
-                            rawMsg.contains("app check", ignoreCase = true) ||
-                                Regex("\\b403\\b").containsMatchIn(rawMsg) ->
-                                "App Check تصديق ناڪام ٿي (403) — مهرباني ڪري تازي رليز بلڊ يا AI Studio پريويو تان هلايو."
-                            rawMsg.contains("unable to resolve host", ignoreCase = true) ||
-                                rawMsg.contains("failed to connect", ignoreCase = true) ||
-                                rawMsg.contains("network", ignoreCase = true) ->
-                                "انٽرنيٽ ڪنيڪشن نه مليو — مهرباني ڪري نيٽ ورڪ چيڪ ڪري ٻيهر ڪوشش ڪريو."
-                            else -> rawMsg.ifBlank { "Gemini کان جواب وٺڻ ۾ مسئلو آيو" }
-                        }
+                    val friendlyMsg = quranAiAssistant.describeFailure(e)
                     _geminiState.value = GeminiUiState.Error(friendlyMsg)
                 }
             }

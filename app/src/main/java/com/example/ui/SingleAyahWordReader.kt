@@ -92,9 +92,7 @@ import com.example.model.PlaybackPhase
 import com.example.model.ReaderDisplayMode
 import com.example.model.SurahInfo
 import com.example.model.TranslationLanguage
-import com.example.ui.theme.AmiriFontFamily
-import com.example.ui.theme.NotoSindhiFontFamily
-import com.example.ui.theme.NotoUrduFontFamily
+import com.example.ui.theme.ReaderFontPrefs
 import com.example.ui.theme.wordHighlighterForPosition
 import kotlinx.coroutines.delay
 
@@ -293,7 +291,7 @@ fun AuthenticWordByWordCard(
           Text(
             text = word.arabicWord,
             style = TextStyle(textDirection = TextDirection.Rtl),
-            fontFamily = AmiriFontFamily,
+            fontFamily = ReaderFontPrefs.arabic.family(),
             fontSize = 26.sp,
             fontWeight = FontWeight.Bold,
             color = swatch.accentInk,
@@ -338,7 +336,7 @@ fun AuthenticWordByWordCard(
             Text(
               text = sindhi,
               style = TextStyle(textDirection = TextDirection.Rtl),
-              fontFamily = NotoSindhiFontFamily,
+              fontFamily = ReaderFontPrefs.sindhi.family(),
               fontSize = 15.sp,
               fontWeight = FontWeight.SemiBold,
               color = swatch.accentInk,
@@ -369,7 +367,7 @@ fun AuthenticWordByWordCard(
             Text(
               text = urdu,
               style = TextStyle(textDirection = TextDirection.Rtl),
-              fontFamily = NotoUrduFontFamily,
+              fontFamily = ReaderFontPrefs.urdu.family(),
               fontSize = 15.sp,
               lineHeight = 22.sp,
               color = MaterialTheme.colorScheme.onSurface,
@@ -577,10 +575,10 @@ fun SingleAyahWordBody(
 
   val translationFamily =
     when (effectiveTranslationLang) {
-      TranslationLanguage.URDU -> NotoUrduFontFamily
+      TranslationLanguage.URDU -> ReaderFontPrefs.urdu.family()
       TranslationLanguage.ENGLISH -> FontFamily.SansSerif
       TranslationLanguage.SINDHI,
-      TranslationLanguage.NONE -> NotoSindhiFontFamily
+      TranslationLanguage.NONE -> ReaderFontPrefs.sindhi.family()
     }
   val translationLineHeightFactor =
     when (effectiveTranslationLang) {
@@ -708,7 +706,7 @@ fun SingleAyahWordBody(
     contentAlignment = Alignment.Center,
   ) {
     val density = LocalDensity.current
-    val horizontalReservePx = with(density) { 28.dp.roundToPx() }
+    val horizontalReservePx = with(density) { 40.dp.roundToPx() }
     val availWidthPx = (constraints.maxWidth - horizontalReservePx).coerceAtLeast(100)
     val availHeightPx = constraints.maxHeight.coerceAtLeast(100)
 
@@ -728,6 +726,13 @@ fun SingleAyahWordBody(
         availHeightPx,
         manualFontSizeSp,
         autoFitFontEnabled,
+        showArabic,
+        showTranslation,
+        translationFamily,
+        translationLineHeightFactor,
+        density.density,
+        density.fontScale,
+        ReaderFontPrefs.arabic,
       ) {
         computeFittedTypography(
           textMeasurer = textMeasurer,
@@ -764,7 +769,7 @@ fun SingleAyahWordBody(
       if (showBismillah) {
         Text(
           text = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ",
-          fontFamily = AmiriFontFamily,
+          fontFamily = ReaderFontPrefs.arabic.family(),
           fontSize = fitted.bismillahSp.sp,
           lineHeight = (fitted.bismillahSp * 1.40f).sp,
           color = MaterialTheme.colorScheme.secondary,
@@ -792,7 +797,7 @@ fun SingleAyahWordBody(
               Box(contentAlignment = Alignment.Center) {
                 Text(
                   text = "﴿${ayah.numberInSurah}﴾",
-                  fontFamily = AmiriFontFamily,
+                  fontFamily = ReaderFontPrefs.arabic.family(),
                   fontSize = 13.sp,
                   fontWeight = FontWeight.Bold,
                   color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -845,7 +850,7 @@ fun SingleAyahWordBody(
           Text(
             text = styledArabicParagraph,
             style = TextStyle(textDirection = TextDirection.Rtl),
-            fontFamily = AmiriFontFamily,
+            fontFamily = ReaderFontPrefs.arabic.family(),
             fontSize = fitted.arabicSp.sp,
             lineHeight = (fitted.arabicSp * 1.48f).sp,
             color = MaterialTheme.colorScheme.onSurface,
@@ -938,7 +943,7 @@ fun SingleAyahWordBody(
             Text(
               text = styledArabicParagraph,
               style = TextStyle(textDirection = TextDirection.Rtl),
-              fontFamily = AmiriFontFamily,
+              fontFamily = ReaderFontPrefs.arabic.family(),
               fontSize = fitted.arabicSp.sp,
               lineHeight = (fitted.arabicSp * 1.48f).sp,
               color = MaterialTheme.colorScheme.onSurface,
@@ -1105,14 +1110,17 @@ private fun computeFittedTypography(
 
   val extraGapPx =
     with(density) {
-      (if (displayMode == ReaderDisplayMode.BOTH) 28.dp.roundToPx() else 10.dp.roundToPx()) +
-        (if (showBismillah) 10.dp.roundToPx() else 0) +
+      (12 + 8 +
+          (if (showArabic) 16 else 0) +
+          (if (showTranslation) 16 else 0) +
+          (if (displayMode == ReaderDisplayMode.BOTH) 14 else 0)).dp.roundToPx() +
+        (if (showBismillah) 12.dp.roundToPx() else 0) +
         (if (wordNumberingEnabled && showTranslation) 22.dp.roundToPx() else 0)
     }
   val chipHorizPadPx = with(density) { 22.dp.roundToPx() }
   val chipVertPadPx = with(density) { 18.dp.roundToPx() }
   val chipGapPx = with(density) { 8.dp.roundToPx() }
-  val targetMaxHeightPx = (availHeightPx * 0.94f).toInt()
+  val targetMaxHeightPx = (availHeightPx * 0.97f).toInt()
 
   fun estimateFlowHeightPx(
     texts: List<String>,
@@ -1173,13 +1181,13 @@ private fun computeFittedTypography(
     var overflowW = false
 
     if (showBismillah) {
-      val bisSp = (candSp * 0.62f).coerceIn(16f, 34f)
+      val bisSp = (candSp * 0.62f).coerceIn(11f, 34f)
       val bisLayout =
         textMeasurer.measure(
           text = AnnotatedString("بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ"),
           style =
             TextStyle(
-              fontFamily = AmiriFontFamily,
+              fontFamily = ReaderFontPrefs.arabic.family(),
               fontSize = bisSp.sp,
               lineHeight = (bisSp * 1.40f).sp,
               textAlign = TextAlign.Center,
@@ -1195,7 +1203,7 @@ private fun computeFittedTypography(
         val (arH, arOver) =
           estimateFlowHeightPx(
             texts = arabicWordStrings,
-            fontFamily = AmiriFontFamily,
+            fontFamily = ReaderFontPrefs.arabic.family(),
             fontSp = candSp,
             lineHeightFactor = 1.38f,
           )
@@ -1213,7 +1221,7 @@ private fun computeFittedTypography(
             text = styledArabicParagraph,
             style =
               TextStyle(
-                fontFamily = AmiriFontFamily,
+                fontFamily = ReaderFontPrefs.arabic.family(),
                 fontSize = candSp.sp,
                 lineHeight = (candSp * 1.48f).sp,
                 textAlign = TextAlign.Center,
@@ -1234,9 +1242,9 @@ private fun computeFittedTypography(
     if (showTranslation) {
       val trSp =
         if (displayMode == ReaderDisplayMode.TRANSLATION_ONLY) {
-          candSp.coerceAtMost(36f)
+          candSp.coerceIn(9f, 36f)
         } else {
-          (candSp * 0.56f).coerceIn(13f, 26f)
+          (candSp * 0.56f).coerceIn(9f, 26f)
         }
       if (useWordChipMeasurement) {
         val (trH, trOver) =
@@ -1296,9 +1304,9 @@ private fun computeFittedTypography(
     return totalH to overflowW
   }
 
-  var low = 11f
+  var low = 9f
   var high = if (wordNumberingEnabled) 64f else 84f
-  var best = 11f
+  var best = 9f
   val searchSteps =
     when {
       wordNumberingEnabled && wordPairs.size > 65 -> 6
@@ -1316,15 +1324,15 @@ private fun computeFittedTypography(
     }
   }
 
-  val finalAr = best.coerceIn(11f, 68f)
+  val finalAr = best.coerceIn(9f, 68f)
   val finalTr =
     if (displayMode == ReaderDisplayMode.TRANSLATION_ONLY) {
-      finalAr.coerceIn(11f, 36f)
+      finalAr.coerceIn(9f, 36f)
     } else {
-      (finalAr * 0.56f).coerceIn(11f, 26f)
+      (finalAr * 0.56f).coerceIn(9f, 26f)
     }
-  val finalBis = (finalAr * 0.62f).coerceIn(14f, 34f)
-  val finalSentence = (finalTr * 0.90f).coerceIn(11f, 22f)
+  val finalBis = (finalAr * 0.62f).coerceIn(11f, 34f)
+  val finalSentence = (finalTr * 0.90f).coerceIn(9f, 22f)
   return FittedWordTypography(
     arabicSp = finalAr,
     translationSp = finalTr,
@@ -1386,7 +1394,7 @@ fun AyahDetailsBottomSheet(
         Column(modifier = Modifier.weight(1f)) {
           Text(
             text = "${surah.nameArabic} — آيت نمبر ${ayah.numberInSurah}",
-            fontFamily = AmiriFontFamily,
+            fontFamily = ReaderFontPrefs.arabic.family(),
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary,
@@ -1450,7 +1458,7 @@ fun AyahDetailsBottomSheet(
                     underlineWordsEnabled,
                   ),
                 style = TextStyle(textDirection = TextDirection.Rtl),
-                fontFamily = AmiriFontFamily,
+                fontFamily = ReaderFontPrefs.arabic.family(),
                 fontSize = 26.sp,
                 lineHeight = 42.sp,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -1474,7 +1482,7 @@ fun AyahDetailsBottomSheet(
                     underlineWordsEnabled,
                   ),
                 style = TextStyle(textDirection = TextDirection.Rtl),
-                fontFamily = NotoSindhiFontFamily,
+                fontFamily = ReaderFontPrefs.sindhi.family(),
                 fontSize = 18.sp,
                 lineHeight = 32.sp,
                 color = MaterialTheme.colorScheme.primary,
@@ -1495,7 +1503,7 @@ fun AyahDetailsBottomSheet(
                     underlineWordsEnabled,
                   ),
                 style = TextStyle(textDirection = TextDirection.Rtl),
-                fontFamily = NotoUrduFontFamily,
+                fontFamily = ReaderFontPrefs.urdu.family(),
                 fontSize = 18.sp,
                 lineHeight = 34.sp,
                 color = MaterialTheme.colorScheme.onSurface,
