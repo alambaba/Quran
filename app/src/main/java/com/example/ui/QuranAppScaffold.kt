@@ -110,6 +110,8 @@ fun QuranAppNavigation(
   val wordByWordEnabled by viewModel.wordByWordEnabled.collectAsStateWithLifecycle()
   val autoFitFontEnabled by viewModel.autoFitFontEnabled.collectAsStateWithLifecycle()
   val reverbMode by viewModel.reverbMode.collectAsStateWithLifecycle()
+  val sindhiSpeechMode by viewModel.sindhiSpeechMode.collectAsStateWithLifecycle()
+  val sindhiSpeechOverrides by viewModel.sindhiSpeechOverrides.collectAsStateWithLifecycle()
   val isImmersiveFullScreen by viewModel.isImmersiveFullScreen.collectAsStateWithLifecycle()
   val autoPhaseFullScreenEnabled by viewModel.autoPhaseFullScreenEnabled.collectAsStateWithLifecycle()
   val autoScrollEnabled by viewModel.autoScrollEnabled.collectAsStateWithLifecycle()
@@ -695,6 +697,10 @@ fun QuranAppNavigation(
       onSetAutoFitFontEnabled = viewModel::setAutoFitFontEnabled,
       onSelectFont = viewModel::setFontChoice,
       reverbMode = reverbMode,
+      sindhiSpeechMode = sindhiSpeechMode,
+      onSetSindhiSpeechMode = viewModel::setSindhiSpeechMode,
+      sindhiSpeechOverrides = sindhiSpeechOverrides,
+      onSetSindhiSpeechOverrides = viewModel::setSindhiSpeechOverrides,
       onSetReverbMode = viewModel::setReverbMode,
       onIncreaseFont = viewModel::increaseFontSize,
       onDecreaseFont = viewModel::decreaseFontSize,

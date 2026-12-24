@@ -1,4 +1,7 @@
 package com.example.viewmodel
+import com.example.data.SindhiDiacriticHelper
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
@@ -376,6 +379,9 @@ class QuranViewModel(
             )
 
     init {
+        SindhiDiacriticHelper.SpeechSettings.mode = quranRepository.getSindhiSpeechMode()
+        SindhiDiacriticHelper.SpeechSettings.overrides =
+            SindhiDiacriticHelper.SpeechSettings.parseOverrides(quranRepository.getSindhiSpeechOverrides())
         com.example.ui.theme.FontScript.entries.forEach { script ->
             val def = when (script) {
                 com.example.ui.theme.FontScript.ARABIC -> com.example.ui.theme.AppFontChoice.AMIRI
@@ -965,6 +971,25 @@ class QuranViewModel(
         com.example.ui.theme.ReaderFontPrefs.set(script, choice)
         quranRepository.setFontChoiceKey(script.name, choice.key)
     }
+
+    private val _sindhiSpeechMode = MutableStateFlow(quranRepository.getSindhiSpeechMode())
+    val sindhiSpeechMode: StateFlow<Int> = _sindhiSpeechMode.asStateFlow()
+    private val _sindhiSpeechOverrides = MutableStateFlow(quranRepository.getSindhiSpeechOverrides())
+    val sindhiSpeechOverrides: StateFlow<String> = _sindhiSpeechOverrides.asStateFlow()
+
+    fun setSindhiSpeechMode(mode: Int) {
+        _sindhiSpeechMode.value = mode
+        SindhiDiacriticHelper.SpeechSettings.mode = mode
+        quranRepository.setSindhiSpeechMode(mode)
+    }
+
+    fun setSindhiSpeechOverrides(raw: String) {
+        _sindhiSpeechOverrides.value = raw
+        SindhiDiacriticHelper.SpeechSettings.overrides = SindhiDiacriticHelper.SpeechSettings.parseOverrides(raw)
+        quranRepository.setSindhiSpeechOverrides(raw)
+    }
+
+    private val downloadSemaphore = Semaphore(2)
 
     private val _reverbMode = MutableStateFlow(quranRepository.getReverbMode())
     val reverbMode: StateFlow<Int> = _reverbMode.asStateFlow()
@@ -2475,19 +2500,20 @@ class QuranViewModel(
             return
         }
 
+        _downloadStates.update {
+            it + (key to DownloadState.Downloading(0.02f))
+        }
         viewModelScope.launch {
-            _downloadStates.update {
-                it + (key to DownloadState.Downloading(0.05f))
-            }
-
             val result =
-                quranRepository.downloadSurahOffline(
-                    reciter,
-                    surah,
-                    language
-                ) { progress ->
-                    _downloadStates.update {
-                        it + (key to DownloadState.Downloading(progress))
+                downloadSemaphore.withPermit {
+                    quranRepository.downloadSurahOffline(
+                        reciter,
+                        surah,
+                        language
+                    ) { progress ->
+                        _downloadStates.update {
+                            it + (key to DownloadState.Downloading(progress.coerceAtLeast(0.05f)))
+                        }
                     }
                 }
 
