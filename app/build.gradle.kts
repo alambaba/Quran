@@ -16,9 +16,8 @@ android {
     applicationId = "com.aistudio.qurantilaawat.mshfqr"
     minSdk = 24
     targetSdk = 36
-    // CI sets VERSION_CODE (must increase for every Play upload)
-    versionCode = (System.getenv("VERSION_CODE")?.toIntOrNull() ?: 9)
-    versionName = "9.0"
+    versionCode = 10
+    versionName = "10.0"
 
     val envOrPropElevenLabsKey =
       (providers.environmentVariable("ELEVENLABS_API_KEY")
@@ -128,7 +127,6 @@ dependencies {
   implementation(libs.androidx.media3.common)
   implementation(libs.firebase.appcheck.recaptcha)
   implementation(libs.firebase.appcheck.debug)
-  implementation(libs.firebase.appcheck.playintegrity)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.logging.interceptor)
