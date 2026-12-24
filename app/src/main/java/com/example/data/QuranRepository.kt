@@ -2280,7 +2280,55 @@ class QuranRepository(
         } else {
           val url = reciter.surahAudioUrl(surah.number)
           if (url.isBlank()) {
-            error("هن قاريءَ جي پوري سورة جي ڊائون لوڊ لنڪ دستياب ناهي")
+            // Per-ayah reciters (EveryAyah / islamic.network editions) have no single surah file:
+            // cache every ayah file in the same cache the player already reads from, so the
+            // surah plays fully offline afterwards.
+            val ayahs = fetchSurahAyahs(surah.number).getOrThrow()
+            val segments = fetchReciterAyahAudioSegments(surah.number, reciter, ayahs, null)
+            val targets =
+              ayahs.mapNotNull { ayah ->
+                val seg = segments[ayah.numberInSurah] ?: return@mapNotNull null
+                if (seg.isClipped || !seg.url.startsWith("http")) null else ayah to seg.url
+              }
+            if (targets.isEmpty()) {
+              error("هن قاريءَ لاءِ ڊائون لوڊ ڪرڻ جو آڊيو لنڪ ناهي")
+            }
+            val surahPadded = surah.number.toString().padStart(3, '0')
+            val safeReciterToken = safeToken(reciter.id)
+            var totalBytes = 0L
+            var failed = 0
+            targets.forEachIndexed { index, (ayah, ayahUrl) ->
+              val ayahPadded = ayah.numberInSurah.toString().padStart(3, '0')
+              val dest = File(autoAyahAudioDir, "${safeReciterToken}_${surahPadded}_${ayahPadded}.mp3")
+              if (!isValidAudioFile(dest)) {
+                if (dest.exists()) runCatching { dest.delete() }
+                repeat(2) { attempt ->
+                  if (!isValidAudioFile(dest)) {
+                    downloadUrlToFileSilently(ayahUrl, dest)
+                    if (!isValidAudioFile(dest) && attempt == 0) delay(400L)
+                  }
+                }
+              }
+              if (isValidAudioFile(dest)) totalBytes += dest.length() else failed++
+              onProgress(((index + 1).toFloat() / targets.size).coerceIn(0f, 0.99f))
+            }
+            if (failed > 0) {
+              error("$failed آيتن جو آڊيو ڊائون لوڊ نه ٿي سگهيو، نيٽ چيڪ ڪري ٻيهر ڪوشش ڪريو")
+            }
+            onProgress(1f)
+            return@withContext Result.success(
+              DownloadedSurahEntity(
+                compositeKey = downloadKey(reciter.id, surah.number, language),
+                reciterId = reciter.id,
+                reciterName = reciter.name,
+                surahNumber = surah.number,
+                surahName = surah.nameArabic,
+                translationLanguage = language.code,
+                localAudioPath = autoAyahAudioDir.absolutePath,
+                fileSizeBytes = totalBytes,
+                downloadedAt = System.currentTimeMillis(),
+              )
+            )
           }
           val request = Request.Builder().url(url).build()
           QuranNetworkClients.okHttpClient.newCall(request).execute().use { response ->
