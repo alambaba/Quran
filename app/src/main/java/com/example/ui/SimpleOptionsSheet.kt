@@ -54,6 +54,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -99,6 +104,10 @@ fun SimpleOptionsSheet(
   onSetAutoFitFontEnabled: (Boolean) -> Unit,
   onSelectFont: (FontScript, AppFontChoice) -> Unit,
   reverbMode: Int,
+  sindhiSpeechMode: Int,
+  onSetSindhiSpeechMode: (Int) -> Unit,
+  sindhiSpeechOverrides: String,
+  onSetSindhiSpeechOverrides: (String) -> Unit,
   onSetReverbMode: (Int) -> Unit,
   onIncreaseFont: () -> Unit,
   onDecreaseFont: () -> Unit,
@@ -479,6 +488,45 @@ fun SimpleOptionsSheet(
           }
         }
       }
+
+      HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+      SectionHeading(icon = Icons.Rounded.TextFields, title = "سنڌي آواز جو تلفظ (ElevenLabs)")
+      Text(
+        "زير زبر پيش جي ڪري اُچار غلط نڪري ته ”سادو متن“ چونڊيو.",
+        fontSize = 13.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        listOf(0 to "سادو متن", 1 to "جيئن آهي", 2 to "خودڪار اعراب").forEach { (m, label) ->
+          LargeOptionChoiceButton(
+            label = label,
+            selected = sindhiSpeechMode == m,
+            testTag = "option_sindhi_speech_$m",
+            modifier = Modifier.weight(1f),
+            onClick = { onSetSindhiSpeechMode(m) },
+          )
+        }
+      }
+      var overridesDraft by remember(sindhiSpeechOverrides) { mutableStateOf(sindhiSpeechOverrides) }
+      OutlinedTextField(
+        value = overridesDraft,
+        onValueChange = {
+          overridesDraft = it
+          onSetSindhiSpeechOverrides(it)
+        },
+        label = { Text("لفظ درست ڪريو (هر سٽ ۾: غلط=صحيح)", fontSize = 13.sp) },
+        minLines = 3,
+        modifier = Modifier.fillMaxWidth().testTag("sindhi_speech_overrides"),
+      )
+      Text(
+        "نوٽ: ٽيڪسٽ بدلجڻ تي آواز نئون ٺهندو (ElevenLabs ڪريڊٽ خرچ ٿيندا).",
+        fontSize = 12.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
 
       HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 

@@ -23,7 +23,9 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
@@ -79,6 +81,7 @@ fun ArabicQariPickerSheet(
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var query by remember { mutableStateOf("") }
+  var picked by remember { mutableStateOf(setOf<String>()) }
   val normalizedQuery = query.trim().lowercase(Locale.ROOT)
 
   val filteredReciters =
@@ -192,6 +195,27 @@ fun ArabicQariPickerSheet(
         modifier = Modifier.fillMaxWidth().testTag("qari_picker_search_input"),
       )
 
+      if (onDownloadReciter != null && selectedSurah != null) {
+        if (picked.isEmpty()) {
+          Text(
+            text = "ڊائون لوڊ لاءِ ڪيترائي قاري چونڊيو (☑)، پوءِ هڪ ئي بٽڻ سان ڊائون لوڊ ڪريو.",
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        } else {
+          Button(
+            onClick = {
+              picked.forEach { id -> reciters.firstOrNull { it.id == id }?.let(onDownloadReciter) }
+              picked = emptySet()
+            },
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp).testTag("qari_download_selected"),
+          ) {
+            Text("چونڊيل ${picked.size} قارين کي ڊائون لوڊ ڪريو", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+          }
+        }
+      }
+
       LazyColumn(
         modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp, max = 460.dp),
         contentPadding = PaddingValues(bottom = 20.dp),
@@ -277,6 +301,16 @@ fun ArabicQariPickerSheet(
                       modifier = Modifier.size(20.dp),
                     )
                   }
+                }
+
+                if (onDownloadReciter != null && selectedSurah != null) {
+                  Checkbox(
+                    checked = reciter.id in picked,
+                    onCheckedChange = { checked ->
+                      picked = if (checked) picked + reciter.id else picked - reciter.id
+                    },
+                    modifier = Modifier.testTag("qari_pick_${reciter.id}"),
+                  )
                 }
 
                 if (onDownloadReciter != null && selectedSurah != null) {

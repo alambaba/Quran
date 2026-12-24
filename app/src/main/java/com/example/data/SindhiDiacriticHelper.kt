@@ -516,9 +516,39 @@ object SindhiDiacriticHelper {
       "جھاد" to "جِهاد",
     )
 
+  /** Speech (ElevenLabs/TTS) pronunciation preferences, set from Settings. */
+  object SpeechSettings {
+    /** 0 = plain text without harakat (recommended), 1 = keep text as it is, 2 = auto add harakat. */
+    @Volatile var mode: Int = 0
+
+    /** Lines of "wrong=right" replacements applied to the text sent to the voice. */
+    @Volatile var overrides: List<Pair<String, String>> = emptyList()
+
+    fun parseOverrides(raw: String): List<Pair<String, String>> =
+      raw.lines()
+        .mapNotNull { line ->
+          val parts = line.split("=", "\u2192", limit = 2)
+          if (parts.size == 2 && parts[0].trim().isNotEmpty()) parts[0].trim() to parts[1].trim() else null
+        }
+  }
+
+  private val speechHarakatRegex = Regex("[\u064B-\u0650\u0652]")
+
   fun enrichSindhiWithDiacritics(rawText: String, forSpeech: Boolean = false): String {
     if (rawText.isBlank()) return rawText
     var working = rawText.replace("\u0640", "")
+    if (forSpeech && SpeechSettings.mode != 2) {
+      if (SpeechSettings.mode == 0) working = speechHarakatRegex.replace(working, "")
+      var spoken =
+        working
+          .replace("(", "، ")
+          .replace(")", "، ")
+          .replace("۔", "،")
+          .replace(Regex("\\s{2,}"), " ")
+          .trim()
+      for ((wrong, right) in SpeechSettings.overrides) spoken = spoken.replace(wrong, right)
+      return spoken
+    }
     for ((pattern, replacement) in contextualPhrases) {
       working = pattern.replace(working, replacement)
     }
@@ -538,12 +568,15 @@ object SindhiDiacriticHelper {
     if (!forSpeech) return enriched
 
     // For ElevenLabs / Android TTS speech: soften parenthetical explanations into natural spoken pauses
-    return enriched
-      .replace("(", "، ")
-      .replace(")", "، ")
-      .replace("۔", "،")
-      .replace(Regex("\\s{2,}"), " ")
-      .trim()
+    var spoken =
+      enriched
+        .replace("(", "، ")
+        .replace(")", "، ")
+        .replace("۔", "،")
+        .replace(Regex("\\s{2,}"), " ")
+        .trim()
+    for ((wrong, right) in SpeechSettings.overrides) spoken = spoken.replace(wrong, right)
+    return spoken
   }
 
   private fun hasMeaningfulDiacritics(token: String): Boolean {

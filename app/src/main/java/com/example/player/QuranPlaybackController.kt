@@ -1485,8 +1485,10 @@ class QuranPlaybackController(
           if (ayah.globalNumber > 0) ayah.globalNumber
           else SurahCatalog.globalAyahNumber(surah.number, ayah.numberInSurah)
         val urduUrl =
-          ayah.urduAudioUrl
-            ?: "https://cdn.islamic.network/quran/audio/64/ur.khan/$gNum.mp3"
+          quranRepository.resolveUrduAudioSource(
+            ayah.urduAudioUrl ?: "https://cdn.islamic.network/quran/audio/64/ur.khan/$gNum.mp3",
+            gNum,
+          )
         val englishUrl =
           "https://cdn.islamic.network/quran/audio/192/en.walk/$gNum.mp3"
 
@@ -1665,7 +1667,10 @@ class QuranPlaybackController(
       else SurahCatalog.globalAyahNumber(surah.number, ayah.numberInSurah)
     val cdnUrl =
       if (targetLang == TranslationLanguage.URDU) {
-        ayah.urduAudioUrl ?: "https://cdn.islamic.network/quran/audio/64/ur.khan/$gNum.mp3"
+        quranRepository.resolveUrduAudioSource(
+          ayah.urduAudioUrl ?: "https://cdn.islamic.network/quran/audio/64/ur.khan/$gNum.mp3",
+          gNum,
+        )
       } else {
         "https://cdn.islamic.network/quran/audio/192/en.walk/$gNum.mp3"
       }

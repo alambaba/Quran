@@ -302,6 +302,55 @@ class QuranRepository(
     prefs.edit().putString("font_choice_$script", key).apply()
   }
 
+  fun getSindhiSpeechMode(): Int = prefs.getInt("sindhi_speech_mode", 0)
+
+  fun setSindhiSpeechMode(mode: Int) {
+    prefs.edit().putInt("sindhi_speech_mode", mode).apply()
+  }
+
+  fun getSindhiSpeechOverrides(): String = prefs.getString("sindhi_speech_overrides", "").orEmpty()
+
+  fun setSindhiSpeechOverrides(raw: String) {
+    prefs.edit().putString("sindhi_speech_overrides", raw).apply()
+  }
+
+  private val urduAudioDir: File by lazy {
+    File(context.applicationContext.filesDir, "urdu_audio_cache").apply { mkdirs() }
+  }
+
+  /** Returns a local file:// URI for the Urdu translation audio when downloaded, else [remoteUrl]. */
+  fun resolveUrduAudioSource(remoteUrl: String, globalNumber: Int): String {
+    val f = File(urduAudioDir, "ur_khan_$globalNumber.mp3")
+    return if (isValidAudioFile(f)) Uri.fromFile(f).toString() else remoteUrl
+  }
+
+  private suspend fun downloadUrduTranslationAudio(
+    ayahs: List<AyahItem>,
+    surahNumber: Int,
+    onProgress: (Float) -> Unit,
+  ) {
+    var failed = 0
+    ayahs.forEachIndexed { index, ayah ->
+      val gNum =
+        if (ayah.globalNumber > 0) ayah.globalNumber
+        else SurahCatalog.globalAyahNumber(surahNumber, ayah.numberInSurah)
+      val dest = File(urduAudioDir, "ur_khan_$gNum.mp3")
+      if (!isValidAudioFile(dest)) {
+        if (dest.exists()) runCatching { dest.delete() }
+        val url = "https://cdn.islamic.network/quran/audio/64/ur.khan/$gNum.mp3"
+        repeat(2) { attempt ->
+          if (!isValidAudioFile(dest)) {
+            downloadUrlToFileSilently(url, dest)
+            if (!isValidAudioFile(dest) && attempt == 0) delay(400L)
+          }
+        }
+      }
+      if (!isValidAudioFile(dest)) failed++
+      onProgress((index + 1).toFloat() / ayahs.size)
+    }
+    if (failed > 0) error("اردو ترجمي جا $failed آواز ڊائون لوڊ نه ٿي سگهيا")
+  }
+
   fun getReverbMode(): Int = prefs.getInt("reverb_mode", 0)
 
   fun setReverbMode(mode: Int) {
@@ -2260,7 +2309,10 @@ class QuranRepository(
     withContext(Dispatchers.IO) {
       try {
         // Also ensure Surah text + Sindhi/Urdu translations are cached for offline reading
-        fetchSurahAyahs(surah.number)
+        val surahAyahsForDownload = fetchSurahAyahs(surah.number).getOrThrow()
+        if (language == TranslationLanguage.URDU) {
+          downloadUrduTranslationAudio(surahAyahsForDownload, surah.number) { p -> onProgress(p * 0.2f) }
+        }
 
         val safeReciter = reciter.id.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
         val fileName = "${safeReciter}_${surah.number.toString().padStart(3, '0')}.mp3"
