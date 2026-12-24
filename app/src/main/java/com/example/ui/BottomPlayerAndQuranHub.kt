@@ -2,7 +2,7 @@ package com.example.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,9 +20,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
@@ -31,24 +29,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.example.ui.theme.DeepSepiaInk
-import com.example.ui.theme.LightGoldenBorder
-import com.example.ui.theme.OnGoldContainer
-import com.example.ui.theme.SilverBorder
-import com.example.ui.theme.SoftGoldButtonBg
-import com.example.ui.theme.SoftMintButtonBg
-import com.example.ui.theme.SoftMintButtonInk
-import com.example.ui.theme.SoftRoseButtonBg
-import com.example.ui.theme.SoftRoseButtonInk
-import com.example.ui.theme.SoftSilverButtonBg
-
 import com.example.model.TranslationLanguage
+import com.example.ui.theme.LightGoldenBorder
+import com.example.ui.theme.SoftGoldButtonBg
 
 @Composable
 fun SimpleMainFooterBar(
@@ -111,10 +97,15 @@ fun SimpleMainFooterBar(
     }
   }
 
+  // Unified single color scheme for all bottom buttons
+  val unifiedContainerColor = SoftGoldButtonBg
+  val unifiedContentColor = Color(0xFF0F5B4A)
+  val unifiedBorderColor = LightGoldenBorder.copy(alpha = 0.85f)
+
   Surface(
     color = Color(0xFFFBF6EA),
     border = BorderStroke(1.dp, LightGoldenBorder.copy(alpha = 0.75f)),
-    shadowElevation = 6.dp,
+    shadowElevation = 4.dp,
     modifier = modifier.fillMaxWidth(),
   ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -122,74 +113,74 @@ fun SimpleMainFooterBar(
         modifier =
           Modifier.fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 6.dp, vertical = 5.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        FooterBigButton(
+        FooterIconButton(
           icon = Icons.Rounded.RecordVoiceOver,
-          label = optionsLabel,
-          containerColor = SoftGoldButtonBg,
-          contentColor = OnGoldContainer,
-          borderColor = LightGoldenBorder,
+          contentDescription = optionsLabel,
+          containerColor = unifiedContainerColor,
+          contentColor = unifiedContentColor,
+          borderColor = unifiedBorderColor,
           testTag = "footer_options_button",
-          iconSize = 17.dp,
-          modifier = Modifier.weight(0.95f),
+          iconSize = 20.dp,
+          modifier = Modifier.weight(1f),
           onClick = onOpenElevenLabsMore ?: onOpenOptions,
         )
-        FooterBigButton(
+        FooterIconButton(
           icon = Icons.Rounded.FastRewind,
-          label = prevLabel,
-          containerColor = SoftSilverButtonBg,
-          contentColor = DeepSepiaInk,
-          borderColor = SilverBorder,
+          contentDescription = prevLabel,
+          containerColor = unifiedContainerColor,
+          contentColor = unifiedContentColor,
+          borderColor = unifiedBorderColor,
           testTag = "footer_reverse_button",
-          iconSize = 18.dp,
-          modifier = Modifier.weight(0.92f),
+          iconSize = 20.dp,
+          modifier = Modifier.weight(1f),
           onClick = onReverse,
         )
-        FooterBigButton(
+        FooterIconButton(
           icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-          label = playLabel,
-          containerColor = Color(0xFF0F5B4A),
-          contentColor = Color(0xFFFBF6EA),
-          borderColor = Color(0xFF0F5B4A),
+          contentDescription = playLabel,
+          containerColor = unifiedContainerColor,
+          contentColor = unifiedContentColor,
+          borderColor = unifiedBorderColor,
           testTag = "footer_play_button",
-          iconSize = 20.dp,
-          modifier = Modifier.weight(1.1f),
+          iconSize = 22.dp,
+          modifier = Modifier.weight(1f),
           onClick = onPlayPause,
         )
-        FooterBigButton(
+        FooterIconButton(
           icon = Icons.Rounded.Stop,
-          label = stopLabel,
-          containerColor = SoftRoseButtonBg,
-          contentColor = SoftRoseButtonInk,
-          borderColor = SilverBorder,
+          contentDescription = stopLabel,
+          containerColor = unifiedContainerColor,
+          contentColor = unifiedContentColor,
+          borderColor = unifiedBorderColor,
           testTag = "footer_stop_button",
-          iconSize = 18.dp,
-          modifier = Modifier.weight(0.95f),
+          iconSize = 20.dp,
+          modifier = Modifier.weight(1f),
           onClick = onStop,
         )
-        FooterBigButton(
+        FooterIconButton(
           icon = Icons.Rounded.FastForward,
-          label = nextLabel,
-          containerColor = SoftSilverButtonBg,
-          contentColor = DeepSepiaInk,
-          borderColor = SilverBorder,
+          contentDescription = nextLabel,
+          containerColor = unifiedContainerColor,
+          contentColor = unifiedContentColor,
+          borderColor = unifiedBorderColor,
           testTag = "footer_forward_button",
-          iconSize = 18.dp,
-          modifier = Modifier.weight(0.92f),
+          iconSize = 20.dp,
+          modifier = Modifier.weight(1f),
           onClick = onForward,
         )
-        FooterBigButton(
+        FooterIconButton(
           icon = if (isFullScreenActive) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-          label = fullLabel,
-          containerColor = SoftGoldButtonBg,
-          contentColor = OnGoldContainer,
-          borderColor = LightGoldenBorder,
+          contentDescription = fullLabel,
+          containerColor = unifiedContainerColor,
+          contentColor = unifiedContentColor,
+          borderColor = unifiedBorderColor,
           testTag = "footer_screen_size_button",
-          iconSize = 18.dp,
-          modifier = Modifier.weight(0.9f),
+          iconSize = 20.dp,
+          modifier = Modifier.weight(1f),
           onClick = onToggleScreenSize,
         )
       }
@@ -198,43 +189,34 @@ fun SimpleMainFooterBar(
 }
 
 @Composable
-private fun FooterBigButton(
+private fun FooterIconButton(
   icon: ImageVector,
-  label: String,
+  contentDescription: String,
   containerColor: Color,
   contentColor: Color,
   borderColor: Color,
   testTag: String,
   modifier: Modifier = Modifier,
-  iconSize: Dp = 18.dp,
+  iconSize: Dp = 20.dp,
   onClick: () -> Unit,
 ) {
   Surface(
     onClick = onClick,
-    shape = RoundedCornerShape(16.dp),
+    shape = RoundedCornerShape(12.dp),
     color = containerColor,
     contentColor = contentColor,
-    border = BorderStroke(1.5.dp, borderColor),
+    border = BorderStroke(1.2.dp, borderColor),
     shadowElevation = 1.dp,
-    modifier = modifier.defaultMinSize(minWidth = 48.dp, minHeight = 62.dp).testTag(testTag),
+    modifier = modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag(testTag),
   ) {
-    Column(
-      modifier = Modifier.padding(horizontal = 2.dp, vertical = 6.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+    Box(
+      modifier = Modifier.padding(vertical = 10.dp),
+      contentAlignment = Alignment.Center,
     ) {
       Icon(
         imageVector = icon,
-        contentDescription = label,
+        contentDescription = contentDescription,
         modifier = Modifier.size(iconSize),
-      )
-      Text(
-        text = label,
-        fontSize = 12.sp,
-        fontWeight = FontWeight.Bold,
-        maxLines = 1,
-        softWrap = false,
-        overflow = TextOverflow.Ellipsis,
       )
     }
   }
