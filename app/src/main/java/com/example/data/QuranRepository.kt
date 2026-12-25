@@ -359,6 +359,39 @@ class QuranRepository(
     prefs.edit().apply { if (text.isNullOrBlank()) remove(key) else putString(key, text) }.apply()
   }
 
+  private val harakatDir: File by lazy {
+    File(context.applicationContext.filesDir, "sindhi_harakat").apply { mkdirs() }
+  }
+
+  fun isSindhiHarakatEnabled(): Boolean = prefs.getBoolean("sindhi_harakat_enabled", true)
+
+  fun setSindhiHarakatEnabled(enabled: Boolean) {
+    prefs.edit().putBoolean("sindhi_harakat_enabled", enabled).apply()
+  }
+
+  fun loadSindhiHarakat(surahNumber: Int): Map<Int, String> =
+    runCatching {
+        val f = File(harakatDir, "$surahNumber.json")
+        if (!f.exists()) return emptyMap()
+        val obj = JSONObject(f.readText(Charsets.UTF_8))
+        obj.keys().asSequence().associate { it.toInt() to obj.getString(it) }
+      }
+      .getOrDefault(emptyMap())
+
+  fun saveSindhiHarakat(surahNumber: Int, map: Map<Int, String>) {
+    val obj = JSONObject()
+    map.forEach { (k, v) -> obj.put(k.toString(), v) }
+    File(harakatDir, "$surahNumber.json").writeText(obj.toString(), Charsets.UTF_8)
+  }
+
+  /** Replaces the displayed Sindhi translation with the stored i'rab version, where available. */
+  fun applyStoredHarakat(surahNumber: Int, ayahs: List<AyahItem>): List<AyahItem> {
+    if (!isSindhiHarakatEnabled()) return ayahs
+    val stored = loadSindhiHarakat(surahNumber)
+    if (stored.isEmpty()) return ayahs
+    return ayahs.map { a -> stored[a.numberInSurah]?.let { a.copy(sindhiText = it) } ?: a }
+  }
+
   fun getReverbMode(): Int = prefs.getInt("reverb_mode", 0)
 
   fun setReverbMode(mode: Int) {

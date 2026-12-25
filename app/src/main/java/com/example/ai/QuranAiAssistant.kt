@@ -242,6 +242,32 @@ class QuranAiAssistant(context: Context) {
     }
   }
 
+  /**
+   * Adds Sindhi i'rab (zabar, zer, pesh, shadda) to translation lines. Returns one entry per input
+   * line, or null for lines the model did not return. The caller must verify the words are unchanged.
+   */
+  suspend fun addSindhiHarakat(lines: List<String>): List<String?> {
+    ensureFirebaseReady()
+    val prompt =
+      buildString {
+        append("هيٺ قرآن جي سنڌي ترجمي جون سٽون آهن. هر سٽ ۾ ساڳيا لفظ، ساڳيو ترتيب ۽ ساڳيو معنيٰ رکي ")
+        append("رڳو سنڌي اُچار لاءِ ضروري اعراب (زبر، زير، پيش، تشديد، جزم) شامل ڪريو. ")
+        append("ڪو لفظ نه وڌايو، نه گھٽايو، نه بدلايو. ضروري نه هجي ته لفظ تي اعراب نه لڳايو. ")
+        append("جواب ۾ رڳو سٽون ڏيو، هر سٽ نئين لڪير تي، فارميٽ: نمبر|متن. ڪابه وضاحت نه لکو.\n\n")
+        lines.forEachIndexed { i, t -> append("${i + 1}|${t.replace('\n', ' ')}\n") }
+      }
+    val reply = runWithFallback { model -> model.generateContent(prompt).text.orEmpty() }
+    val out = arrayOfNulls<String>(lines.size)
+    reply.lines().forEach { line ->
+      val bar = line.indexOf('|')
+      if (bar > 0) {
+        val idx = line.substring(0, bar).trim().toIntOrNull()?.minus(1)
+        if (idx != null && idx in out.indices) out[idx] = line.substring(bar + 1).trim()
+      }
+    }
+    return out.toList()
+  }
+
   suspend fun streamChatTurn(
     history: List<GeminiChatMessage>,
     userPrompt: String,
