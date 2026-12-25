@@ -201,6 +201,8 @@ fun FullScreenSurahReaderScreen(
   val scope = rememberCoroutineScope()
   var inspectedAyah by remember { mutableStateOf<AyahItem?>(null) }
   var isControlsMenuExpanded by remember { mutableStateOf(false) }
+  var copyDialogAyahNumber by remember { mutableStateOf<Int?>(null) }
+  val appContext = androidx.compose.ui.platform.LocalContext.current
   var isTopLanguageMenuOpen by remember { mutableStateOf(false) }
   var isImmersiveLanguageMenuOpen by remember { mutableStateOf(false) }
   val activeCombinedOption =
@@ -1386,7 +1388,7 @@ fun FullScreenSurahReaderScreen(
                               }
 
                               IconButton(
-                                onClick = { copyAyahWithTranslation(ayah) },
+                                onClick = { copyDialogAyahNumber = ayah.numberInSurah },
                                 modifier =
                                   Modifier.size(48.dp).testTag("copy_btn_${ayah.numberInSurah}"),
                               ) {
@@ -1793,6 +1795,37 @@ fun FullScreenSurahReaderScreen(
   }
   }
 
+  copyDialogAyahNumber?.let { startNo ->
+    CopyAyahsDialog(
+      surah = surah,
+      ayahs = ayahsList,
+      startAyahNumber = startNo,
+      defaultLanguage = selectedLanguage,
+      onCopy = { text, count ->
+        clipboardManager.setText(AnnotatedString(text))
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        scope.launch {
+          snackbarHostState.currentSnackbarData?.dismiss()
+          snackbarHostState.showSnackbar("$count آيت ڪاپي ٿي وئي")
+        }
+      },
+      onShare = { text ->
+        val send =
+          android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(android.content.Intent.EXTRA_TEXT, text)
+          }
+        runCatching {
+          appContext.startActivity(
+            android.content.Intent.createChooser(send, "شيئر ڪريو")
+              .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+          )
+        }
+      },
+      onDismiss = { copyDialogAyahNumber = null },
+    )
+  }
+
   // Full Ayah Details Bottom Sheet opened when holding finger on an Ayah
   val currentInspected = inspectedAyah
   if (currentInspected != null) {
@@ -1800,7 +1833,7 @@ fun FullScreenSurahReaderScreen(
       surah = surah,
       ayah = currentInspected,
       underlineWordsEnabled = wordByWordEnabled,
-      onCopyAyah = ::copyAyahWithTranslation,
+      onCopyAyah = { copyDialogAyahNumber = it.numberInSurah },
       onPlayFromAyah = onPlayFromAyah,
       onResumePlayback = onResumePlayback,
       onAskGeminiAboutAyah = onAskGeminiAboutAyah,
