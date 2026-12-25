@@ -572,7 +572,7 @@ class QuranViewModel(
                             ayahs.firstOrNull()?.globalNumber == expectedFirstGlobal
                     if (_selectedSurah.value.number == surahNumber) {
                         if (isValidSurahPayload) {
-                            _ayahsState.value = UiState.Success(ayahs)
+                            _ayahsState.value = UiState.Success(quranRepository.applyStoredHarakat(surahNumber, ayahs))
                         } else {
                             _ayahsState.value =
                                 UiState.Error("سورة جا آيت مڪمل نه مليا، مهرباني ڪري ٻيهر ڪوشش ڪريو")
@@ -627,7 +627,7 @@ class QuranViewModel(
                 val withRemoteWords =
                     quranRepository.enrichSurahWordsFromQuranCom(surahNumber, ayahs)
                 if (withRemoteWords != null && _selectedSurah.value.number == surahNumber) {
-                    _ayahsState.value = UiState.Success(withRemoteWords)
+                    _ayahsState.value = UiState.Success(quranRepository.applyStoredHarakat(surahNumber, withRemoteWords))
                 }
             }
         }
@@ -990,6 +990,73 @@ class QuranViewModel(
     }
 
     private val downloadSemaphore = Semaphore(2)
+
+    private val _harakatEnabled = MutableStateFlow(quranRepository.isSindhiHarakatEnabled())
+    val harakatEnabled: StateFlow<Boolean> = _harakatEnabled.asStateFlow()
+    private val _harakatProgress = MutableStateFlow<String?>(null)
+    val harakatProgress: StateFlow<String?> = _harakatProgress.asStateFlow()
+    private var harakatJob: Job? = null
+
+    fun setHarakatEnabled(enabled: Boolean) {
+        _harakatEnabled.value = enabled
+        quranRepository.setSindhiHarakatEnabled(enabled)
+        loadSurahAyahs(_selectedSurah.value.number)
+    }
+
+    private val harakatRegex = Regex("[\u064B-\u0652\u0670]")
+    private fun stripForCompare(s: String) =
+        harakatRegex.replace(s, "").replace("\u200c", "").replace(Regex("\\s+"), " ").trim()
+
+    /** Adds i'rab to the Sindhi translation of the whole current surah and stores it on the phone. */
+    fun generateHarakatForCurrentSurah() {
+        if (harakatJob?.isActive == true) return
+        val surah = _selectedSurah.value
+        val ayahs = (_ayahsState.value as? UiState.Success)?.data ?: return
+        harakatJob =
+            viewModelScope.launch {
+                val stored = quranRepository.loadSindhiHarakat(surah.number).toMutableMap()
+                // Always start from the raw translation text (stored i'rab is kept only for verified ayahs).
+                val todo = ayahs.filter { it.numberInSurah !in stored && !it.sindhiText.isNullOrBlank() }
+                if (todo.isEmpty()) {
+                    _harakatProgress.value = "هن سورة ۾ اعراب اڳ ۾ ئي لڳل آهن"
+                    return@launch
+                }
+                var done = 0
+                var failed = 0
+                try {
+                    for (batch in todo.chunked(8)) {
+                        _harakatProgress.value = "اعراب لڳي رهيا آهن… $done/${todo.size}"
+                        val result = quranAiAssistant.addSindhiHarakat(batch.map { it.sindhiText.orEmpty() })
+                        batch.forEachIndexed { i, ayah ->
+                            val candidate = result.getOrNull(i)
+                            // Accept only if the words are exactly unchanged (only i'rab added).
+                            if (candidate != null &&
+                                stripForCompare(candidate) == stripForCompare(ayah.sindhiText.orEmpty())
+                            ) {
+                                stored[ayah.numberInSurah] = candidate
+                            } else {
+                                failed++
+                            }
+                        }
+                        done += batch.size
+                        quranRepository.saveSindhiHarakat(surah.number, stored)
+                        if (_selectedSurah.value.number == surah.number) {
+                            _ayahsState.update { st ->
+                                if (st is UiState.Success) {
+                                    UiState.Success(quranRepository.applyStoredHarakat(surah.number, st.data))
+                                } else st
+                            }
+                        }
+                    }
+                    _harakatProgress.value =
+                        if (failed == 0) "اعراب مڪمل ٿي ويا" else "مڪمل ٿيو، $failed آيتن ۾ اعراب نه لڳي سگهيا"
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _harakatProgress.value = quranAiAssistant.describeFailure(e)
+                }
+            }
+    }
 
     private val _reverbMode = MutableStateFlow(quranRepository.getReverbMode())
     val reverbMode: StateFlow<Int> = _reverbMode.asStateFlow()
@@ -1645,7 +1712,7 @@ class QuranViewModel(
                 ayahs.size == surah.ayahCount &&
                 ayahs.firstOrNull()?.globalNumber == expectedFirstGlobal
             ) {
-                _ayahsState.value = UiState.Success(ayahs)
+                _ayahsState.value = UiState.Success(quranRepository.applyStoredHarakat(surah.number, ayahs))
             }
 
             val arabicAyahSegments: Map<Int, ReciterAudioSegment> =

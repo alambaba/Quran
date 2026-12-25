@@ -104,6 +104,10 @@ fun SimpleOptionsSheet(
   onSetAutoFitFontEnabled: (Boolean) -> Unit,
   onSelectFont: (FontScript, AppFontChoice) -> Unit,
   reverbMode: Int,
+  harakatEnabled: Boolean,
+  onSetHarakatEnabled: (Boolean) -> Unit,
+  harakatProgress: String?,
+  onGenerateHarakat: () -> Unit,
   sindhiSpeechMode: Int,
   onSetSindhiSpeechMode: (Int) -> Unit,
   sindhiSpeechOverrides: String,
@@ -488,6 +492,44 @@ fun SimpleOptionsSheet(
           }
         }
       }
+
+      HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+      SectionHeading(icon = Icons.Rounded.TextFields, title = "سنڌي ترجمو اعراب سان")
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        LargeOptionChoiceButton(
+          label = "اعراب ڏيکاريو",
+          selected = harakatEnabled,
+          testTag = "option_harakat_on",
+          modifier = Modifier.weight(1f),
+          onClick = { onSetHarakatEnabled(true) },
+        )
+        LargeOptionChoiceButton(
+          label = "اعراب لڪايو",
+          selected = !harakatEnabled,
+          testTag = "option_harakat_off",
+          modifier = Modifier.weight(1f),
+          onClick = { onSetHarakatEnabled(false) },
+        )
+      }
+      androidx.compose.material3.Button(
+        onClick = onGenerateHarakat,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp).testTag("generate_harakat"),
+      ) {
+        Text("هن سورة ۾ اعراب لڳايو (Gemini)", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+      }
+      if (harakatProgress != null) {
+        Text(harakatProgress, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+      }
+      Text(
+        "هڪ ڀيرو لڳڻ کان پوءِ فون ۾ محفوظ ٿيندا ۽ نيٽ کانسواءِ به ڏسڻ ۾ ايندا. Gemini جا لڳايل اعراب ڪڏهن غلط ٿي سگهن ٿا، تنهنڪري مهرباني ڪري چيڪ ڪريو.",
+        fontSize = 12.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
 
       HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
