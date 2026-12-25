@@ -1360,6 +1360,53 @@ class QuranViewModel(
         )
     }
 
+    /** Text that is (or would be) sent to the Sindhi voice for this ayah of the current surah. */
+    fun currentSindhiSpokenText(ayahNumber: Int): String {
+        val surahNo = _selectedSurah.value.number
+        quranRepository.getSindhiAyahSpeechOverride(surahNo, ayahNumber)?.let { return it }
+        val ayah = (_ayahsState.value as? UiState.Success)?.data?.firstOrNull { it.numberInSurah == ayahNumber }
+        val raw = ayah?.sindhiText?.trim().orEmpty()
+        return SindhiDiacriticHelper.enrichSindhiWithDiacritics(raw, forSpeech = true)
+    }
+
+    /**
+     * Saves a hand correction. Word-for-word changes are also added to the global
+     * "wrong=right" list, so the same word is fixed everywhere in the Quran.
+     * Then the ayah is played again so the user can check it immediately.
+     */
+    fun saveSindhiPronunciationFix(ayahNumber: Int, original: String, edited: String) {
+        val surahNo = _selectedSurah.value.number
+        val cleaned = edited.trim()
+        if (cleaned.isEmpty() || cleaned == original.trim()) {
+            playFromAyah(ayahNumber)
+            return
+        }
+        val a = original.trim().split(Regex("\\s+"))
+        val b = cleaned.split(Regex("\\s+"))
+        if (a.size == b.size) {
+            val newPairs = a.indices.filter { a[it] != b[it] }.map { a[it] to b[it] }
+            if (newPairs.isNotEmpty()) {
+                val lines = _sindhiSpeechOverrides.value.lines().filter { it.isNotBlank() }.toMutableList()
+                newPairs.forEach { (w, r) ->
+                    val stripped = w.trim('،', ',', '.', '۔')
+                    val fixed = r.trim('،', ',', '.', '۔')
+                    if (stripped.isNotEmpty() && fixed.isNotEmpty() && lines.none { it.startsWith("$stripped=") }) {
+                        lines.add("$stripped=$fixed")
+                    }
+                }
+                setSindhiSpeechOverrides(lines.joinToString("\n"))
+            }
+        }
+        // Always keep the exact corrected text for this ayah too.
+        quranRepository.setSindhiAyahSpeechOverride(surahNo, ayahNumber, cleaned)
+        playFromAyah(ayahNumber)
+    }
+
+    fun resetSindhiPronunciationFix(ayahNumber: Int) {
+        quranRepository.setSindhiAyahSpeechOverride(_selectedSurah.value.number, ayahNumber, null)
+        playFromAyah(ayahNumber)
+    }
+
     fun playFromAyah(ayahNumber: Int) {
         val clampedAyah = ayahNumber.coerceIn(1, _selectedSurah.value.ayahCount)
         _pendingTargetAyah.value = null

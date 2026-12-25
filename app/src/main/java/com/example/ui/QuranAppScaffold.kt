@@ -184,6 +184,7 @@ fun QuranAppNavigation(
   var isVoiceSheetOpen by remember { mutableStateOf(false) }
   var isArabicQariSheetOpen by remember { mutableStateOf(false) }
   var isGeminiSheetOpen by remember { mutableStateOf(false) }
+  var pronunciationFixAyah by remember { mutableStateOf<Int?>(null) }
   var isMoreOptionsSheetOpen by remember { mutableStateOf(false) }
   var isAddLocalQariSheetOpen by remember { mutableStateOf(false) }
   var isPickDuasAndAyahsSheetOpen by remember { mutableStateOf(false) }
@@ -654,6 +655,7 @@ fun QuranAppNavigation(
           viewModel.setGeminiTargetAyah(ayah)
           isGeminiSheetOpen = true
         },
+        onFixPronunciation = { pronunciationFixAyah = it },
         onSetWordByWordEnabled = viewModel::setWordByWordEnabled,
         onSetAutoFitFontEnabled = viewModel::setAutoFitFontEnabled,
         onSetImmersiveFullScreen = viewModel::setImmersiveFullScreen,
@@ -832,6 +834,23 @@ fun QuranAppNavigation(
         )
       },
       onDismiss = { isMoreOptionsSheetOpen = false },
+    )
+  }
+
+  pronunciationFixAyah?.let { fixAyah ->
+    val original = remember(fixAyah, selectedSurah.number) { viewModel.currentSindhiSpokenText(fixAyah) }
+    PronunciationFixDialog(
+      ayahNumber = fixAyah,
+      originalText = original,
+      onSaveAndPlay = { edited ->
+        viewModel.saveSindhiPronunciationFix(fixAyah, original, edited)
+        pronunciationFixAyah = null
+      },
+      onResetAndPlay = {
+        viewModel.resetSindhiPronunciationFix(fixAyah)
+        pronunciationFixAyah = null
+      },
+      onDismiss = { pronunciationFixAyah = null },
     )
   }
 
