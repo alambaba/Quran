@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.qurantilaawat.mshfqr"
     minSdk = 24
     targetSdk = 36
-    versionCode = 10
-    versionName = "10.0"
+    versionCode = 11
+    versionName = "11.0"
 
     val envOrPropElevenLabsKey =
       (providers.environmentVariable("ELEVENLABS_API_KEY")
@@ -130,7 +130,7 @@ dependencies {
   implementation(libs.firebase.appcheck.debug)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
-  implementation(libs.logging.interceptor)
+  // implementation(libs.logging.interceptor)
   implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
   // implementation(libs.play.services.location)

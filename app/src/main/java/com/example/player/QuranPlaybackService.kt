@@ -89,6 +89,7 @@ class QuranPlaybackService : MediaSessionService() {
 
   private val sessionCallback =
     object : MediaSession.Callback {
+      @OptIn(UnstableApi::class)
       override fun onConnect(
         session: MediaSession,
         controller: MediaSession.ControllerInfo,
