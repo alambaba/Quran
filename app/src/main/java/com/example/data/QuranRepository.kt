@@ -351,6 +351,14 @@ class QuranRepository(
     if (failed > 0) error("اردو ترجمي جا $failed آواز ڊائون لوڊ نه ٿي سگهيا")
   }
 
+  fun getSindhiAyahSpeechOverride(surahNumber: Int, ayahNumber: Int): String? =
+    prefs.getString("sindhi_ayah_speech_${surahNumber}_$ayahNumber", null)?.takeIf { it.isNotBlank() }
+
+  fun setSindhiAyahSpeechOverride(surahNumber: Int, ayahNumber: Int, text: String?) {
+    val key = "sindhi_ayah_speech_${surahNumber}_$ayahNumber"
+    prefs.edit().apply { if (text.isNullOrBlank()) remove(key) else putString(key, text) }.apply()
+  }
+
   fun getReverbMode(): Int = prefs.getInt("reverb_mode", 0)
 
   fun setReverbMode(mode: Int) {

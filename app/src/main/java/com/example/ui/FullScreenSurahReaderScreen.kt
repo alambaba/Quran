@@ -177,6 +177,7 @@ fun FullScreenSurahReaderScreen(
   onOpenVoiceSettings: () -> Unit,
   onOpenElevenLabsMore: (() -> Unit)? = null,
   onAskGeminiAboutAyah: (AyahItem) -> Unit,
+  onFixPronunciation: (Int) -> Unit = {},
   onSetWordByWordEnabled: (Boolean) -> Unit,
   onSetAutoFitFontEnabled: (Boolean) -> Unit,
   onSetImmersiveFullScreen: (Boolean) -> Unit,
@@ -1757,6 +1758,30 @@ fun FullScreenSurahReaderScreen(
     }
 
 
+
+    if (selectedLanguage == TranslationLanguage.SINDHI && ayahsList.isNotEmpty()) {
+      androidx.compose.material3.FilledTonalIconButton(
+        onClick = {
+          val target =
+            activeAyahNum
+              ?: ayahsList.getOrNull(pagerState.currentPage)?.numberInSurah
+              ?: 1
+          if (isThisSurahPlaying) onPausePlayback()
+          onFixPronunciation(target)
+        },
+        modifier =
+          Modifier.align(Alignment.CenterEnd)
+            .navigationBarsPadding()
+            .padding(end = 6.dp)
+            .size(44.dp)
+            .testTag("fix_pronunciation_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.RecordVoiceOver,
+          contentDescription = "اُچار درست ڪريو",
+        )
+      }
+    }
 
     SnackbarHost(
       hostState = snackbarHostState,
