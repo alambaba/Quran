@@ -5,6 +5,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -250,11 +252,6 @@ fun FullScreenSurahReaderScreen(
     when {
       isAutoPhaseActive ->
         when (playback.currentPhase) {
-          PlaybackPhase.ARABIC -> ReaderDisplayMode.ARABIC_ONLY
-          PlaybackPhase.TRANSLATION -> ReaderDisplayMode.TRANSLATION_ONLY
-        }
-      autoPhaseFullScreenEnabled && displayMode == ReaderDisplayMode.BOTH ->
-        when (manualSeparatePhase) {
           PlaybackPhase.ARABIC -> ReaderDisplayMode.ARABIC_ONLY
           PlaybackPhase.TRANSLATION -> ReaderDisplayMode.TRANSLATION_ONLY
         }
@@ -1352,7 +1349,27 @@ fun FullScreenSurahReaderScreen(
                             ),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                       ) {
-                        // Top Compact Header Inside Card (Hidden in Full Page mode for 100% clean reading)
+                        // Surah and ayah number, shown on every page (also in full screen)
+                        Text(
+                          text =
+                            when (selectedLanguage) {
+                              TranslationLanguage.ENGLISH ->
+                                "Surah ${surah.number} • Ayah ${ayah.numberInSurah}/${ayahsList.size}"
+                              TranslationLanguage.URDU ->
+                                "سورة ${surah.number} • آیت ${ayah.numberInSurah}/${ayahsList.size}"
+                              TranslationLanguage.SINDHI,
+                              TranslationLanguage.NONE ->
+                                "سورة ${surah.number} • آيت ${ayah.numberInSurah}/${ayahsList.size}"
+                            },
+                          style = MaterialTheme.typography.titleMedium,
+                          fontWeight = FontWeight.ExtraBold,
+                          color = MaterialTheme.colorScheme.primary,
+                          textAlign = TextAlign.Center,
+                          maxLines = 1,
+                          modifier = Modifier.fillMaxWidth().testTag("ayah_header_${ayah.numberInSurah}"),
+                        )
+
+                        // Action icons (hidden in Full Page mode)
                         AnimatedVisibility(
                           visible = !isImmersiveFullScreen,
                           enter = expandVertically() + fadeIn(),
@@ -1361,7 +1378,7 @@ fun FullScreenSurahReaderScreen(
                           Row(
                             modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.Center,
                           ) {
                             Row(
                               verticalAlignment = Alignment.CenterVertically,
@@ -1444,122 +1461,24 @@ fun FullScreenSurahReaderScreen(
                               }
                             }
 
-                            Row(
-                              verticalAlignment = Alignment.CenterVertically,
-                              horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                              if (
-                                displayMode == ReaderDisplayMode.BOTH &&
-                                  autoPhaseFullScreenEnabled &&
-                                  !isAutoPhaseActive
-                              ) {
-                                val isShowingArabicPage = manualSeparatePhase == PlaybackPhase.ARABIC
-                                Surface(
-                                  onClick = {
-                                    manualSeparatePhase =
-                                      if (isShowingArabicPage) PlaybackPhase.TRANSLATION
-                                      else PlaybackPhase.ARABIC
-                                  },
-                                  shape = RoundedCornerShape(10.dp),
-                                  color =
-                                    if (isShowingArabicPage) Color(0xFFE0F2FE)
-                                    else Color(0xFFFEF9C3),
-                                  border =
-                                    BorderStroke(
-                                      1.dp,
-                                      if (isShowingArabicPage) Color(0xFF38BDF8)
-                                      else Color(0xFFEAB308),
-                                    ),
-                                  modifier =
-                                    Modifier.defaultMinSize(minHeight = 48.dp)
-                                      .testTag("page_phase_switch_${ayah.numberInSurah}"),
-                                ) {
-                                  Row(
-                                    modifier =
-                                      Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                  ) {
-                                    Icon(
-                                      imageVector = Icons.Rounded.SwapHoriz,
-                                      contentDescription = "عربي يا ترجمو پيج تبديل ڪريو",
-                                      tint =
-                                        if (isShowingArabicPage) Color(0xFF0C4A6E)
-                                        else Color(0xFF713F12),
-                                      modifier = Modifier.size(16.dp),
-                                    )
-                                    Text(
-                                      text =
-                                        if (isShowingArabicPage) {
-                                          when (selectedLanguage) {
-                                            TranslationLanguage.ENGLISH -> "Arabic"
-                                            TranslationLanguage.URDU -> "عربی"
-                                            TranslationLanguage.SINDHI,
-                                            TranslationLanguage.NONE -> "عربي"
-                                          }
-                                        } else {
-                                          when (selectedLanguage) {
-                                            TranslationLanguage.ENGLISH -> "Trans."
-                                            TranslationLanguage.URDU -> "ترجمہ"
-                                            TranslationLanguage.SINDHI,
-                                            TranslationLanguage.NONE -> "ترجمو"
-                                          }
-                                        },
-                                      fontSize = 12.sp,
-                                      fontWeight = FontWeight.Bold,
-                                      color =
-                                        if (isShowingArabicPage) Color(0xFF0C4A6E)
-                                        else Color(0xFF713F12),
-                                      maxLines = 1,
-                                    )
-                                  }
-                                }
-                              }
-
-                              Surface(
-                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
-                                shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.dp, LightGoldenBorder),
-                              ) {
-                                Text(
-                                  text =
-                                    when (selectedLanguage) {
-                                      TranslationLanguage.ENGLISH ->
-                                        "Ayah ${ayah.numberInSurah}/${ayahsList.size}"
-                                      TranslationLanguage.URDU ->
-                                        "آیت ${ayah.numberInSurah}/${ayahsList.size}"
-                                      TranslationLanguage.SINDHI,
-                                      TranslationLanguage.NONE ->
-                                        "آيت ${ayah.numberInSurah}/${ayahsList.size}"
-                                    },
-                                  style = MaterialTheme.typography.labelLarge,
-                                  fontSize = 13.sp,
-                                  fontWeight = FontWeight.ExtraBold,
-                                  color = MaterialTheme.colorScheme.primary,
-                                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                )
-                              }
-
-                              Text(
-                                text =
-                                  when (selectedLanguage) {
-                                    TranslationLanguage.ENGLISH -> "Surah ${surah.number}"
-                                    TranslationLanguage.URDU -> "سورة ${surah.number}"
-                                    TranslationLanguage.SINDHI,
-                                    TranslationLanguage.NONE -> "سورة ${surah.number}"
-                                  },
-                                style = MaterialTheme.typography.labelLarge,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                              )
-                            }
                           }
                         }
 
                         // Simple Single-Ayah Body (Arabic and Translation read separately, SkyBlue & Yellow highlights)
                         val pageScrollState = rememberScrollState(0)
+                        val pageTurn = remember { Animatable(0f) }
+                        var shownMode by remember { mutableStateOf(effectiveDisplayMode) }
+                        LaunchedEffect(effectiveDisplayMode) {
+                          if (shownMode != effectiveDisplayMode) {
+                            shownMode = effectiveDisplayMode
+                            if (isCurrentAyah && isAutoPhaseActive) {
+                              pageTurn.snapTo(90f)
+                              pageTurn.animateTo(0f, tween(durationMillis = 600))
+                            } else {
+                              pageTurn.snapTo(0f)
+                            }
+                          }
+                        }
                         SingleAyahWordBody(
                           ayah = ayah,
                           surahNumber = surah.number,
@@ -1583,7 +1502,12 @@ fun FullScreenSurahReaderScreen(
                           onLongPressReturnCurrent = null,
                           onQuietWordByWord = { onSetWordByWordEnabled(false) },
                           onEnableWordByWord = null,
-                          modifier = Modifier.weight(1f).fillMaxWidth(),
+                          modifier =
+                            Modifier.weight(1f).fillMaxWidth().graphicsLayer {
+                              transformOrigin = TransformOrigin(1f, 0.5f)
+                              rotationY = pageTurn.value
+                              cameraDistance = 16f * density
+                            },
                         )
 
                         // Bottom Page Navigation & Ayah Details Strip (Hidden in Full Page mode)
@@ -1644,21 +1568,7 @@ fun FullScreenSurahReaderScreen(
                                   imageVector = Icons.Rounded.Info,
                                   contentDescription = "آيت جو تفصيل",
                                   tint = MaterialTheme.colorScheme.primary,
-                                  modifier = Modifier.size(16.dp),
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                  text =
-                                    when (selectedLanguage) {
-                                      TranslationLanguage.ENGLISH -> "Ayah details • Hold: Play here"
-                                      TranslationLanguage.URDU -> "آیت کی تفصیل • دبائے رکھیں: تلاوت"
-                                      TranslationLanguage.SINDHI,
-                                      TranslationLanguage.NONE -> "آيت جو تفصيل • دٻايو: هتان هلايو"
-                                    },
-                                  style = MaterialTheme.typography.labelMedium,
-                                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                  maxLines = 1,
-                                  overflow = TextOverflow.Ellipsis,
+                                  modifier = Modifier.size(22.dp),
                                 )
                               }
                             }
