@@ -124,12 +124,12 @@ internal fun buildUnderlinedWordsText(text: String, enabled: Boolean): Annotated
 }
 
 private object SinglePageHighlightPalette {
-  val ArabicBlockBg = Color(0xFFFBF3DC)
+  val ArabicBlockBg = Color(0xFFFFFFFF)
   val ArabicBlockBorder = Color(0xFFC9A24D)
   val ArabicWordBg = Color(0xFFEBD39A)
   val ArabicWordInk = Color(0xFF0F5B4A)
 
-  val TranslationBlockBg = Color(0xFFFBF3DC)
+  val TranslationBlockBg = Color(0xFFFFFFFF)
   val TranslationBlockBorder = Color(0xFFC9A24D)
   val TranslationWordBg = Color(0xFFEBD39A)
   val TranslationWordInk = Color(0xFF0F5B4A)
@@ -1168,9 +1168,9 @@ private fun computeFittedTypography(
     val manualAr = manualFontSizeSp.toFloat()
     val manualTr =
       if (displayMode == ReaderDisplayMode.TRANSLATION_ONLY) {
-        (manualAr * 0.80f).coerceIn(16f, 38f)
+        manualAr.coerceIn(28f, 48f)
       } else {
-        (manualAr * 0.56f).coerceIn(14f, 26f)
+        (manualAr * 0.70f).coerceIn(22f, 40f)
       }
     val manualBis = (manualAr.coerceAtLeast(22f) * 0.78f)
     val manualSentence = (manualTr * 0.90f).coerceIn(14f, 24f)
@@ -1317,9 +1317,9 @@ private fun computeFittedTypography(
     if (showTranslation) {
       val trSp =
         if (displayMode == ReaderDisplayMode.TRANSLATION_ONLY) {
-          candSp.coerceIn(9f, 36f)
+          candSp.coerceIn(9f, 48f)
         } else {
-          (candSp * 0.56f).coerceIn(9f, 26f)
+          (candSp * 0.62f).coerceIn(28f, 40f)
         }
       if (useWordChipMeasurement) {
         val (trH, trOver) =
@@ -1399,15 +1399,16 @@ private fun computeFittedTypography(
     }
   }
 
-  val finalAr = best.coerceIn(9f, 68f)
+  // Large text design: long ayahs scroll instead of shrinking the Arabic
+  val finalAr = best.coerceIn(44f, 72f)
   val finalTr =
     if (displayMode == ReaderDisplayMode.TRANSLATION_ONLY) {
-      finalAr.coerceIn(9f, 36f)
+      best.coerceIn(9f, 48f)
     } else {
-      (finalAr * 0.56f).coerceIn(9f, 26f)
+      (finalAr * 0.62f).coerceIn(28f, 40f)
     }
   val finalBis = (finalAr * 0.62f).coerceIn(11f, 34f)
-  val finalSentence = (finalTr * 0.90f).coerceIn(9f, 22f)
+  val finalSentence = (finalTr * 0.90f).coerceIn(9f, 32f)
   return FittedWordTypography(
     arabicSp = finalAr,
     translationSp = finalTr,
