@@ -922,12 +922,23 @@ class QuranViewModel(
 
         if (language != null) {
             _selectedLanguage.value = language
-            if (_audioMode.value != AudioTranslationMode.ARABIC_ONLY) {
+            // Choosing a language changes both the text and the audio
+            if (language != TranslationLanguage.NONE) {
                 syncAudioModeToLanguage(language)
             }
         }
 
         persistPreferences()
+
+        val currentPlayback = playbackState.value
+        if (language != null && currentPlayback.isVisible && currentPlayback.isPlaying) {
+            playSpecific(
+                reciter = _selectedReciter.value,
+                surah = _selectedSurah.value,
+                language = _selectedLanguage.value,
+                startAyahNumber = currentPlayback.currentAyahNumber ?: _currentReaderAyah.value,
+            )
+        }
     }
 
     private fun syncAudioModeToLanguage(language: TranslationLanguage) {
