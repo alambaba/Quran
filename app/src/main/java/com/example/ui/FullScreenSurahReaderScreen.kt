@@ -823,43 +823,6 @@ fun FullScreenSurahReaderScreen(
                   }
 
                   Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFFE0F2FE),
-                    border = BorderStroke(1.dp, Color(0xFF38BDF8)),
-                    modifier =
-                      Modifier.defaultMinSize(minHeight = 48.dp)
-                        .testTag("reader_highlighter_legend"),
-                  ) {
-                    Row(
-                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                      Box(
-                        modifier =
-                          Modifier.size(11.dp)
-                            .background(Color(0xFF38BDF8), CircleShape)
-                      )
-                      Box(
-                        modifier =
-                          Modifier.size(11.dp)
-                            .background(Color(0xFFFACC15), CircleShape)
-                      )
-                      Text(
-                        text = when (selectedLanguage) {
-                          TranslationLanguage.ENGLISH -> "Sky / Yellow"
-                          TranslationLanguage.URDU -> "عربی نیلا / ییلو"
-                          TranslationLanguage.SINDHI, TranslationLanguage.NONE -> "عربي نيرو / ييلو"
-                        },
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF0C4A6E),
-                        maxLines = 1,
-                      )
-                    }
-                  }
-
-                  Surface(
                     onClick = onOpenOptions,
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.primaryContainer,
