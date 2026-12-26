@@ -685,7 +685,28 @@ fun FullScreenSurahReaderScreen(
                   }
                 }
               } else {
-                Spacer(Modifier.weight(1f))
+                Column(
+                  modifier = Modifier.weight(1f).testTag("reader_surah_qari_title"),
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                  Text(
+                    text =
+                      if (selectedLanguage == TranslationLanguage.ENGLISH) "${surah.number}. ${surah.englishName}"
+                      else "${surah.number}. ${surah.nameArabic}",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                  Text(
+                    text = selectedReciter.name,
+                    fontSize = 14.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
               }
 
               // Corner Menu Button in matching light color — clicking opens all reader control buttons underneath
@@ -1691,31 +1712,10 @@ fun FullScreenSurahReaderScreen(
           },
           onStop = onStopPlayback,
           onReverse = {
-            if (isThisSurahPlaying && playback.reciter?.id == selectedReciter.id) {
-              onReversePlayback()
-            } else {
-              val prevIdx = (pagerState.currentPage - 1).coerceAtLeast(0)
-              scope.launch {
-                runCatching { pagerState.animateScrollToPage(prevIdx) }
-                  .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
-              }
-              val prevAyah = ayahsList.getOrNull(prevIdx)?.numberInSurah ?: 1
-              onPlayFromAyah(prevAyah)
-            }
+            SurahCatalog.allSurahs.firstOrNull { it.number == surah.number - 1 }?.let(onSelectSurah)
           },
           onForward = {
-            if (isThisSurahPlaying && playback.reciter?.id == selectedReciter.id) {
-              onForwardPlayback()
-            } else {
-              val nextIdx =
-                (pagerState.currentPage + 1).coerceAtMost(ayahsList.lastIndex.coerceAtLeast(0))
-              scope.launch {
-                runCatching { pagerState.animateScrollToPage(nextIdx) }
-                  .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
-              }
-              val nextAyah = ayahsList.getOrNull(nextIdx)?.numberInSurah ?: 1
-              onPlayFromAyah(nextAyah)
-            }
+            SurahCatalog.allSurahs.firstOrNull { it.number == surah.number + 1 }?.let(onSelectSurah)
           },
           onToggleScreenSize = { onSetImmersiveFullScreen(!isImmersiveFullScreen) },
           onOpenOptions = onOpenOptions,

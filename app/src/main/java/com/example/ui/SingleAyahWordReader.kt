@@ -1005,18 +1005,6 @@ fun SingleAyahWordBody(
           }
         }
 
-        if (displayMode == ReaderDisplayMode.TRANSLATION_ONLY && showTranslation) {
-          Text(
-            text = styledArabicParagraph,
-            style = TextStyle(textDirection = TextDirection.Rtl),
-            fontFamily = ReaderFontPrefs.arabic.family(),
-            fontSize = fitted.translationSp.coerceAtLeast(32f).sp,
-            lineHeight = (fitted.translationSp.coerceAtLeast(32f) * 1.55f).sp,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-          )
-        }
       }
     }
   }
@@ -1122,14 +1110,11 @@ private fun computeFittedTypography(
   styledArabicParagraph: AnnotatedString,
   styledTranslationParagraph: AnnotatedString,
 ): FittedWordTypography {
-  if (!autoFitFontEnabled) {
+  val translationOnly = displayMode == ReaderDisplayMode.TRANSLATION_ONLY
+  if (!autoFitFontEnabled && !translationOnly) {
     val manualAr = manualFontSizeSp.toFloat()
     val manualTr =
-      if (displayMode == ReaderDisplayMode.TRANSLATION_ONLY) {
-        manualAr.coerceIn(24f, 48f)
-      } else {
-        (manualAr * 0.70f).coerceIn(20f, 40f)
-      }
+      (manualAr * 0.70f).coerceIn(20f, 40f)
     val manualBis = (manualAr.coerceAtLeast(22f) * 0.78f)
     val manualSentence = (manualTr * 0.90f).coerceIn(14f, 24f)
     return FittedWordTypography(
@@ -1140,6 +1125,8 @@ private fun computeFittedTypography(
     )
   }
 
+  // The reader's chosen size is the largest a translation page may use
+  val maxTranslationSp = if (autoFitFontEnabled) 48f else manualFontSizeSp.toFloat().coerceIn(24f, 48f)
   val extraGapPx =
     with(density) {
       (12 + 8 +
@@ -1275,7 +1262,7 @@ private fun computeFittedTypography(
     if (showTranslation) {
       val trSp =
         if (displayMode == ReaderDisplayMode.TRANSLATION_ONLY) {
-          candSp.coerceIn(26f, 48f)
+          candSp.coerceIn(9f, maxTranslationSp)
         } else {
           (candSp * 0.70f).coerceIn(22f, 40f)
         }
@@ -1334,23 +1321,6 @@ private fun computeFittedTypography(
       }
     }
 
-    // Translation-only pages also show the Arabic underneath, in large type
-    if (displayMode == ReaderDisplayMode.TRANSLATION_ONLY) {
-      val arSp = candSp.coerceIn(32f, 48f)
-      totalH +=
-        textMeasurer.measure(
-          text = styledArabicParagraph,
-          style =
-            TextStyle(
-              fontFamily = ReaderFontPrefs.arabic.family(),
-              fontSize = arSp.sp,
-              lineHeight = (arSp * 1.55f).sp,
-              textAlign = TextAlign.Center,
-            ),
-          constraints = Constraints(maxWidth = availWidthPx),
-        ).size.height
-    }
-
     return totalH to overflowW
   }
 
@@ -1378,7 +1348,7 @@ private fun computeFittedTypography(
   val finalAr = best.coerceIn(30f, 72f)
   val finalTr =
     if (displayMode == ReaderDisplayMode.TRANSLATION_ONLY) {
-      best.coerceIn(26f, 48f)
+      best.coerceIn(9f, maxTranslationSp)
     } else {
       (finalAr * 0.70f).coerceIn(22f, 40f)
     }
