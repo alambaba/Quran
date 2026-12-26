@@ -1577,6 +1577,7 @@ fun FullScreenSurahReaderScreen(
                           playbackDurationMs = if (isCurrentAyah) playback.durationMs else 0L,
                           playbackPhase = activeDisplayPhase,
                           playbackSpeed = playback.playbackSpeed,
+                          timingFolder = playback.reciter?.let { SurahCatalog.resolveEveryAyahFolder(it) },
                           isImmersiveFullScreen = isImmersiveFullScreen,
                           onFullScreenTouch = null,
                           onLongPressReturnCurrent = null,
