@@ -574,114 +574,118 @@ fun FullScreenSurahReaderScreen(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-              IconButton(
-                onClick = {
-                  currentVisibleAyah()?.let(onSaveResumePositionNow)
-                  onNavigateHome()
-                },
-                modifier = Modifier.size(48.dp).testTag("reader_home_button"),
-              ) {
-                Icon(
-                  imageVector = Icons.Rounded.Home,
-                  contentDescription = "هوم پيج",
-                  tint = MaterialTheme.colorScheme.primary,
-                )
-              }
-
-              SurahSelectionDropdownButton(
-                selectedSurah = surah,
-                onSelectSurah = onSelectSurah,
-                modifier = Modifier.weight(1f),
-                testTag = "reader_surah_dropdown_button",
-              )
-
-              Surface(
-                onClick = onToggleAudioMute,
-                shape = RoundedCornerShape(12.dp),
-                color = if (isAudioMuted) SoftRoseButtonBg else SoftMintButtonBg,
-                border =
-                  BorderStroke(
-                    width = 1.dp,
-                    color =
-                      if (isAudioMuted) SoftRoseButtonInk.copy(alpha = 0.55f)
-                      else SoftMintButtonInk.copy(alpha = 0.55f),
-                  ),
-                modifier = Modifier.size(48.dp).testTag("reader_speaker_toggle_button"),
-              ) {
-                Box(contentAlignment = Alignment.Center) {
-                  Icon(
-                    imageVector =
-                      if (isAudioMuted) Icons.AutoMirrored.Rounded.VolumeOff
-                      else Icons.AutoMirrored.Rounded.VolumeUp,
-                    contentDescription =
-                      if (isAudioMuted) "اسپيڪر آف (خاموش مطالعو)" else "اسپيڪر آن",
-                    tint = if (isAudioMuted) SoftRoseButtonInk else SoftMintButtonInk,
-                    modifier = Modifier.size(23.dp),
-                  )
-                }
-              }
-
-              Box {
+              if (isControlsMenuExpanded) {
                 IconButton(
-                  onClick = { isTopLanguageMenuOpen = true },
-                  modifier = Modifier.size(48.dp).testTag("reader_language_globe_button"),
+                  onClick = {
+                    currentVisibleAyah()?.let(onSaveResumePositionNow)
+                    onNavigateHome()
+                  },
+                  modifier = Modifier.size(48.dp).testTag("reader_home_button"),
                 ) {
                   Icon(
-                    imageVector = Icons.Rounded.Public,
-                    contentDescription = "زبان چونڊيو",
+                    imageVector = Icons.Rounded.Home,
+                    contentDescription = "هوم پيج",
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(25.dp),
                   )
                 }
 
-                DropdownMenu(
-                  expanded = isTopLanguageMenuOpen,
-                  onDismissRequest = { isTopLanguageMenuOpen = false },
+                SurahSelectionDropdownButton(
+                  selectedSurah = surah,
+                  onSelectSurah = onSelectSurah,
+                  modifier = Modifier.weight(1f),
+                  testTag = "reader_surah_dropdown_button",
+                )
+
+                Surface(
+                  onClick = onToggleAudioMute,
+                  shape = RoundedCornerShape(12.dp),
+                  color = if (isAudioMuted) SoftRoseButtonBg else SoftMintButtonBg,
+                  border =
+                    BorderStroke(
+                      width = 1.dp,
+                      color =
+                        if (isAudioMuted) SoftRoseButtonInk.copy(alpha = 0.55f)
+                        else SoftMintButtonInk.copy(alpha = 0.55f),
+                    ),
+                  modifier = Modifier.size(48.dp).testTag("reader_speaker_toggle_button"),
                 ) {
-                  val langList = listOf(
-                    Triple(TranslationLanguage.ENGLISH, "English (Default)", "English translation & UI"),
-                    Triple(TranslationLanguage.SINDHI, "سنڌي (Sindhi)", "سنڌي ترجمو ۽ ايپ جي ٻولي"),
-                    Triple(TranslationLanguage.URDU, "اردو (Urdu)", "اردو ترجمہ اور ایپ کی زبان"),
-                  )
-                  langList.forEach { (lang, label, subtitle) ->
-                    val isSelected = selectedLanguage == lang
-                    DropdownMenuItem(
-                      modifier = Modifier.testTag("reader_globe_lang_${lang.code}"),
-                      text = {
-                        Column {
-                          Text(
-                            text = label,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color =
-                              if (isSelected) MaterialTheme.colorScheme.primary
-                              else MaterialTheme.colorScheme.onSurface,
-                          )
-                          Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                          )
-                        }
-                      },
-                      leadingIcon = {
-                        if (isSelected) {
-                          Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                          )
-                        } else {
-                          Spacer(Modifier.size(24.dp))
-                        }
-                      },
-                      onClick = {
-                        isTopLanguageMenuOpen = false
-                        onSelectQuickLanguage(lang)
-                      },
+                  Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                      imageVector =
+                        if (isAudioMuted) Icons.AutoMirrored.Rounded.VolumeOff
+                        else Icons.AutoMirrored.Rounded.VolumeUp,
+                      contentDescription =
+                        if (isAudioMuted) "اسپيڪر آف (خاموش مطالعو)" else "اسپيڪر آن",
+                      tint = if (isAudioMuted) SoftRoseButtonInk else SoftMintButtonInk,
+                      modifier = Modifier.size(23.dp),
                     )
                   }
                 }
+
+                Box {
+                  IconButton(
+                    onClick = { isTopLanguageMenuOpen = true },
+                    modifier = Modifier.size(48.dp).testTag("reader_language_globe_button"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.Public,
+                      contentDescription = "زبان چونڊيو",
+                      tint = MaterialTheme.colorScheme.primary,
+                      modifier = Modifier.size(25.dp),
+                    )
+                  }
+
+                  DropdownMenu(
+                    expanded = isTopLanguageMenuOpen,
+                    onDismissRequest = { isTopLanguageMenuOpen = false },
+                  ) {
+                    val langList = listOf(
+                      Triple(TranslationLanguage.ENGLISH, "English (Default)", "English translation & UI"),
+                      Triple(TranslationLanguage.SINDHI, "سنڌي (Sindhi)", "سنڌي ترجمو ۽ ايپ جي ٻولي"),
+                      Triple(TranslationLanguage.URDU, "اردو (Urdu)", "اردو ترجمہ اور ایپ کی زبان"),
+                    )
+                    langList.forEach { (lang, label, subtitle) ->
+                      val isSelected = selectedLanguage == lang
+                      DropdownMenuItem(
+                        modifier = Modifier.testTag("reader_globe_lang_${lang.code}"),
+                        text = {
+                          Column {
+                            Text(
+                              text = label,
+                              style = MaterialTheme.typography.bodyMedium,
+                              fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                              color =
+                                if (isSelected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                              text = subtitle,
+                              style = MaterialTheme.typography.labelSmall,
+                              color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                          }
+                        },
+                        leadingIcon = {
+                          if (isSelected) {
+                            Icon(
+                              imageVector = Icons.Rounded.Check,
+                              contentDescription = null,
+                              tint = MaterialTheme.colorScheme.primary,
+                            )
+                          } else {
+                            Spacer(Modifier.size(24.dp))
+                          }
+                        },
+                        onClick = {
+                          isTopLanguageMenuOpen = false
+                          onSelectQuickLanguage(lang)
+                        },
+                      )
+                    }
+                  }
+                }
+              } else {
+                Spacer(Modifier.weight(1f))
               }
 
               // Corner Menu Button in matching light color — clicking opens all reader control buttons underneath

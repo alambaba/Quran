@@ -782,7 +782,7 @@ fun SingleAyahWordBody(
           .padding(horizontal = 8.dp, vertical = 6.dp),
       verticalArrangement =
         if (wordNumberingEnabled && wordPairs.isNotEmpty()) Arrangement.spacedBy(10.dp)
-        else Arrangement.SpaceEvenly,
+        else Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
       if (showBismillah) {
@@ -972,31 +972,6 @@ fun SingleAyahWordBody(
           }
         }
 
-        if (displayMode == ReaderDisplayMode.TRANSLATION_ONLY && showTranslation) {
-          // Decorative header: ayah-number medallion + ornamental divider
-          Surface(
-            shape = CircleShape,
-            color = SinglePageHighlightPalette.TranslationBlockBg,
-            border = BorderStroke(1.5.dp, SinglePageHighlightPalette.TranslationBlockBorder),
-            modifier = Modifier.size(52.dp),
-          ) {
-            Box(contentAlignment = Alignment.Center) {
-              Text(
-                text = "${ayah.numberInSurah}",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = SinglePageHighlightPalette.TranslationWordInk,
-              )
-            }
-          }
-          Text(
-            text = "──────  ❖  ──────",
-            fontSize = 14.sp,
-            color = SinglePageHighlightPalette.TranslationBlockBorder,
-            textAlign = TextAlign.Center,
-          )
-        }
-
         if (showTranslation) {
           if (displayMode == ReaderDisplayMode.BOTH) {
             HorizontalDivider(
@@ -1032,20 +1007,12 @@ fun SingleAyahWordBody(
 
         if (displayMode == ReaderDisplayMode.TRANSLATION_ONLY && showTranslation) {
           Text(
-            text = "──────  ❖  ──────",
-            fontSize = 14.sp,
-            color = SinglePageHighlightPalette.TranslationBlockBorder,
-            textAlign = TextAlign.Center,
-          )
-          Text(
-            text = arabicDisplayText,
+            text = styledArabicParagraph,
             style = TextStyle(textDirection = TextDirection.Rtl),
             fontFamily = ReaderFontPrefs.arabic.family(),
-            fontSize = 19.sp,
-            lineHeight = 30.sp,
-            maxLines = 4,
-            overflow = TextOverflow.Ellipsis,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+            fontSize = fitted.translationSp.coerceAtLeast(32f).sp,
+            lineHeight = (fitted.translationSp.coerceAtLeast(32f) * 1.55f).sp,
+            color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
           )
@@ -1159,9 +1126,9 @@ private fun computeFittedTypography(
     val manualAr = manualFontSizeSp.toFloat()
     val manualTr =
       if (displayMode == ReaderDisplayMode.TRANSLATION_ONLY) {
-        (manualAr * 0.80f).coerceIn(16f, 38f)
+        manualAr.coerceIn(24f, 48f)
       } else {
-        (manualAr * 0.56f).coerceIn(14f, 26f)
+        (manualAr * 0.70f).coerceIn(20f, 40f)
       }
     val manualBis = (manualAr.coerceAtLeast(22f) * 0.78f)
     val manualSentence = (manualTr * 0.90f).coerceIn(14f, 24f)
@@ -1179,7 +1146,7 @@ private fun computeFittedTypography(
           (if (showArabic) 16 else 0) +
           (if (showTranslation) 16 else 0) +
           (if (displayMode == ReaderDisplayMode.BOTH) 14 else 0) +
-          (if (displayMode == ReaderDisplayMode.TRANSLATION_ONLY) 230 else 0)).dp.roundToPx() +
+          (if (displayMode == ReaderDisplayMode.TRANSLATION_ONLY) 40 else 0)).dp.roundToPx() +
         (if (showBismillah) 12.dp.roundToPx() else 0) +
         (if (wordNumberingEnabled && showTranslation) 22.dp.roundToPx() else 0)
     }
@@ -1308,9 +1275,9 @@ private fun computeFittedTypography(
     if (showTranslation) {
       val trSp =
         if (displayMode == ReaderDisplayMode.TRANSLATION_ONLY) {
-          candSp.coerceIn(9f, 36f)
+          candSp.coerceIn(26f, 48f)
         } else {
-          (candSp * 0.56f).coerceIn(9f, 26f)
+          (candSp * 0.70f).coerceIn(22f, 40f)
         }
       if (useWordChipMeasurement) {
         val (trH, trOver) =
@@ -1367,6 +1334,23 @@ private fun computeFittedTypography(
       }
     }
 
+    // Translation-only pages also show the Arabic underneath, in large type
+    if (displayMode == ReaderDisplayMode.TRANSLATION_ONLY) {
+      val arSp = candSp.coerceIn(32f, 48f)
+      totalH +=
+        textMeasurer.measure(
+          text = styledArabicParagraph,
+          style =
+            TextStyle(
+              fontFamily = ReaderFontPrefs.arabic.family(),
+              fontSize = arSp.sp,
+              lineHeight = (arSp * 1.55f).sp,
+              textAlign = TextAlign.Center,
+            ),
+          constraints = Constraints(maxWidth = availWidthPx),
+        ).size.height
+    }
+
     return totalH to overflowW
   }
 
@@ -1390,15 +1374,16 @@ private fun computeFittedTypography(
     }
   }
 
-  val finalAr = best.coerceIn(9f, 68f)
+  // Never shrink below a readable size; long ayahs scroll instead
+  val finalAr = best.coerceIn(30f, 72f)
   val finalTr =
     if (displayMode == ReaderDisplayMode.TRANSLATION_ONLY) {
-      finalAr.coerceIn(9f, 36f)
+      best.coerceIn(26f, 48f)
     } else {
-      (finalAr * 0.56f).coerceIn(9f, 26f)
+      (finalAr * 0.70f).coerceIn(22f, 40f)
     }
   val finalBis = (finalAr * 0.62f).coerceIn(11f, 34f)
-  val finalSentence = (finalTr * 0.90f).coerceIn(9f, 22f)
+  val finalSentence = (finalTr * 0.90f).coerceIn(18f, 32f)
   return FittedWordTypography(
     arabicSp = finalAr,
     translationSp = finalTr,
