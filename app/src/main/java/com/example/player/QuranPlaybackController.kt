@@ -2607,7 +2607,7 @@ class QuranPlaybackController(
               }
             }
           }
-          delay(80L)
+          delay(40L)
         }
       }
   }
