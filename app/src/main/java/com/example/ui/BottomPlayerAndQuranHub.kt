@@ -1,6 +1,7 @@
 package com.example.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -146,8 +147,8 @@ fun SimpleMainFooterBar(
           contentColor = unifiedContentColor,
           borderColor = unifiedBorderColor,
           testTag = "footer_play_button",
-          iconSize = 22.dp,
-          modifier = Modifier.weight(1f),
+          iconSize = 34.dp,
+          modifier = Modifier.weight(1.6f).height(68.dp),
           onClick = onPlayPause,
         )
         FooterIconButton(
