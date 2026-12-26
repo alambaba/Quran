@@ -59,14 +59,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -89,8 +87,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.SindhiDiacriticHelper
 import com.example.data.WordAlignmentHelper
-import com.example.data.WordSegment
-import com.example.data.WordTimings
 import com.example.model.AyahItem
 import com.example.model.AyahWordItem
 import com.example.model.PlaybackPhase
@@ -99,9 +95,7 @@ import com.example.model.SurahInfo
 import com.example.model.TranslationLanguage
 import com.example.ui.theme.ReaderFontPrefs
 import com.example.ui.theme.wordHighlighterForPosition
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 
 internal fun buildUnderlinedWordsText(text: String, enabled: Boolean): AnnotatedString {
   if (!enabled) return AnnotatedString(text)
@@ -223,7 +217,8 @@ private fun buildHighlightedParagraph(
       }
     }
     if (activeIndex != null && activeIndex in ranges.indices) {
-      val range = ranges[activeIndex]
+      // Highlight the whole reading line, so repeats by the qari need no word timing
+      val range = ranges.first().first..ranges.last().last
       addStyle(
         style = SpanStyle(background = highlightBg, color = highlightInk),
         start = range.first,
@@ -439,7 +434,6 @@ fun SingleAyahWordBody(
   playbackDurationMs: Long = 0L,
   playbackPhase: PlaybackPhase = PlaybackPhase.ARABIC,
   playbackSpeed: Float = 1f,
-  timingFolder: String? = null,
   isImmersiveFullScreen: Boolean = false,
   onFullScreenTouch: (() -> Unit)? = null,
   onLongPressReturnCurrent: (() -> Unit)? = null,
@@ -499,17 +493,6 @@ fun SingleAyahWordBody(
     }
   }
 
-  val context = LocalContext.current
-  val wordSegments by
-    produceState(emptyList<WordSegment>(), timingFolder, surahNumber, ayah.numberInSurah) {
-      value = emptyList()
-      value =
-        withContext(Dispatchers.IO) {
-          timingFolder?.let { WordTimings.forAyah(context, it, surahNumber, ayah.numberInSurah) }.orEmpty()
-        }
-    }
-  val timedWord = WordTimings.wordAt(wordSegments, playbackPositionMs)
-
   val weightedWordEndFractions =
     remember(wordPairs, playbackPhase, effectiveTranslationLang) {
       if (wordPairs.isEmpty()) {
@@ -556,11 +539,7 @@ fun SingleAyahWordBody(
 
   val liveWordPosition: Int? =
     if (wordNumberingEnabled && isCurrentAyahPlaying && wordPairs.isNotEmpty()) {
-      if (wordSegments.isNotEmpty() && playbackPhase == PlaybackPhase.ARABIC) {
-        timedWord
-          ?.let { WordTimings.tokenIndex(wordPairs.map { p -> p.arabicWord }, surahNumber, ayah.numberInSurah, it) }
-          ?.plus(1)
-      } else if (playbackDurationMs > 0L && weightedWordEndFractions.size == wordPairs.size) {
+      if (playbackDurationMs > 0L && weightedWordEndFractions.size == wordPairs.size) {
         val rawRatio = (playbackPositionMs.toDouble() / playbackDurationMs.toDouble()).coerceIn(0.0, 1.0)
         val speechProgress = ((rawRatio - 0.02) / (0.95 - 0.02)).coerceIn(0.0, 0.9999)
         var matchedIdx = wordPairs.lastIndex
@@ -578,7 +557,8 @@ fun SingleAyahWordBody(
       null
     }
 
-  val activeWordPosition: Int? = selectedWordPosition ?: liveWordPosition
+  // Word cards light up only when tapped; playback highlights the whole line
+  val activeWordPosition: Int? = selectedWordPosition
 
   val translationString =
     when (effectiveTranslationLang) {
@@ -670,12 +650,7 @@ fun SingleAyahWordBody(
   }
 
   val activeArabicTokenIdx =
-    if (wordSegments.isNotEmpty() && isArabicPlaying) {
-      timedWord?.let { word ->
-        val tokens = arabicHighlightRanges.map { ayah.arabicText.substring(it) }
-        WordTimings.tokenIndex(tokens, surahNumber, ayah.numberInSurah, word)
-      }
-    } else resolvePhaseActiveTokenIndex(
+    resolvePhaseActiveTokenIndex(
       isPlayingPhase = isArabicPlaying,
       tokenCount = arabicHighlightRanges.size,
       fractions = arabicTokenFractions,
