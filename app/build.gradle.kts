@@ -16,7 +16,8 @@ android {
     applicationId = "site.rawbite.quranvision"
     minSdk = 24
     targetSdk = 36
-    versionCode = 11
+    // Each GitHub build gets a higher number, so the app can detect updates.
+    versionCode = 11 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
     versionName = "11.0"
 
     val envOrPropElevenLabsKey =

@@ -170,6 +170,8 @@ fun SimpleOptionsSheet(
         }
       }
 
+      UpdateButton()
+
       // 1. Surah & Arabic Qari Selection
       SectionHeading(icon = Icons.Rounded.MenuBook, title = "1. سورة ۽ عربي قاري چونڊيو")
       SurahSelectionDropdownButton(
