@@ -264,6 +264,23 @@ fun FullScreenSurahReaderScreen(
       rawAyahsList.firstOrNull()?.globalNumber == expectedFirstGlobal
   val ayahsList = if (isSurahDataMatching) rawAyahsList else emptyList()
 
+  // Media mode: the ayah in a social media frame, ready for screen recording.
+  var mediaStartAyah by remember(surah.number) { mutableStateOf<Int?>(null) }
+  val mediaAyah = mediaStartAyah
+  if (mediaAyah != null && ayahsList.isNotEmpty()) {
+    MediaStudioScreen(
+      surah = surah,
+      ayahs = ayahsList,
+      startAyah = mediaAyah,
+      selectedLanguage = selectedLanguage,
+      playback = playback,
+      onPlayFromAyah = onPlayFromAyah,
+      onTogglePlayPause = onTogglePlayPause,
+      onClose = { mediaStartAyah = null },
+    )
+    return
+  }
+
   LaunchedEffect(surah.number, ayahsState) {
     if (ayahsState is UiState.Success && !isSurahDataMatching) {
       onRetryLoad()
@@ -883,6 +900,20 @@ fun FullScreenSurahReaderScreen(
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                       )
+                    }
+                  }
+
+                  Surface(
+                    onClick = { mediaStartAyah = currentVisibleAyah()?.numberInSurah ?: 1 },
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier =
+                      Modifier.defaultMinSize(minWidth = 72.dp, minHeight = 48.dp)
+                        .testTag("reader_media_button"),
+                  ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(10.dp)) {
+                      Text("ميڊيا", fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                   }
 
