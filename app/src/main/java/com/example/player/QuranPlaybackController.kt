@@ -1741,7 +1741,10 @@ class QuranPlaybackController(
         // A hand-corrected spoken text for this ayah (saved from the in-player "fix pronunciation"
         // dialog) always wins over the automatic text.
         quranRepository.getSindhiAyahSpeechOverride(surah.number, ayah.numberInSurah)
-          ?: SindhiDiacriticHelper.enrichSindhiWithDiacritics(rawTranslationText, forSpeech = true)
+          ?: SindhiDiacriticHelper.enrichSindhiWithDiacritics(
+              SindhiDiacriticHelper.enrichSindhiWithDiacritics(rawTranslationText),
+              forSpeech = true,
+            )
       } else {
         rawTranslationText
       }

@@ -1444,7 +1444,10 @@ class QuranViewModel(
         quranRepository.getSindhiAyahSpeechOverride(surahNo, ayahNumber)?.let { return it }
         val ayah = (_ayahsState.value as? UiState.Success)?.data?.firstOrNull { it.numberInSurah == ayahNumber }
         val raw = ayah?.sindhiText?.trim().orEmpty()
-        return SindhiDiacriticHelper.enrichSindhiWithDiacritics(raw, forSpeech = true)
+        return SindhiDiacriticHelper.enrichSindhiWithDiacritics(
+            SindhiDiacriticHelper.enrichSindhiWithDiacritics(raw),
+            forSpeech = true,
+        )
     }
 
     /**

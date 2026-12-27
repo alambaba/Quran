@@ -582,7 +582,6 @@ fun SingleAyahWordBody(
         remember(ayah.sindhiText) {
           ayah.sindhiText
             ?.takeIf { it.isNotBlank() }
-            ?.let { SindhiDiacriticHelper.enrichSindhiWithDiacritics(it, forSpeech = false) }
             ?: "سنڌي ترجمو دستياب نه ٿي سگهيو"
         }
     }
@@ -1498,7 +1497,6 @@ fun AyahDetailsBottomSheet(
                   buildUnderlinedWordsText(
                     ayah.sindhiText
                       ?.takeIf { it.isNotBlank() }
-                      ?.let { SindhiDiacriticHelper.enrichSindhiWithDiacritics(it, forSpeech = false) }
                       ?: "سنڌي ترجمو دستياب ناهي",
                     underlineWordsEnabled,
                   ),
