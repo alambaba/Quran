@@ -1,6 +1,8 @@
 package com.example.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -263,6 +265,23 @@ fun FullScreenSurahReaderScreen(
     rawAyahsList.size == surah.ayahCount &&
       rawAyahsList.firstOrNull()?.globalNumber == expectedFirstGlobal
   val ayahsList = if (isSurahDataMatching) rawAyahsList else emptyList()
+
+  // Media mode: the ayah in a social media frame, ready for screen recording.
+  var mediaStartAyah by remember(surah.number) { mutableStateOf<Int?>(null) }
+  val mediaAyah = mediaStartAyah
+  if (mediaAyah != null && ayahsList.isNotEmpty()) {
+    MediaStudioScreen(
+      surah = surah,
+      ayahs = ayahsList,
+      startAyah = mediaAyah,
+      selectedLanguage = selectedLanguage,
+      playback = playback,
+      onPlayFromAyah = onPlayFromAyah,
+      onTogglePlayPause = onTogglePlayPause,
+      onClose = { mediaStartAyah = null },
+    )
+    return
+  }
 
   LaunchedEffect(surah.number, ayahsState) {
     if (ayahsState is UiState.Success && !isSurahDataMatching) {
@@ -887,6 +906,20 @@ fun FullScreenSurahReaderScreen(
                   }
 
                   Surface(
+                    onClick = { mediaStartAyah = currentVisibleAyah()?.numberInSurah ?: 1 },
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier =
+                      Modifier.defaultMinSize(minWidth = 72.dp, minHeight = 48.dp)
+                        .testTag("reader_media_button"),
+                  ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(10.dp)) {
+                      Text("ميڊيا", fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                  }
+
+                  Surface(
                     onClick = onOpenOptions,
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.primaryContainer,
@@ -1428,21 +1461,34 @@ fun FullScreenSurahReaderScreen(
 
 
 
-    if (selectedLanguage == TranslationLanguage.SINDHI && ayahsList.isNotEmpty()) {
+    // Pronunciation button: faint in the bottom right corner, hidden during recitation.
+    val isReciting = playback.isVisible && (playback.isPlaying || playback.isBuffering)
+    if (selectedLanguage == TranslationLanguage.SINDHI && ayahsList.isNotEmpty() && !isReciting) {
+      var revealed by remember { mutableStateOf(false) }
+      LaunchedEffect(revealed) {
+        if (revealed) {
+          kotlinx.coroutines.delay(3000)
+          revealed = false
+        }
+      }
       androidx.compose.material3.FilledTonalIconButton(
         onClick = {
-          val target =
-            activeAyahNum
-              ?: ayahsList.getOrNull(pagerState.currentPage)?.numberInSurah
-              ?: 1
-          if (isThisSurahPlaying) onPausePlayback()
-          onFixPronunciation(target)
+          if (!revealed) {
+            // The first tap only shows the button; the second one opens the correction.
+            revealed = true
+          } else {
+            revealed = false
+            onFixPronunciation(
+              activeAyahNum ?: ayahsList.getOrNull(pagerState.currentPage)?.numberInSurah ?: 1
+            )
+          }
         },
         modifier =
-          Modifier.align(Alignment.CenterEnd)
+          Modifier.align(androidx.compose.ui.AbsoluteAlignment.BottomRight)
             .navigationBarsPadding()
-            .padding(end = 6.dp)
+            .absolutePadding(right = 14.dp, bottom = if (isImmersiveFullScreen) 16.dp else 88.dp)
             .size(44.dp)
+            .alpha(if (revealed) 1f else 0.3f)
             .testTag("fix_pronunciation_button"),
       ) {
         Icon(

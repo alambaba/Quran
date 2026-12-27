@@ -1,0 +1,412 @@
+package com.example.ui
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.example.data.SindhiDiacriticHelper
+import com.example.model.AyahItem
+import com.example.model.PlaybackPhase
+import com.example.model.PlaybackUiState
+import com.example.model.SurahInfo
+import com.example.model.TranslationLanguage
+import com.example.ui.theme.AppFontChoice
+import com.example.ui.theme.ReaderFontPrefs
+
+/** Social media shapes. Margins are fractions of the frame kept clear of each app's own buttons. */
+private enum class MediaRatio(
+  val label: String,
+  val ratio: Float,
+  val start: Float,
+  val top: Float,
+  val end: Float,
+  val bottom: Float,
+) {
+  TIKTOK("TikTok 9:16", 9f / 16f, 0.08f, 0.10f, 0.16f, 0.20f),
+  INSTAGRAM("Instagram 4:5", 4f / 5f, 0.08f, 0.08f, 0.08f, 0.10f),
+  FACEBOOK("Facebook 1:1", 1f, 0.08f, 0.08f, 0.08f, 0.08f),
+}
+
+private enum class MediaFrame(val label: String, val page: Color, val ink: Color, val accent: Color) {
+  CREAM("سونهري", Color(0xFFFCF8EE), Color(0xFF10513F), Color(0xFFC9A24D)),
+  GREEN("سائو", Color(0xFF0B3D30), Color(0xFFFFF8E7), Color(0xFFE3CB8F)),
+  BLACK("ڪارو", Color(0xFF101010), Color(0xFFFFFFFF), Color(0xFFD4AF37)),
+  BLUE("نيرو", Color(0xFF0E2744), Color(0xFFF4F8FF), Color(0xFF8FC7E8)),
+}
+
+private enum class MediaAction { FRAME, FONT, RATIO }
+
+private const val PREFS = "media_studio"
+
+/** Splits a long ayah into evenly sized screens so the text never becomes tiny or cut off. */
+internal fun splitForMedia(text: String, maxWords: Int): List<String> {
+  val words = text.trim().split(Regex("\\s+"))
+  if (words.size <= maxWords) return listOf(words.joinToString(" "))
+  val parts = (words.size + maxWords - 1) / maxWords
+  val size = (words.size + parts - 1) / parts
+  return words.chunked(size).map { it.joinToString(" ") }
+}
+
+/** Which part is being recited, estimated from the length of each part. */
+internal fun mediaPartAt(parts: List<String>, progress: Float): Int {
+  val target = progress.coerceIn(0f, 1f) * parts.sumOf { it.length }
+  var total = 0
+  parts.forEachIndexed { index, part ->
+    total += part.length
+    if (target < total) return index
+  }
+  return parts.lastIndex
+}
+
+private tailrec fun Context.findActivity(): Activity? =
+  when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+  }
+
+@Composable
+fun MediaStudioScreen(
+  surah: SurahInfo,
+  ayahs: List<AyahItem>,
+  startAyah: Int,
+  selectedLanguage: TranslationLanguage,
+  playback: PlaybackUiState,
+  onPlayFromAyah: (Int) -> Unit,
+  onTogglePlayPause: () -> Unit,
+  onClose: () -> Unit,
+) {
+  val context = LocalContext.current
+  val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
+  var ratio by remember {
+    mutableStateOf(MediaRatio.entries.getOrElse(prefs.getInt("ratio", 0)) { MediaRatio.TIKTOK })
+  }
+  var frame by remember {
+    mutableStateOf(MediaFrame.entries.getOrElse(prefs.getInt("frame", 0)) { MediaFrame.CREAM })
+  }
+  var textScale by remember { mutableStateOf(prefs.getFloat("scale", 1f)) }
+  var fontKey by remember { mutableStateOf(prefs.getString("font", null)) }
+  var action by remember { mutableStateOf<MediaAction?>(null) }
+  var controlsVisible by remember { mutableStateOf(true) }
+  var ayahNumber by remember { mutableStateOf(startAyah) }
+  var manualArabic by remember { mutableStateOf(false) }
+  var manualPart by remember { mutableStateOf(0) }
+
+  val isThisSurah = playback.isVisible && !playback.isStopped && playback.surah?.number == surah.number
+  LaunchedEffect(isThisSurah, playback.currentAyahNumber) {
+    val playing = playback.currentAyahNumber
+    if (isThisSurah && playing != null) ayahNumber = playing
+  }
+  val ayah = ayahs.firstOrNull { it.numberInSurah == ayahNumber } ?: ayahs.firstOrNull() ?: return
+  val following = isThisSurah && playback.currentAyahNumber == ayah.numberInSurah
+  val arabic = if (following) playback.currentPhase == PlaybackPhase.ARABIC else manualArabic
+  val language =
+    if (following && playback.translationLanguage != TranslationLanguage.NONE &&
+      playback.currentPhase == PlaybackPhase.TRANSLATION
+    ) playback.translationLanguage
+    else selectedLanguage
+
+  val text =
+    remember(ayah, arabic, language) {
+      if (arabic) {
+        ayah.arabicText
+      } else {
+        when (language) {
+          TranslationLanguage.URDU -> ayah.urduText.orEmpty()
+          TranslationLanguage.ENGLISH -> ayah.englishText.orEmpty()
+          TranslationLanguage.SINDHI,
+          TranslationLanguage.NONE ->
+            ayah.sindhiText
+              ?.let { SindhiDiacriticHelper.enrichSindhiWithDiacritics(it, forSpeech = false) }
+              .orEmpty()
+        }.ifBlank { ayah.sindhiText ?: ayah.urduText.orEmpty() }
+      }
+    }
+  val parts = remember(text) { splitForMedia(text, if (arabic) 14 else 18) }
+  LaunchedEffect(ayah.numberInSurah, arabic) { manualPart = 0 }
+  val partIndex =
+    if (following && playback.durationMs > 0L) {
+      mediaPartAt(parts, playback.positionMs.toFloat() / playback.durationMs)
+    } else {
+      manualPart.coerceIn(0, parts.lastIndex)
+    }
+
+  val chosenFont = fontKey?.let { AppFontChoice.fromKey(it, AppFontChoice.NASKH) }
+  val family =
+    when {
+      arabic -> ReaderFontPrefs.arabic.family()
+      chosenFont != null -> chosenFont.family()
+      language == TranslationLanguage.URDU -> ReaderFontPrefs.urdu.family()
+      language == TranslationLanguage.ENGLISH -> FontFamily.SansSerif
+      else -> ReaderFontPrefs.sindhi.family()
+    }
+
+  // Hide the status and navigation bars so they do not appear in the screen recording.
+  val view = LocalView.current
+  DisposableEffect(controlsVisible) {
+    val window = view.context.findActivity()?.window
+    val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+    if (!controlsVisible) {
+      controller?.systemBarsBehavior =
+        WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+      controller?.hide(WindowInsetsCompat.Type.systemBars())
+      view.keepScreenOn = true
+    }
+    onDispose {
+      controller?.show(WindowInsetsCompat.Type.systemBars())
+      view.keepScreenOn = false
+    }
+  }
+
+  BackHandler { if (controlsVisible) onClose() else controlsVisible = true }
+
+  Column(
+    modifier =
+      Modifier.fillMaxSize()
+        .background(Color.Black)
+        .then(if (controlsVisible) Modifier.safeDrawingPadding() else Modifier)
+        .testTag("media_studio"),
+    horizontalAlignment = Alignment.CenterHorizontally,
+  ) {
+    Box(
+      modifier = Modifier.weight(1f).fillMaxWidth().clickable { controlsVisible = !controlsVisible },
+      contentAlignment = Alignment.Center,
+    ) {
+      BoxWithConstraints(
+        modifier = Modifier.aspectRatio(ratio.ratio).background(frame.page),
+      ) {
+        val width = maxWidth
+        val height = maxHeight
+        Column(
+          modifier =
+            Modifier.fillMaxSize()
+              .padding(
+                start = width * ratio.start,
+                top = height * ratio.top,
+                end = width * ratio.end,
+                bottom = height * ratio.bottom,
+              )
+              .border(BorderStroke(2.dp, frame.accent), RoundedCornerShape(18.dp))
+              .padding(10.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+          Text(
+            text = "${surah.nameArabic} • ${surah.number}:${ayah.numberInSurah}",
+            color = frame.accent,
+            fontFamily = ReaderFontPrefs.arabic.family(),
+            fontSize = 14.sp,
+            textAlign = TextAlign.Center,
+          )
+          FittedText(
+            text = parts[partIndex.coerceIn(0, parts.lastIndex)],
+            family = family,
+            color = frame.ink,
+            rtl = arabic || language != TranslationLanguage.ENGLISH,
+            scale = textScale,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+          )
+          if (parts.size > 1) {
+            Text(text = "${partIndex + 1}/${parts.size}", color = frame.accent, fontSize = 11.sp)
+          }
+        }
+      }
+    }
+
+    if (controlsVisible) {
+      ChipRow {
+        when (action) {
+          MediaAction.FRAME ->
+            MediaFrame.entries.forEach { option ->
+              MediaChip(option.label, option == frame) {
+                frame = option
+                prefs.edit().putInt("frame", option.ordinal).apply()
+              }
+            }
+          MediaAction.FONT -> {
+            MediaChip("−", false) {
+              textScale = (textScale - 0.1f).coerceAtLeast(0.5f)
+              prefs.edit().putFloat("scale", textScale).apply()
+            }
+            MediaChip("+", false) {
+              textScale = (textScale + 0.1f).coerceAtMost(1f)
+              prefs.edit().putFloat("scale", textScale).apply()
+            }
+            MediaChip("اصل", chosenFont == null) {
+              fontKey = null
+              prefs.edit().remove("font").apply()
+            }
+            AppFontChoice.entries.forEach { option ->
+              MediaChip(option.label, option == chosenFont) {
+                fontKey = option.key
+                prefs.edit().putString("font", option.key).apply()
+              }
+            }
+          }
+          MediaAction.RATIO ->
+            MediaRatio.entries.forEach { option ->
+              MediaChip(option.label, option == ratio) {
+                ratio = option
+                prefs.edit().putInt("ratio", option.ordinal).apply()
+              }
+            }
+          null ->
+            Text(
+              "رڪارڊنگ لاءِ فريم تي ٽچ ڪريو، بٽڻ لڪي ويندا",
+              color = Color.White,
+              fontSize = 12.sp,
+              modifier = Modifier.padding(vertical = 14.dp),
+            )
+        }
+      }
+      ChipRow {
+        MediaChip("فريم ڊزائين", action == MediaAction.FRAME) { action = MediaAction.FRAME }
+        MediaChip("فونٽ", action == MediaAction.FONT) { action = MediaAction.FONT }
+        MediaChip("سوشل ميڊيا ريشو", action == MediaAction.RATIO) { action = MediaAction.RATIO }
+      }
+      ChipRow {
+        MediaButton("بند") { onClose() }
+        MediaButton("پوئين") {
+          if (partIndex > 0 && !following) manualPart = partIndex - 1
+          else {
+            val previous = (ayah.numberInSurah - 1).coerceAtLeast(1)
+            ayahNumber = previous
+            if (isThisSurah) onPlayFromAyah(previous)
+          }
+        }
+        MediaButton(if (isThisSurah && playback.isPlaying) "روڪيو" else "هلايو") {
+          if (following) onTogglePlayPause() else onPlayFromAyah(ayah.numberInSurah)
+        }
+        MediaButton("اڳيون") {
+          if (partIndex < parts.lastIndex && !following) manualPart = partIndex + 1
+          else {
+            val next = (ayah.numberInSurah + 1).coerceAtMost(ayahs.size)
+            ayahNumber = next
+            if (isThisSurah) onPlayFromAyah(next)
+          }
+        }
+        if (!following) MediaButton(if (manualArabic) "ترجمو" else "عربي") { manualArabic = !manualArabic }
+      }
+    }
+  }
+}
+
+/** Draws the text at the largest size that fits the frame, then applies the user's scale. */
+@Composable
+private fun FittedText(
+  text: String,
+  family: FontFamily,
+  color: Color,
+  rtl: Boolean,
+  scale: Float,
+  modifier: Modifier,
+) {
+  val measurer = rememberTextMeasurer()
+  val density = LocalDensity.current
+  BoxWithConstraints(modifier = modifier, contentAlignment = Alignment.Center) {
+    val widthPx = with(density) { maxWidth.roundToPx() }
+    val heightPx = with(density) { maxHeight.roundToPx() }
+    fun style(size: Int) =
+      TextStyle(
+        fontFamily = family,
+        fontSize = size.sp,
+        lineHeight = (size * 1.8f).sp,
+        textAlign = TextAlign.Center,
+        textDirection = if (rtl) TextDirection.Rtl else TextDirection.Ltr,
+      )
+    val fitted =
+      remember(text, family, widthPx, heightPx, density.fontScale) {
+        var low = 8
+        var high = 44
+        while (low < high) {
+          val middle = (low + high + 1) / 2
+          val result =
+            measurer.measure(text, style(middle), constraints = Constraints(maxWidth = widthPx))
+          if (result.size.height <= heightPx) low = middle else high = middle - 1
+        }
+        low
+      }
+    Text(
+      text = text,
+      style = style((fitted * scale).toInt().coerceAtLeast(8)),
+      color = color,
+      modifier = Modifier.fillMaxWidth(),
+    )
+  }
+}
+
+@Composable
+private fun ChipRow(content: @Composable () -> Unit) {
+  Row(
+    modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    content()
+  }
+}
+
+@Composable
+private fun MediaChip(label: String, selected: Boolean, onClick: () -> Unit) {
+  FilterChip(
+    selected = selected,
+    onClick = onClick,
+    label = { Text(label, fontSize = 13.sp) },
+    colors =
+      FilterChipDefaults.filterChipColors(
+        labelColor = Color.White,
+        selectedContainerColor = Color(0xFFC9A24D),
+        selectedLabelColor = Color.Black,
+      ),
+  )
+}
+
+@Composable
+private fun MediaButton(label: String, onClick: () -> Unit) {
+  TextButton(onClick = onClick) { Text(label, color = Color(0xFFE3CB8F), fontSize = 14.sp) }
+}
