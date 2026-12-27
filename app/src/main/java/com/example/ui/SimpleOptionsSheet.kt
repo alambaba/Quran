@@ -1,5 +1,11 @@
 package com.example.ui
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -459,11 +465,25 @@ fun SimpleOptionsSheet(
       HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
       // Font choice per script
-      SectionHeading(icon = Icons.Rounded.TextFields, title = "فونٽ جي چونڊ (عربي / اردو / سنڌي)")
+      val fontContext = LocalContext.current
+      var uploadScript by rememberSaveable { mutableStateOf(FontScript.ARABIC) }
+      val fontPicker =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+          if (uri != null) {
+            if (ReaderFontPrefs.importFont(fontContext, uploadScript, uri)) {
+              onSelectFont(uploadScript, uploadScript.customChoice)
+            } else {
+              Toast.makeText(fontContext, "هي فونٽ فائيل ناهي. TTF يا OTF چونڊيو", Toast.LENGTH_LONG)
+                .show()
+            }
+          }
+        }
+      SectionHeading(icon = Icons.Rounded.TextFields, title = "فونٽ جي چونڊ (عربي / اردو / سنڌي / English)")
       listOf(
         FontScript.ARABIC to "عربي فونٽ",
         FontScript.URDU to "اردو فونٽ",
         FontScript.SINDHI to "سنڌي فونٽ",
+        FontScript.ENGLISH to "English Font",
       ).forEach { (script, title) ->
         Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         FlowRow(
@@ -471,7 +491,7 @@ fun SimpleOptionsSheet(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          AppFontChoice.entries.forEach { choice ->
+          script.choices().forEach { choice ->
             val selected = ReaderFontPrefs.get(script) == choice
             FilledTonalButton(
               onClick = { onSelectFont(script, choice) },
@@ -491,6 +511,17 @@ fun SimpleOptionsSheet(
             ) {
               Text(choice.label, fontFamily = choice.family(), fontSize = 16.sp, maxLines = 1)
             }
+          }
+          OutlinedButton(
+            onClick = {
+              uploadScript = script
+              runCatching { fontPicker.launch(arrayOf("*/*")) }
+            },
+            shape = RoundedCornerShape(14.dp),
+            modifier =
+              Modifier.defaultMinSize(minHeight = 48.dp).testTag("font_upload_${script.name}"),
+          ) {
+            Text("+ فونٽ اپلوڊ", fontSize = 15.sp, maxLines = 1)
           }
         }
       }

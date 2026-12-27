@@ -183,7 +183,7 @@ fun MediaStudioScreen(
       arabic -> ReaderFontPrefs.arabic.family()
       chosenFont != null -> chosenFont.family()
       language == TranslationLanguage.URDU -> ReaderFontPrefs.urdu.family()
-      language == TranslationLanguage.ENGLISH -> FontFamily.SansSerif
+      language == TranslationLanguage.ENGLISH -> ReaderFontPrefs.english.family()
       else -> ReaderFontPrefs.sindhi.family()
     }
 
@@ -281,7 +281,7 @@ fun MediaStudioScreen(
               fontKey = null
               prefs.edit().remove("font").apply()
             }
-            AppFontChoice.entries.forEach { option ->
+            AppFontChoice.entries.filter { it.isAvailable }.forEach { option ->
               MediaChip(option.label, option == chosenFont) {
                 fontKey = option.key
                 prefs.edit().putString("font", option.key).apply()

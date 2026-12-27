@@ -589,7 +589,7 @@ fun SingleAyahWordBody(
   val translationFamily =
     when (effectiveTranslationLang) {
       TranslationLanguage.URDU -> ReaderFontPrefs.urdu.family()
-      TranslationLanguage.ENGLISH -> FontFamily.SansSerif
+      TranslationLanguage.ENGLISH -> ReaderFontPrefs.english.family()
       TranslationLanguage.SINDHI,
       TranslationLanguage.NONE -> ReaderFontPrefs.sindhi.family()
     }
@@ -750,7 +750,7 @@ fun SingleAyahWordBody(
         translationLineHeightFactor,
         density.density,
         density.fontScale,
-        ReaderFontPrefs.arabic,
+        ReaderFontPrefs.arabic.family(),
       ) {
         computeFittedTypography(
           textMeasurer = textMeasurer,
