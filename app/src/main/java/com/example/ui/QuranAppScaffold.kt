@@ -187,7 +187,7 @@ fun QuranAppNavigation(
   var isArabicQariSheetOpen by remember { mutableStateOf(false) }
   var isGeminiSheetOpen by remember { mutableStateOf(false) }
   var pronunciationFixAyah by remember { mutableStateOf<Int?>(null) }
-  var isMoreOptionsSheetOpen by remember { mutableStateOf(false) }
+  var mediaRequested by remember { mutableStateOf(false) }
   var isAddLocalQariSheetOpen by remember { mutableStateOf(false) }
   var isPickDuasAndAyahsSheetOpen by remember { mutableStateOf(false) }
 
@@ -409,7 +409,7 @@ fun QuranAppNavigation(
                 onForward = viewModel::forwardPlayback,
                 onToggleScreenSize = { openFullScreenReaderForPlay(activeAyahForHome) },
                 onOpenOptions = { viewModel.openTranslationSheet(true) },
-                onOpenElevenLabsMore = { isMoreOptionsSheetOpen = true },
+                onOpenElevenLabsMore = { viewModel.openTranslationSheet(true) },
               )
             }
           },
@@ -652,7 +652,7 @@ fun QuranAppNavigation(
         onSelectSurah = viewModel::selectSurah,
         onOpenArabicQariPicker = { isArabicQariSheetOpen = true },
         onOpenVoiceSettings = { isVoiceSheetOpen = true },
-        onOpenElevenLabsMore = { isMoreOptionsSheetOpen = true },
+        onOpenElevenLabsMore = { viewModel.openTranslationSheet(true) },
         onAskGeminiAboutAyah = { ayah ->
           viewModel.setGeminiTargetAyah(ayah)
           isGeminiSheetOpen = true
@@ -663,6 +663,8 @@ fun QuranAppNavigation(
         onSetImmersiveFullScreen = viewModel::setImmersiveFullScreen,
         onSetAutoPhaseFullScreen = viewModel::setAutoPhaseFullScreenEnabled,
         onOpenOptions = { viewModel.openTranslationSheet(true) },
+        mediaRequested = mediaRequested,
+        onMediaHandled = { mediaRequested = false },
         onIncreaseFont = viewModel::increaseFontSize,
         onDecreaseFont = viewModel::decreaseFontSize,
         onPlayFromAyah = viewModel::playFromAyah,
@@ -679,6 +681,7 @@ fun QuranAppNavigation(
   }
 
   if (isTranslationSheetOpen) {
+    val inReader = navController.currentDestination?.route == ROUTE_FULLSCREEN_READER
     SimpleOptionsSheet(
       selectedSurah = selectedSurah,
       selectedReciter = selectedReciter,
@@ -728,6 +731,32 @@ fun QuranAppNavigation(
         isGeminiSheetOpen = true
       },
       onDismiss = { viewModel.openTranslationSheet(false) },
+      onNavigateTab = { tab ->
+        if (navController.currentDestination?.route == ROUTE_FULLSCREEN_READER) {
+          navController.popBackStack()
+        }
+        viewModel.setActiveTab(tab)
+      },
+      userEmail = userEmail,
+      onSignOut = {
+        viewModel.closePlayer()
+        signOutUser(
+          credentialManager = credentialManager,
+          scope = scope,
+          onSignOutComplete = onSignedOut,
+        )
+      },
+      isAudioMuted = isAudioMuted,
+      onToggleAudioMute = if (inReader) viewModel::toggleAudioMute else null,
+      onNavigateHome =
+        if (inReader) {
+          {
+            viewModel.setImmersiveFullScreen(false)
+            viewModel.setActiveTab(HomeTab.DISCOVER)
+            navController.popBackStack(ROUTE_DASHBOARD, inclusive = false)
+          }
+        } else null,
+      onOpenMedia = if (inReader) { { mediaRequested = true } } else null,
     )
   }
 
@@ -794,27 +823,6 @@ fun QuranAppNavigation(
     )
   }
 
-  if (isMoreOptionsSheetOpen) {
-    MoreOptionsAndElevenLabsSheet(
-      userEmail = userEmail,
-      onOpenFullOptionsSheet = { viewModel.openTranslationSheet(true) },
-      onNavigateTab = { tab ->
-        if (navController.currentDestination?.route == ROUTE_FULLSCREEN_READER) {
-          navController.popBackStack()
-        }
-        viewModel.setActiveTab(tab)
-      },
-      onSignOut = {
-        viewModel.closePlayer()
-        signOutUser(
-          credentialManager = credentialManager,
-          scope = scope,
-          onSignOutComplete = onSignedOut,
-        )
-      },
-      onDismiss = { isMoreOptionsSheetOpen = false },
-    )
-  }
 
   pronunciationFixAyah?.let { fixAyah ->
     val original = remember(fixAyah, selectedSurah.number) { viewModel.currentSindhiSpokenText(fixAyah) }
