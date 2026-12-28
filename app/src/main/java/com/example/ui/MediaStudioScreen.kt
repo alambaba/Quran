@@ -1,5 +1,11 @@
 package com.example.ui
 
+import android.media.AudioManager
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import android.app.Activity
 import android.content.Context
 import android.content.pm.ActivityInfo
@@ -189,6 +195,26 @@ fun MediaStudioScreen(
       else -> ReaderFontPrefs.sindhi.family()
     }
 
+  // Block notification pop-ups while media mode is on screen.
+  var quietAllowed by remember { mutableStateOf(MediaQuiet.hasAccess(context)) }
+  DisposableEffect(Unit) {
+    val lifecycle = (context.findActivity() as? ComponentActivity)?.lifecycle
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        quietAllowed = MediaQuiet.hasAccess(context)
+        MediaQuiet.start(context)
+      } else if (event == Lifecycle.Event.ON_STOP) {
+        MediaQuiet.stop(context)
+      }
+    }
+    lifecycle?.addObserver(observer)
+    onDispose {
+      lifecycle?.removeObserver(observer)
+      MediaQuiet.stop(context)
+    }
+  }
+  val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+
   // Hide the status and navigation bars so they do not appear in the screen recording.
   val view = LocalView.current
   DisposableEffect(controlsVisible) {
@@ -226,7 +252,30 @@ fun MediaStudioScreen(
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     Box(
-      modifier = Modifier.weight(1f).fillMaxWidth().clickable { controlsVisible = !controlsVisible },
+      modifier =
+        Modifier.weight(1f)
+          .fillMaxWidth()
+          // Invisible volume control: slide up or down. No slider appears in the recording.
+          .pointerInput(Unit) {
+            val step = 24.dp.toPx()
+            var dragged = 0f
+            detectVerticalDragGestures(onDragStart = { dragged = 0f }) { change, amount ->
+              change.consume()
+              dragged += amount
+              while (dragged <= -step || dragged >= step) {
+                val up = dragged < 0
+                runCatching {
+                  audio.adjustStreamVolume(
+                    AudioManager.STREAM_MUSIC,
+                    if (up) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER,
+                    0,
+                  )
+                }
+                dragged += if (up) step else -step
+              }
+            }
+          }
+          .clickable { controlsVisible = !controlsVisible },
       contentAlignment = Alignment.Center,
     ) {
       BoxWithConstraints(
@@ -319,6 +368,12 @@ fun MediaStudioScreen(
         MediaChip("فريم ڊزائين", action == MediaAction.FRAME) { action = MediaAction.FRAME }
         MediaChip("فونٽ", action == MediaAction.FONT) { action = MediaAction.FONT }
         MediaChip("سوشل ميڊيا ريشو", action == MediaAction.RATIO) { action = MediaAction.RATIO }
+        MediaChip(
+          if (quietAllowed) "نوٽيفڪيشن بند ✓" else "نوٽيفڪيشن بند ڪريو",
+          quietAllowed,
+        ) {
+          MediaQuiet.openAccessSettings(context)
+        }
       }
       ChipRow {
         MediaButton("بند") { onClose() }
