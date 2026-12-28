@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.app.Activity
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -68,9 +69,10 @@ private enum class MediaRatio(
   val end: Float,
   val bottom: Float,
 ) {
-  TIKTOK("TikTok 9:16", 9f / 16f, 0.08f, 0.10f, 0.16f, 0.20f),
+  TIKTOK("TikTok / Shorts 9:16", 9f / 16f, 0.08f, 0.10f, 0.16f, 0.20f),
   INSTAGRAM("Instagram 4:5", 4f / 5f, 0.08f, 0.08f, 0.08f, 0.10f),
   FACEBOOK("Facebook 1:1", 1f, 0.08f, 0.08f, 0.08f, 0.08f),
+  YOUTUBE("YouTube 16:9", 16f / 9f, 0.05f, 0.06f, 0.05f, 0.10f),
 }
 
 private enum class MediaFrame(val label: String, val page: Color, val ink: Color, val accent: Color) {
@@ -202,6 +204,15 @@ fun MediaStudioScreen(
       controller?.show(WindowInsetsCompat.Type.systemBars())
       view.keepScreenOn = false
     }
+  }
+
+  // A 16:9 frame needs the phone turned sideways to fill the screen.
+  val activity = view.context.findActivity()
+  DisposableEffect(activity, ratio) {
+    if (ratio == MediaRatio.YOUTUBE) {
+      activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    }
+    onDispose { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
   }
 
   BackHandler { if (controlsVisible) onClose() else controlsVisible = true }
