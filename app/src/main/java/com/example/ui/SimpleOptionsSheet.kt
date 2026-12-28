@@ -104,8 +104,7 @@ fun SimpleOptionsSheet(
   activeVoiceLabel: String,
   onSelectSurah: (SurahInfo) -> Unit,
   onOpenArabicQariPicker: () -> Unit,
-  onSelectScreenTextMode: (ReaderDisplayMode, TranslationLanguage?) -> Unit,
-  onSelectAudioMode: (AudioTranslationMode) -> Unit,
+  onSelectCombined: (ReaderDisplayMode, TranslationLanguage, AudioTranslationMode) -> Unit,
   onSetWordByWordEnabled: (Boolean) -> Unit,
   onSetAutoFitFontEnabled: (Boolean) -> Unit,
   onSelectFont: (FontScript, AppFontChoice) -> Unit,
@@ -127,8 +126,6 @@ fun SimpleOptionsSheet(
   onToggleOffScreenPlay: (Boolean) -> Unit,
   onOpenVoiceSettings: () -> Unit,
   onOpenGeminiAssistant: () -> Unit,
-  onPlayNow: () -> Unit,
-  onOpenReader: () -> Unit,
   onDismiss: () -> Unit,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -176,8 +173,6 @@ fun SimpleOptionsSheet(
         }
       }
 
-      UpdateButton()
-
       // 1. Surah & Arabic Qari Selection
       SectionHeading(icon = Icons.Rounded.MenuBook, title = "1. سورة ۽ عربي قاري چونڊيو")
       SurahSelectionDropdownButton(
@@ -213,119 +208,75 @@ fun SimpleOptionsSheet(
 
       HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
-      // 2. Screen Text & Language Display Modes (Balanced 2-column grid)
-      SectionHeading(icon = Icons.Rounded.Translate, title = "2. اسڪرين تي لکت جو طريقو")
-      val isArabicSindhi =
-        displayMode == ReaderDisplayMode.BOTH &&
-          selectedLanguage != TranslationLanguage.URDU &&
-          selectedLanguage != TranslationLanguage.ENGLISH
-      val isArabicUrdu =
-        displayMode == ReaderDisplayMode.BOTH && selectedLanguage == TranslationLanguage.URDU
-      val isArabicEnglish =
-        displayMode == ReaderDisplayMode.BOTH && selectedLanguage == TranslationLanguage.ENGLISH
-      val isOnlySindhi =
-        displayMode == ReaderDisplayMode.TRANSLATION_ONLY &&
-          selectedLanguage != TranslationLanguage.URDU &&
-          selectedLanguage != TranslationLanguage.ENGLISH
-      val isOnlyUrdu =
-        displayMode == ReaderDisplayMode.TRANSLATION_ONLY &&
-          selectedLanguage == TranslationLanguage.URDU
-      val isOnlyEnglish =
-        displayMode == ReaderDisplayMode.TRANSLATION_ONLY &&
-          selectedLanguage == TranslationLanguage.ENGLISH
-      val isOnlyArabic = displayMode == ReaderDisplayMode.ARABIC_ONLY
+      // 2. Language and what to show: one choice changes both text and audio
+      SectionHeading(icon = Icons.Rounded.Translate, title = "2. ترجمي جي ٻولي")
+      val arabicOnly = displayMode == ReaderDisplayMode.ARABIC_ONLY
+      val translationOnly = displayMode == ReaderDisplayMode.TRANSLATION_ONLY
+      val language =
+        if (selectedLanguage == TranslationLanguage.NONE) TranslationLanguage.SINDHI
+        else selectedLanguage
+      fun audioFor(lang: TranslationLanguage, only: Boolean) =
+        when (lang) {
+          TranslationLanguage.URDU ->
+            if (only) AudioTranslationMode.URDU_ONLY else AudioTranslationMode.ARABIC_THEN_URDU
+          TranslationLanguage.ENGLISH ->
+            if (only) AudioTranslationMode.ENGLISH_ONLY else AudioTranslationMode.ARABIC_THEN_ENGLISH
+          else ->
+            if (only) AudioTranslationMode.SINDHI_ONLY else AudioTranslationMode.ARABIC_THEN_SINDHI
+        }
 
-      Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        listOf(
+          TranslationLanguage.SINDHI to "سنڌي",
+          TranslationLanguage.URDU to "اردو",
+          TranslationLanguage.ENGLISH to "English",
+        ).forEach { (lang, label) ->
           LargeOptionChoiceButton(
-            label = "عربي + سنڌي",
-            selected = isArabicSindhi,
-            testTag = "option_screen_arabic_sindhi",
-            modifier = Modifier.weight(1f),
-            onClick = { onSelectScreenTextMode(ReaderDisplayMode.BOTH, TranslationLanguage.SINDHI) },
-          )
-          LargeOptionChoiceButton(
-            label = "عربي + اردو",
-            selected = isArabicUrdu,
-            testTag = "option_screen_arabic_urdu",
-            modifier = Modifier.weight(1f),
-            onClick = { onSelectScreenTextMode(ReaderDisplayMode.BOTH, TranslationLanguage.URDU) },
-          )
-        }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-          LargeOptionChoiceButton(
-            label = "عربي + English",
-            selected = isArabicEnglish,
-            testTag = "option_screen_arabic_english",
-            modifier = Modifier.weight(1f),
-            onClick = { onSelectScreenTextMode(ReaderDisplayMode.BOTH, TranslationLanguage.ENGLISH) },
-          )
-          LargeOptionChoiceButton(
-            label = "صرف سنڌي",
-            selected = isOnlySindhi,
-            testTag = "option_screen_only_sindhi",
+            label = label,
+            selected = !arabicOnly && language == lang,
+            testTag = "option_language_${lang.name}",
             modifier = Modifier.weight(1f),
             onClick = {
-              onSelectScreenTextMode(ReaderDisplayMode.TRANSLATION_ONLY, TranslationLanguage.SINDHI)
+              onSelectCombined(
+                if (translationOnly) ReaderDisplayMode.TRANSLATION_ONLY else ReaderDisplayMode.BOTH,
+                lang,
+                audioFor(lang, translationOnly),
+              )
             },
           )
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-          LargeOptionChoiceButton(
-            label = "صرف اردو",
-            selected = isOnlyUrdu,
-            testTag = "option_screen_only_urdu",
-            modifier = Modifier.weight(1f),
-            onClick = {
-              onSelectScreenTextMode(ReaderDisplayMode.TRANSLATION_ONLY, TranslationLanguage.URDU)
-            },
-          )
-          LargeOptionChoiceButton(
-            label = "صرف English",
-            selected = isOnlyEnglish,
-            testTag = "option_screen_only_english",
-            modifier = Modifier.weight(1f),
-            onClick = {
-              onSelectScreenTextMode(ReaderDisplayMode.TRANSLATION_ONLY, TranslationLanguage.ENGLISH)
-            },
-          )
-        }
-        LargeOptionChoiceButton(
-          label = "صرف عربي",
-          selected = isOnlyArabic,
-          testTag = "option_screen_only_arabic",
-          modifier = Modifier.fillMaxWidth(),
-          onClick = { onSelectScreenTextMode(ReaderDisplayMode.ARABIC_ONLY, null) },
-        )
       }
 
-      HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-
-      // 3. Audio Modes + ElevenLabs Voice ID Addition (Balanced 2-column grid)
-      SectionHeading(icon = Icons.Rounded.GraphicEq, title = "3. آواز (آڊيو) ۽ ElevenLabs ID")
-      Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        AudioTranslationMode.entries.chunked(2).forEach { pair ->
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-          ) {
-            pair.forEach { mode ->
-              LargeOptionChoiceButton(
-                label = mode.shortLabel,
-                selected = audioMode == mode,
-                testTag = "option_audio_${mode.code}",
-                modifier = Modifier.weight(1f),
-                onClick = { onSelectAudioMode(mode) },
-              )
-            }
-          }
-        }
+      SectionHeading(icon = Icons.Rounded.GraphicEq, title = "3. ڇا پڙهجي ۽ ٻڌجي")
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        LargeOptionChoiceButton(
+          label = "عربي + ترجمو",
+          selected = displayMode == ReaderDisplayMode.BOTH,
+          testTag = "option_content_both",
+          modifier = Modifier.weight(1f),
+          onClick = {
+            onSelectCombined(ReaderDisplayMode.BOTH, language, audioFor(language, false))
+          },
+        )
+        LargeOptionChoiceButton(
+          label = "صرف ترجمو",
+          selected = translationOnly,
+          testTag = "option_content_translation",
+          modifier = Modifier.weight(1f),
+          onClick = {
+            onSelectCombined(ReaderDisplayMode.TRANSLATION_ONLY, language, audioFor(language, true))
+          },
+        )
+        LargeOptionChoiceButton(
+          label = "صرف عربي",
+          selected = arabicOnly,
+          testTag = "option_content_arabic",
+          modifier = Modifier.weight(1f),
+          onClick = {
+            onSelectCombined(
+              ReaderDisplayMode.ARABIC_ONLY, language, AudioTranslationMode.ARABIC_ONLY)
+          },
+        )
       }
 
       Button(
@@ -446,21 +397,6 @@ fun SimpleOptionsSheet(
           }
         }
       }
-
-      Slider(
-        value = fontSizeSp.toFloat(),
-        onValueChange = {
-          onSetAutoFitFontEnabled(false)
-          onSetFontSize(it.toInt())
-        },
-        valueRange = 20f..48f,
-        colors =
-          SliderDefaults.colors(
-            thumbColor = MaterialTheme.colorScheme.primary,
-            activeTrackColor = MaterialTheme.colorScheme.primary,
-          ),
-        modifier = Modifier.fillMaxWidth().testTag("option_font_slider"),
-      )
 
       HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
@@ -659,30 +595,6 @@ fun SimpleOptionsSheet(
           modifier = Modifier.weight(1f),
           onClick = { onToggleOffScreenPlay(!offScreenPlayEnabled) },
         )
-
-        FilledTonalButton(
-          onClick = {
-            onDismiss()
-            onOpenVoiceSettings()
-          },
-          shape = RoundedCornerShape(14.dp),
-          modifier =
-            Modifier.weight(1f)
-              .defaultMinSize(minWidth = 48.dp, minHeight = 52.dp)
-              .testTag("option_elevenlabs_button"),
-        ) {
-          Icon(Icons.Rounded.RecordVoiceOver, contentDescription = null, modifier = Modifier.size(18.dp))
-          Spacer(Modifier.width(6.dp))
-          Text(
-            text =
-              if (useElevenLabsForSindhi) "ID: $activeVoiceLabel"
-              else "ElevenLabs ID",
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-        }
       }
 
       Row(
@@ -721,36 +633,7 @@ fun SimpleOptionsSheet(
         }
       }
 
-      // Bottom Play / Read / Close Quick Actions
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 18.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        Button(
-          onClick = {
-            onPlayNow()
-            onDismiss()
-          },
-          shape = RoundedCornerShape(16.dp),
-          modifier = Modifier.weight(1f).defaultMinSize(minWidth = 48.dp, minHeight = 54.dp),
-        ) {
-          Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-          Spacer(Modifier.width(6.dp))
-          Text("تلاوت هلايو", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-        }
-        FilledTonalButton(
-          onClick = {
-            onOpenReader()
-            onDismiss()
-          },
-          shape = RoundedCornerShape(16.dp),
-          modifier = Modifier.weight(1f).defaultMinSize(minWidth = 48.dp, minHeight = 54.dp),
-        ) {
-          Icon(Icons.Rounded.MenuBook, contentDescription = null)
-          Spacer(Modifier.width(6.dp))
-          Text("سورة پڙهو", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-        }
-      }
+      UpdateButton(Modifier.fillMaxWidth())
 
       Surface(
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
@@ -836,33 +719,23 @@ private fun LargeOptionChoiceButton(
           else MaterialTheme.colorScheme.outline,
       ),
     shadowElevation = if (selected) 3.dp else 0.dp,
-    modifier = modifier.defaultMinSize(minWidth = 48.dp, minHeight = 52.dp).testTag(testTag),
+    modifier = modifier.defaultMinSize(minWidth = 48.dp, minHeight = 56.dp).testTag(testTag),
   ) {
     Row(
-      modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+      modifier = Modifier.padding(horizontal = 6.dp, vertical = 14.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.Center,
     ) {
-      if (selected) {
-        Icon(
-          imageVector = Icons.Rounded.CheckCircle,
-          contentDescription = null,
-          modifier = Modifier.size(18.dp),
-        )
-        Spacer(Modifier.width(6.dp))
-      } else if (icon != null) {
-        Icon(
-          imageVector = icon,
-          contentDescription = null,
-          modifier = Modifier.size(18.dp),
-        )
+      if (icon != null) {
+        Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(6.dp))
       }
       Text(
         text = label,
         fontSize = 15.sp,
         fontWeight = FontWeight.Bold,
-        maxLines = 1,
+        maxLines = 2,
+        textAlign = TextAlign.Center,
         overflow = TextOverflow.Ellipsis,
       )
     }

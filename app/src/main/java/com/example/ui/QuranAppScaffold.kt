@@ -695,8 +695,7 @@ fun QuranAppNavigation(
       activeVoiceLabel = activeVoiceLabel,
       onSelectSurah = viewModel::selectSurah,
       onOpenArabicQariPicker = { isArabicQariSheetOpen = true },
-      onSelectScreenTextMode = viewModel::selectScreenTextMode,
-      onSelectAudioMode = viewModel::selectAudioMode,
+      onSelectCombined = viewModel::setAudioAndTextCombinedMode,
       onSetWordByWordEnabled = viewModel::setWordByWordEnabled,
       onSetAutoFitFontEnabled = viewModel::setAutoFitFontEnabled,
       onSelectFont = viewModel::setFontChoice,
@@ -727,17 +726,6 @@ fun QuranAppNavigation(
       onOpenGeminiAssistant = {
         viewModel.setGeminiTargetAyah(null)
         isGeminiSheetOpen = true
-      },
-      onPlayNow = {
-        if (!playbackState.isPlaying) {
-          viewModel.togglePlayPauseAndReportStarted()
-        }
-        openFullScreenReaderForPlay()
-      },
-      onOpenReader = {
-        viewModel.ensureSelectedSurahLoaded()
-        viewModel.setWordByWordEnabled(false)
-        navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
       },
       onDismiss = { viewModel.openTranslationSheet(false) },
     )
@@ -809,22 +797,7 @@ fun QuranAppNavigation(
   if (isMoreOptionsSheetOpen) {
     MoreOptionsAndElevenLabsSheet(
       userEmail = userEmail,
-      useElevenLabsForSindhi = useElevenLabsForSindhi,
-      activeVoiceLabel = activeVoiceLabel,
-      onOpenElevenLabsSettings = { isVoiceSheetOpen = true },
       onOpenFullOptionsSheet = { viewModel.openTranslationSheet(true) },
-      onOpenArabicQariPicker = { isArabicQariSheetOpen = true },
-      onOpenGeminiAssistant = {
-        val inFullScreen = navController.currentDestination?.route == ROUTE_FULLSCREEN_READER
-        val activeAyahItem =
-          if (inFullScreen) {
-            (ayahsState as? UiState.Success)?.data?.firstOrNull { it.numberInSurah == activeAyahForHome }
-          } else {
-            null
-          }
-        viewModel.setGeminiTargetAyah(activeAyahItem)
-        isGeminiSheetOpen = true
-      },
       onNavigateTab = { tab ->
         if (navController.currentDestination?.route == ROUTE_FULLSCREEN_READER) {
           navController.popBackStack()

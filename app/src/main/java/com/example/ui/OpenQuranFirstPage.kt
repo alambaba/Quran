@@ -1,5 +1,6 @@
 package com.example.ui
 
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -1188,12 +1189,7 @@ private fun QariCardsHorizontalStrip(
 @Composable
 fun MoreOptionsAndElevenLabsSheet(
   userEmail: String?,
-  useElevenLabsForSindhi: Boolean,
-  activeVoiceLabel: String,
-  onOpenElevenLabsSettings: () -> Unit,
   onOpenFullOptionsSheet: () -> Unit,
-  onOpenArabicQariPicker: () -> Unit,
-  onOpenGeminiAssistant: () -> Unit,
   onNavigateTab: (HomeTab) -> Unit,
   onSignOut: (() -> Unit)? = null,
   onDismiss: () -> Unit,
@@ -1229,7 +1225,7 @@ fun MoreOptionsAndElevenLabsSheet(
             color = MaterialTheme.colorScheme.secondary,
           )
           Text(
-            text = "ElevenLabs ۽ وڌيڪ آپشن",
+            text = "مينيو",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary,
@@ -1237,116 +1233,21 @@ fun MoreOptionsAndElevenLabsSheet(
         }
       }
 
-      Button(
-        onClick = {
-          onDismiss()
-          onOpenElevenLabsSettings()
-        },
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp),
-      ) {
-        Icon(Icons.Rounded.RecordVoiceOver, contentDescription = null)
-        Spacer(Modifier.width(8.dp))
-        Text(
-          text =
-            if (useElevenLabsForSindhi) "ElevenLabs آواز فعال: $activeVoiceLabel"
-            else "ElevenLabs آواز سيٽنگ (اختياري)",
-          fontWeight = FontWeight.Bold,
-        )
+      MenuRow(Icons.Rounded.Tune, "پڙهڻ ۽ آواز جون سيٽنگون") {
+        onDismiss()
+        onOpenFullOptionsSheet()
       }
-
-      FilledTonalButton(
-        onClick = {
-          onDismiss()
-          onOpenFullOptionsSheet()
-        },
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 50.dp),
-      ) {
-        Icon(Icons.Rounded.Tune, contentDescription = null)
-        Spacer(Modifier.width(8.dp))
-        Text("سڀ پڙهڻ ۽ آواز جا آپشن (فونٽ، اسڪرين، رفتار)", fontWeight = FontWeight.Bold)
+      MenuRow(Icons.Rounded.Search, "ڳولا") {
+        onDismiss()
+        onNavigateTab(HomeTab.SEARCH)
       }
-
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        FilledTonalButton(
-          onClick = {
-            onDismiss()
-            onOpenArabicQariPicker()
-          },
-          shape = RoundedCornerShape(14.dp),
-          modifier = Modifier.weight(1f).defaultMinSize(minHeight = 50.dp),
-        ) {
-          Icon(Icons.Rounded.Person, contentDescription = null, modifier = Modifier.size(18.dp))
-          Spacer(Modifier.width(6.dp))
-          Text("سڀ عربي قاري", maxLines = 1)
-        }
-        FilledTonalButton(
-          onClick = {
-            onDismiss()
-            onOpenGeminiAssistant()
-          },
-          shape = RoundedCornerShape(14.dp),
-          modifier = Modifier.weight(1f).defaultMinSize(minHeight = 50.dp),
-        ) {
-          Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-          Spacer(Modifier.width(6.dp))
-          Text("AI تفسير", maxLines = 1)
-        }
+      MenuRow(Icons.Rounded.Favorite, "پسنديده") {
+        onDismiss()
+        onNavigateTab(HomeTab.FAVORITES)
       }
-
-      HorizontalDivider(color = LightGoldenBorder.copy(alpha = 0.5f))
-
-      Text(
-        text = "ايپ جا ٻيا حصا",
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.primary,
-      )
-
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        FilledTonalButton(
-          onClick = {
-            onDismiss()
-            onNavigateTab(HomeTab.SEARCH)
-          },
-          shape = RoundedCornerShape(12.dp),
-          modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
-        ) {
-          Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(17.dp))
-          Spacer(Modifier.width(4.dp))
-          Text("ڳولا", maxLines = 1)
-        }
-        FilledTonalButton(
-          onClick = {
-            onDismiss()
-            onNavigateTab(HomeTab.FAVORITES)
-          },
-          shape = RoundedCornerShape(12.dp),
-          modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
-        ) {
-          Icon(Icons.Rounded.Favorite, contentDescription = null, modifier = Modifier.size(17.dp))
-          Spacer(Modifier.width(4.dp))
-          Text("پسنديده", maxLines = 1)
-        }
-        FilledTonalButton(
-          onClick = {
-            onDismiss()
-            onNavigateTab(HomeTab.DOWNLOADS)
-          },
-          shape = RoundedCornerShape(12.dp),
-          modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
-        ) {
-          Icon(Icons.Rounded.DownloadForOffline, contentDescription = null, modifier = Modifier.size(17.dp))
-          Spacer(Modifier.width(4.dp))
-          Text("آف لائن", maxLines = 1)
-        }
+      MenuRow(Icons.Rounded.DownloadForOffline, "آف لائن") {
+        onDismiss()
+        onNavigateTab(HomeTab.DOWNLOADS)
       }
 
       if (!userEmail.isNullOrBlank() && onSignOut != null) {
@@ -1367,5 +1268,18 @@ fun MoreOptionsAndElevenLabsSheet(
 
       Spacer(Modifier.height(12.dp))
     }
+  }
+}
+
+@Composable
+private fun MenuRow(icon: ImageVector, label: String, onClick: () -> Unit) {
+  FilledTonalButton(
+    onClick = onClick,
+    shape = RoundedCornerShape(14.dp),
+    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp),
+  ) {
+    Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
+    Spacer(Modifier.width(12.dp))
+    Text(label, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
   }
 }
