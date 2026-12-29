@@ -1,5 +1,19 @@
 package com.example.ui
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.KeyboardDoubleArrowLeft
+import androidx.compose.material.icons.rounded.KeyboardDoubleArrowRight
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.PaddingValues
@@ -103,6 +117,9 @@ private enum class MediaAction { FRAME, FONT, RATIO }
 
 private const val PREFS = "media_studio"
 
+/** Quiet time after the touch, so the recording starts clean. */
+private const val START_DELAY_MS = 3_000L
+
 /** Splits a long ayah into evenly sized screens so the text never becomes tiny or cut off. */
 internal fun splitForMedia(text: String, maxWords: Int): List<String> {
   val words = text.trim().split(Regex("\\s+"))
@@ -139,6 +156,7 @@ fun MediaStudioScreen(
   playback: PlaybackUiState,
   onPlayFromAyah: (Int) -> Unit,
   onTogglePlayPause: () -> Unit,
+  onPause: () -> Unit,
   onSelectSurah: (SurahInfo) -> Unit,
   isLoading: Boolean,
   loadFailed: Boolean,
@@ -213,6 +231,32 @@ fun MediaStudioScreen(
       else -> ReaderFontPrefs.sindhi.family()
     }
 
+  val isSounding = isThisSurah && (playback.isPlaying || playback.isBuffering)
+  var startPending by remember { mutableStateOf(false) }
+  val startNow by rememberUpdatedState {
+    if (!following) onPlayFromAyah(ayah.numberInSurah)
+    else if (!playback.isPlaying && !playback.isBuffering) onTogglePlayPause()
+  }
+  LaunchedEffect(startPending) {
+    if (startPending) {
+      delay(START_DELAY_MS)
+      startPending = false
+      startNow()
+    }
+  }
+  fun showControls() {
+    startPending = false
+    if (isThisSurah) onPause()
+    controlsVisible = true
+  }
+  fun onFrameTap() {
+    if (isSounding || !controlsVisible) showControls()
+    else {
+      controlsVisible = false
+      startPending = !isLoading
+    }
+  }
+
   // Block notification pop-ups while media mode is on screen.
   var quietAllowed by remember { mutableStateOf(MediaQuiet.hasAccess(context)) }
   DisposableEffect(Unit) {
@@ -259,7 +303,7 @@ fun MediaStudioScreen(
     onDispose { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
   }
 
-  BackHandler { if (controlsVisible) onClose() else controlsVisible = true }
+  BackHandler { if (controlsVisible) onClose() else showControls() }
 
   Column(
     modifier =
@@ -293,7 +337,7 @@ fun MediaStudioScreen(
               }
             }
           }
-          .clickable { controlsVisible = !controlsVisible },
+          .clickable { onFrameTap() },
       contentAlignment = Alignment.Center,
     ) {
       BoxWithConstraints(
@@ -375,7 +419,7 @@ fun MediaStudioScreen(
             }
           null ->
             Text(
-              "رڪارڊنگ لاءِ فريم تي ٽچ ڪريو، بٽڻ لڪي ويندا",
+              "فريم تي ٽچ: هلائڻ • ٻيهر ٽچ: روڪڻ",
               color = Color.White,
               fontSize = 12.sp,
               modifier = Modifier.padding(vertical = 14.dp),
@@ -393,43 +437,45 @@ fun MediaStudioScreen(
           MediaQuiet.openAccessSettings(context)
         }
       }
-      // Surah navigation.
-      ChipRow {
-        if (isLoading && !loadFailed) {
-          Text("سورة لوڊ ٿي رهي آهي…", color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(vertical = 14.dp))
-        } else {
-          if (loadFailed) MediaButton("ٻيهر ڪوشش") { onRetryLoad() }
-          previousSurah?.let { MediaButton("پوئين سورة") { onSelectSurah(it) } }
-          MediaButton("سورتون ☸") { wheelOpen = true }
-          nextSurah?.let { MediaButton("اڳين سورة") { onSelectSurah(it) } }
-        }
+      if (isLoading && !loadFailed) {
+        Text("سورة لوڊ ٿي رهي آهي…", color = Color.White, fontSize = 13.sp)
       }
+      if (loadFailed) MediaButton("ٻيهر ڪوشش") { onRetryLoad() }
+      // Left arrow goes forward, as in an Arabic book.
+      NavPill(
+        label = surah.nameArabic,
+        double = true,
+        onLabel = { wheelOpen = true },
+        onNext = nextSurah?.let { next -> { onSelectSurah(next) } },
+        onPrevious = previousSurah?.let { previous -> { onSelectSurah(previous) } },
+      )
+      NavPill(
+        label = "آيت ${ayah.numberInSurah}",
+        double = false,
+        onLabel = null,
+        onNext = {
+          if (!isLoading) {
+            if (partIndex < parts.lastIndex && !following) manualPart = partIndex + 1
+            else if (ayah.numberInSurah >= ayahs.size) nextSurah?.let(onSelectSurah)
+            else {
+              ayahNumber = ayah.numberInSurah + 1
+              if (isSounding) onPlayFromAyah(ayahNumber)
+            }
+          }
+        },
+        onPrevious = {
+          if (!isLoading) {
+            if (partIndex > 0 && !following) manualPart = partIndex - 1
+            else if (ayah.numberInSurah == 1) previousSurah?.let(onSelectSurah)
+            else {
+              ayahNumber = ayah.numberInSurah - 1
+              if (isSounding) onPlayFromAyah(ayahNumber)
+            }
+          }
+        },
+      )
       ChipRow {
-        MediaButton("بند") { onClose() }
-        MediaButton("پوئين") {
-          if (isLoading) return@MediaButton
-          if (partIndex > 0 && !following) manualPart = partIndex - 1
-          else if (ayah.numberInSurah == 1) previousSurah?.let(onSelectSurah)
-          else {
-            val previous = (ayah.numberInSurah - 1).coerceAtLeast(1)
-            ayahNumber = previous
-            if (isThisSurah) onPlayFromAyah(previous)
-          }
-        }
-        MediaButton(if (isThisSurah && playback.isPlaying) "روڪيو" else "هلايو") {
-          if (isLoading) return@MediaButton
-          if (following) onTogglePlayPause() else onPlayFromAyah(ayah.numberInSurah)
-        }
-        MediaButton("اڳيون") {
-          if (isLoading) return@MediaButton
-          if (partIndex < parts.lastIndex && !following) manualPart = partIndex + 1
-          else if (ayah.numberInSurah >= ayahs.size) nextSurah?.let(onSelectSurah)
-          else {
-            val next = (ayah.numberInSurah + 1).coerceAtMost(ayahs.size)
-            ayahNumber = next
-            if (isThisSurah) onPlayFromAyah(next)
-          }
-        }
+        MediaButton("✕ بند") { onClose() }
         if (!following) MediaButton(if (manualArabic) "ترجمو" else "عربي") { manualArabic = !manualArabic }
       }
     }
@@ -542,6 +588,55 @@ private fun FittedText(
       color = color,
       modifier = Modifier.fillMaxWidth(),
     )
+  }
+}
+
+/** One rounded bar: forward arrow, name, back arrow. */
+@Composable
+private fun NavPill(
+  label: String,
+  double: Boolean,
+  onLabel: (() -> Unit)?,
+  onNext: (() -> Unit)?,
+  onPrevious: (() -> Unit)?,
+) {
+  val gold = Color(0xFFE3CB8F)
+  CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+    Row(
+      modifier =
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+          .widthIn(max = 420.dp)
+          .fillMaxWidth()
+          .background(Color(0xFF1C1C1C), RoundedCornerShape(30.dp)),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      IconButton(onClick = { onNext?.invoke() }, enabled = onNext != null) {
+        Icon(
+          if (double) Icons.Rounded.KeyboardDoubleArrowLeft else Icons.Rounded.ChevronLeft,
+          contentDescription = "اڳيون",
+          tint = if (onNext != null) gold else Color.DarkGray,
+          modifier = Modifier.size(28.dp),
+        )
+      }
+      Text(
+        label,
+        color = Color.White,
+        fontSize = 16.sp,
+        textAlign = TextAlign.Center,
+        modifier =
+          Modifier.weight(1f)
+            .then(if (onLabel != null) Modifier.clickable(onClick = onLabel) else Modifier)
+            .padding(vertical = 10.dp),
+      )
+      IconButton(onClick = { onPrevious?.invoke() }, enabled = onPrevious != null) {
+        Icon(
+          if (double) Icons.Rounded.KeyboardDoubleArrowRight else Icons.Rounded.ChevronRight,
+          contentDescription = "پوئين",
+          tint = if (onPrevious != null) gold else Color.DarkGray,
+          modifier = Modifier.size(28.dp),
+        )
+      }
+    }
   }
 }
 
