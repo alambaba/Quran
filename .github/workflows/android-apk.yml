@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - master
+      - media
 
 permissions:
   contents: write
@@ -135,7 +136,8 @@ jobs:
           if-no-files-found: error
 
       - name: Publish Release for in-app update
-        if: env.BUILD_RELEASE == 'true'
+        # Only main publishes the in-app update; other branches just build a test APK.
+        if: env.BUILD_RELEASE == 'true' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

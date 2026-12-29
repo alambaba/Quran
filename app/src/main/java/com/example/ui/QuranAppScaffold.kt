@@ -185,7 +185,7 @@ fun QuranAppNavigation(
   var isArabicQariSheetOpen by remember { mutableStateOf(false) }
   var isGeminiSheetOpen by remember { mutableStateOf(false) }
   var pronunciationFixAyah by remember { mutableStateOf<Int?>(null) }
-  var isMoreOptionsSheetOpen by remember { mutableStateOf(false) }
+  var mediaRequested by remember { mutableStateOf(false) }
   var isAddLocalQariSheetOpen by remember { mutableStateOf(false) }
   var isPickDuasAndAyahsSheetOpen by remember { mutableStateOf(false) }
 
@@ -407,7 +407,7 @@ fun QuranAppNavigation(
                 onForward = viewModel::forwardPlayback,
                 onToggleScreenSize = { openFullScreenReaderForPlay(activeAyahForHome) },
                 onOpenOptions = { viewModel.openTranslationSheet(true) },
-                onOpenElevenLabsMore = { isMoreOptionsSheetOpen = true },
+                onOpenElevenLabsMore = { viewModel.openTranslationSheet(true) },
               )
             }
           },
@@ -650,7 +650,7 @@ fun QuranAppNavigation(
         onSelectSurah = viewModel::selectSurah,
         onOpenArabicQariPicker = { isArabicQariSheetOpen = true },
         onOpenVoiceSettings = { isVoiceSheetOpen = true },
-        onOpenElevenLabsMore = { isMoreOptionsSheetOpen = true },
+        onOpenElevenLabsMore = { viewModel.openTranslationSheet(true) },
         onAskGeminiAboutAyah = { ayah ->
           viewModel.setGeminiTargetAyah(ayah)
           isGeminiSheetOpen = true
@@ -661,6 +661,8 @@ fun QuranAppNavigation(
         onSetImmersiveFullScreen = viewModel::setImmersiveFullScreen,
         onSetAutoPhaseFullScreen = viewModel::setAutoPhaseFullScreenEnabled,
         onOpenOptions = { viewModel.openTranslationSheet(true) },
+        mediaRequested = mediaRequested,
+        onMediaHandled = { mediaRequested = false },
         onIncreaseFont = viewModel::increaseFontSize,
         onDecreaseFont = viewModel::decreaseFontSize,
         onPlayFromAyah = viewModel::playFromAyah,
@@ -677,6 +679,7 @@ fun QuranAppNavigation(
   }
 
   if (isTranslationSheetOpen) {
+    val inReader = navController.currentDestination?.route == ROUTE_FULLSCREEN_READER
     SimpleOptionsSheet(
       selectedSurah = selectedSurah,
       selectedReciter = selectedReciter,
@@ -693,8 +696,7 @@ fun QuranAppNavigation(
       activeVoiceLabel = activeVoiceLabel,
       onSelectSurah = viewModel::selectSurah,
       onOpenArabicQariPicker = { isArabicQariSheetOpen = true },
-      onSelectScreenTextMode = viewModel::selectScreenTextMode,
-      onSelectAudioMode = viewModel::selectAudioMode,
+      onSelectCombined = viewModel::setAudioAndTextCombinedMode,
       onSetWordByWordEnabled = viewModel::setWordByWordEnabled,
       onSetAutoFitFontEnabled = viewModel::setAutoFitFontEnabled,
       onSelectFont = viewModel::setFontChoice,
@@ -726,18 +728,29 @@ fun QuranAppNavigation(
         viewModel.setGeminiTargetAyah(null)
         isGeminiSheetOpen = true
       },
-      onPlayNow = {
-        if (!playbackState.isPlaying) {
-          viewModel.togglePlayPauseAndReportStarted()
-        }
-        openFullScreenReaderForPlay()
-      },
-      onOpenReader = {
-        viewModel.ensureSelectedSurahLoaded()
-        viewModel.setWordByWordEnabled(false)
-        navController.navigate(ROUTE_FULLSCREEN_READER) { launchSingleTop = true }
-      },
       onDismiss = { viewModel.openTranslationSheet(false) },
+      onNavigateTab = { tab ->
+        if (navController.currentDestination?.route == ROUTE_FULLSCREEN_READER) {
+          navController.popBackStack()
+        }
+        viewModel.setActiveTab(tab)
+      },
+      userEmail = userEmail,
+      onSignOut = {
+        viewModel.closePlayer()
+        onSignedOut()
+      },
+      isAudioMuted = isAudioMuted,
+      onToggleAudioMute = if (inReader) viewModel::toggleAudioMute else null,
+      onNavigateHome =
+        if (inReader) {
+          {
+            viewModel.setImmersiveFullScreen(false)
+            viewModel.setActiveTab(HomeTab.DISCOVER)
+            navController.popBackStack(ROUTE_DASHBOARD, inclusive = false)
+          }
+        } else null,
+      onOpenMedia = if (inReader) { { mediaRequested = true } } else null,
     )
   }
 
@@ -804,38 +817,6 @@ fun QuranAppNavigation(
     )
   }
 
-  if (isMoreOptionsSheetOpen) {
-    MoreOptionsAndElevenLabsSheet(
-      userEmail = userEmail,
-      useElevenLabsForSindhi = useElevenLabsForSindhi,
-      activeVoiceLabel = activeVoiceLabel,
-      onOpenElevenLabsSettings = { isVoiceSheetOpen = true },
-      onOpenFullOptionsSheet = { viewModel.openTranslationSheet(true) },
-      onOpenArabicQariPicker = { isArabicQariSheetOpen = true },
-      onOpenGeminiAssistant = {
-        val inFullScreen = navController.currentDestination?.route == ROUTE_FULLSCREEN_READER
-        val activeAyahItem =
-          if (inFullScreen) {
-            (ayahsState as? UiState.Success)?.data?.firstOrNull { it.numberInSurah == activeAyahForHome }
-          } else {
-            null
-          }
-        viewModel.setGeminiTargetAyah(activeAyahItem)
-        isGeminiSheetOpen = true
-      },
-      onNavigateTab = { tab ->
-        if (navController.currentDestination?.route == ROUTE_FULLSCREEN_READER) {
-          navController.popBackStack()
-        }
-        viewModel.setActiveTab(tab)
-      },
-      onSignOut = {
-        viewModel.closePlayer()
-        onSignedOut()
-      },
-      onDismiss = { isMoreOptionsSheetOpen = false },
-    )
-  }
 
   pronunciationFixAyah?.let { fixAyah ->
     val original = remember(fixAyah, selectedSurah.number) { viewModel.currentSindhiSpokenText(fixAyah) }

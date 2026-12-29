@@ -485,6 +485,8 @@ class QuranPlaybackController(
             return
           }
         }
+        // The player is stopped on purpose while the translation voice is prepared or spoken.
+        if (playbackState == Player.STATE_IDLE && isSindhiInterleavedActive && isInTtsPhase) return
         val player = mediaController
         if (playbackState == Player.STATE_READY) {
           hasAttemptedCodecRecovery = false
@@ -1739,7 +1741,10 @@ class QuranPlaybackController(
         // A hand-corrected spoken text for this ayah (saved from the in-player "fix pronunciation"
         // dialog) always wins over the automatic text.
         quranRepository.getSindhiAyahSpeechOverride(surah.number, ayah.numberInSurah)
-          ?: SindhiDiacriticHelper.enrichSindhiWithDiacritics(rawTranslationText, forSpeech = true)
+          ?: SindhiDiacriticHelper.enrichSindhiWithDiacritics(
+              SindhiDiacriticHelper.enrichSindhiWithDiacritics(rawTranslationText),
+              forSpeech = true,
+            )
       } else {
         rawTranslationText
       }
@@ -2346,8 +2351,11 @@ class QuranPlaybackController(
 
   private fun releaseIdleExoPlayerCodec() {
     mediaController?.let { player ->
-      if (player.isPlaying) {
-        runCatching { player.pause() }
+      // Pausing alone leaves the finished ayah and its audio buffer loaded, and it can be heard
+      // again while the translation voice is being prepared. stop() frees the decoder and buffer.
+      runCatching {
+        player.pause()
+        player.stop()
       }
     }
   }

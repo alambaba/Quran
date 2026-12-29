@@ -1,5 +1,6 @@
 package com.example.ui
 
+import com.example.BuildConfig
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -582,7 +583,6 @@ fun SingleAyahWordBody(
         remember(ayah.sindhiText) {
           ayah.sindhiText
             ?.takeIf { it.isNotBlank() }
-            ?.let { SindhiDiacriticHelper.enrichSindhiWithDiacritics(it, forSpeech = false) }
             ?: "سنڌي ترجمو دستياب نه ٿي سگهيو"
         }
     }
@@ -590,7 +590,7 @@ fun SingleAyahWordBody(
   val translationFamily =
     when (effectiveTranslationLang) {
       TranslationLanguage.URDU -> ReaderFontPrefs.urdu.family()
-      TranslationLanguage.ENGLISH -> FontFamily.SansSerif
+      TranslationLanguage.ENGLISH -> ReaderFontPrefs.english.family()
       TranslationLanguage.SINDHI,
       TranslationLanguage.NONE -> ReaderFontPrefs.sindhi.family()
     }
@@ -751,7 +751,7 @@ fun SingleAyahWordBody(
         translationLineHeightFactor,
         density.density,
         density.fontScale,
-        ReaderFontPrefs.arabic,
+        ReaderFontPrefs.arabic.family(),
       ) {
         computeFittedTypography(
           textMeasurer = textMeasurer,
@@ -1498,7 +1498,6 @@ fun AyahDetailsBottomSheet(
                   buildUnderlinedWordsText(
                     ayah.sindhiText
                       ?.takeIf { it.isNotBlank() }
-                      ?.let { SindhiDiacriticHelper.enrichSindhiWithDiacritics(it, forSpeech = false) }
                       ?: "سنڌي ترجمو دستياب ناهي",
                     underlineWordsEnabled,
                   ),
@@ -1576,20 +1575,22 @@ fun AyahDetailsBottomSheet(
         }
       }
 
-      FilledTonalButton(
-        onClick = {
-          onDismiss()
-          onAskGeminiAboutAyah(ayah)
-        },
-        shape = RoundedCornerShape(14.dp),
-        modifier =
-          Modifier.fillMaxWidth()
-            .defaultMinSize(minWidth = 48.dp, minHeight = 50.dp)
-            .testTag("ayah_details_ask_gemini_button"),
-      ) {
-        Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
-        Spacer(Modifier.width(6.dp))
-        Text("Gemini AI کان آيت جو تفسير پڇو", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+      if (BuildConfig.AI_ENABLED) {
+        FilledTonalButton(
+          onClick = {
+            onDismiss()
+            onAskGeminiAboutAyah(ayah)
+          },
+          shape = RoundedCornerShape(14.dp),
+          modifier =
+            Modifier.fillMaxWidth()
+              .defaultMinSize(minWidth = 48.dp, minHeight = 50.dp)
+              .testTag("ayah_details_ask_gemini_button"),
+        ) {
+          Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
+          Spacer(Modifier.width(6.dp))
+          Text("Gemini AI کان آيت جو تفسير پڇو", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        }
       }
 
       Row(

@@ -387,6 +387,7 @@ class QuranViewModel(
                 com.example.ui.theme.FontScript.ARABIC -> com.example.ui.theme.AppFontChoice.AMIRI
                 com.example.ui.theme.FontScript.URDU -> com.example.ui.theme.AppFontChoice.NASTALIQ
                 com.example.ui.theme.FontScript.SINDHI -> com.example.ui.theme.AppFontChoice.NASKH
+                com.example.ui.theme.FontScript.ENGLISH -> com.example.ui.theme.AppFontChoice.SYSTEM
             }
             com.example.ui.theme.ReaderFontPrefs.set(
                 script,
@@ -1444,7 +1445,10 @@ class QuranViewModel(
         quranRepository.getSindhiAyahSpeechOverride(surahNo, ayahNumber)?.let { return it }
         val ayah = (_ayahsState.value as? UiState.Success)?.data?.firstOrNull { it.numberInSurah == ayahNumber }
         val raw = ayah?.sindhiText?.trim().orEmpty()
-        return SindhiDiacriticHelper.enrichSindhiWithDiacritics(raw, forSpeech = true)
+        return SindhiDiacriticHelper.enrichSindhiWithDiacritics(
+            SindhiDiacriticHelper.enrichSindhiWithDiacritics(raw),
+            forSpeech = true,
+        )
     }
 
     /**

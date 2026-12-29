@@ -1,6 +1,8 @@
 package com.example.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -185,6 +187,8 @@ fun FullScreenSurahReaderScreen(
   onSetImmersiveFullScreen: (Boolean) -> Unit,
   onSetAutoPhaseFullScreen: (Boolean) -> Unit,
   onOpenOptions: () -> Unit,
+  mediaRequested: Boolean = false,
+  onMediaHandled: () -> Unit = {},
   onIncreaseFont: () -> Unit,
   onDecreaseFont: () -> Unit,
   onPlayFromAyah: (Int) -> Unit,
@@ -202,7 +206,6 @@ fun FullScreenSurahReaderScreen(
   val snackbarHostState = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
   var inspectedAyah by remember { mutableStateOf<AyahItem?>(null) }
-  var isControlsMenuExpanded by remember { mutableStateOf(false) }
   var isTopLanguageMenuOpen by remember { mutableStateOf(false) }
   var isImmersiveLanguageMenuOpen by remember { mutableStateOf(false) }
   val activeCombinedOption =
@@ -263,6 +266,23 @@ fun FullScreenSurahReaderScreen(
     rawAyahsList.size == surah.ayahCount &&
       rawAyahsList.firstOrNull()?.globalNumber == expectedFirstGlobal
   val ayahsList = if (isSurahDataMatching) rawAyahsList else emptyList()
+
+  // Media mode: the ayah in a social media frame, ready for screen recording.
+  var mediaStartAyah by remember(surah.number) { mutableStateOf<Int?>(null) }
+  val mediaAyah = mediaStartAyah
+  if (mediaAyah != null && ayahsList.isNotEmpty()) {
+    MediaStudioScreen(
+      surah = surah,
+      ayahs = ayahsList,
+      startAyah = mediaAyah,
+      selectedLanguage = selectedLanguage,
+      playback = playback,
+      onPlayFromAyah = onPlayFromAyah,
+      onTogglePlayPause = onTogglePlayPause,
+      onClose = { mediaStartAyah = null },
+    )
+    return
+  }
 
   LaunchedEffect(surah.number, ayahsState) {
     if (ayahsState is UiState.Success && !isSurahDataMatching) {
@@ -571,56 +591,7 @@ fun FullScreenSurahReaderScreen(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-              if (isControlsMenuExpanded) {
-                IconButton(
-                  onClick = {
-                    currentVisibleAyah()?.let(onSaveResumePositionNow)
-                    onNavigateHome()
-                  },
-                  modifier = Modifier.size(48.dp).testTag("reader_home_button"),
-                ) {
-                  Icon(
-                    imageVector = Icons.Rounded.Home,
-                    contentDescription = "هوم پيج",
-                    tint = MaterialTheme.colorScheme.primary,
-                  )
-                }
-
-                SurahSelectionDropdownButton(
-                  selectedSurah = surah,
-                  onSelectSurah = onSelectSurah,
-                  modifier = Modifier.weight(1f),
-                  testTag = "reader_surah_dropdown_button",
-                )
-
-                Surface(
-                  onClick = onToggleAudioMute,
-                  shape = RoundedCornerShape(12.dp),
-                  color = if (isAudioMuted) SoftRoseButtonBg else SoftMintButtonBg,
-                  border =
-                    BorderStroke(
-                      width = 1.dp,
-                      color =
-                        if (isAudioMuted) SoftRoseButtonInk.copy(alpha = 0.55f)
-                        else SoftMintButtonInk.copy(alpha = 0.55f),
-                    ),
-                  modifier = Modifier.size(48.dp).testTag("reader_speaker_toggle_button"),
-                ) {
-                  Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                      imageVector =
-                        if (isAudioMuted) Icons.AutoMirrored.Rounded.VolumeOff
-                        else Icons.AutoMirrored.Rounded.VolumeUp,
-                      contentDescription =
-                        if (isAudioMuted) "اسپيڪر آف (خاموش مطالعو)" else "اسپيڪر آن",
-                      tint = if (isAudioMuted) SoftRoseButtonInk else SoftMintButtonInk,
-                      modifier = Modifier.size(23.dp),
-                    )
-                  }
-                }
-
-                } else {
-                Column(
+              Column(
                   modifier = Modifier.weight(1f).testTag("reader_surah_qari_title"),
                   horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -642,24 +613,20 @@ fun FullScreenSurahReaderScreen(
                     overflow = TextOverflow.Ellipsis,
                   )
                 }
-              }
+
 
               // Corner Menu Button in matching light color — clicking opens all reader control buttons underneath
               Surface(
-                onClick = { isControlsMenuExpanded = !isControlsMenuExpanded },
+                onClick = onOpenOptions,
                 shape = RoundedCornerShape(12.dp),
-                color =
-                  if (isControlsMenuExpanded) MaterialTheme.colorScheme.primaryContainer
-                  else MaterialTheme.colorScheme.secondaryContainer,
+                color = MaterialTheme.colorScheme.secondaryContainer,
                 contentColor = MaterialTheme.colorScheme.primary,
                 border = BorderStroke(1.dp, LightGoldenBorder),
                 modifier = Modifier.size(48.dp).testTag("reader_controls_menu_button"),
               ) {
                 Box(contentAlignment = Alignment.Center) {
                   Icon(
-                    imageVector =
-                      if (isControlsMenuExpanded) Icons.Rounded.MenuOpen
-                      else Icons.Rounded.Menu,
+                    imageVector = Icons.Rounded.Menu,
                     contentDescription = "مينيو بٽن",
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(24.dp),
@@ -668,251 +635,14 @@ fun FullScreenSurahReaderScreen(
               }
             }
 
-            AnimatedVisibility(
-              visible = isControlsMenuExpanded,
-              enter = expandVertically() + fadeIn(),
-              exit = shrinkVertically() + fadeOut(),
-            ) {
-              Column(
-                modifier = Modifier.fillMaxWidth().testTag("reader_controls_expanded_panel"),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-              ) {
-                // Language: changes both the text and the audio
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                  listOf(
-                    TranslationLanguage.ENGLISH to "English",
-                    TranslationLanguage.SINDHI to "سنڌي",
-                    TranslationLanguage.URDU to "اردو",
-                  ).forEach { (lang, label) ->
-                    val isSelected = selectedLanguage == lang
-                    Surface(
-                      onClick = { onSelectQuickLanguage(lang) },
-                      shape = RoundedCornerShape(12.dp),
-                      color =
-                        if (isSelected) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.surfaceVariant,
-                      contentColor =
-                        if (isSelected) MaterialTheme.colorScheme.onPrimary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                      border = BorderStroke(1.dp, LightGoldenBorder),
-                      modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("reader_language_${lang.code}"),
-                    ) {
-                      Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(10.dp)) {
-                        Text(text = label, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                      }
-                    }
-                  }
-                }
-
-                // Arabic qari
-                  Surface(
-                    onClick = onOpenArabicQariPicker,
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier =
-                      Modifier.fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("reader_arabic_qari_button"),
-                  ) {
-                    Row(
-                      modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                      Icon(Icons.Rounded.Person, contentDescription = null, modifier = Modifier.size(18.dp))
-                      Text(
-                        text = "عربي قاري: ${selectedReciter.name}",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                      )
-                    }
-                  }
-
-                // Text size and word-by-word
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                  Surface(
-                    onClick = { onSetWordByWordEnabled(!wordByWordEnabled) },
-                    shape = RoundedCornerShape(12.dp),
-                    color =
-                      if (wordByWordEnabled) MaterialTheme.colorScheme.primary
-                      else MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor =
-                      if (wordByWordEnabled) MaterialTheme.colorScheme.onPrimary
-                      else MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier =
-                      Modifier.weight(1f)
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("reader_word_mode_toggle"),
-                  ) {
-                    Row(
-                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.Center,
-                    ) {
-                      Icon(
-                        imageVector = Icons.Rounded.Tag,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                      )
-                      Spacer(Modifier.width(4.dp))
-                      Text(
-                        text = if (wordByWordEnabled) "لفظ بہ لفظ" else "سادو ترجمو",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                      )
-                    }
-                  }
-
-                  FilledTonalIconButton(
-                    onClick = {
-                      onSetAutoFitFontEnabled(false)
-                      onDecreaseFont()
-                    },
-                    enabled = fontSizeSp > 20,
-                    modifier = Modifier.size(48.dp).testTag("font_decrease_button"),
-                  ) {
-                    Icon(
-                      imageVector = Icons.Rounded.Remove,
-                      contentDescription = "اکر ننڍا ڪريو",
-                    )
-                  }
-
-                  Surface(
-                    onClick = { onSetAutoFitFontEnabled(!autoFitFontEnabled) },
-                    color =
-                      if (autoFitFontEnabled) MaterialTheme.colorScheme.primary
-                      else MaterialTheme.colorScheme.surfaceVariant,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier =
-                      Modifier.defaultMinSize(minWidth = 52.dp, minHeight = 48.dp)
-                        .testTag("auto_fit_font_badge"),
-                  ) {
-                    Row(
-                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.Center,
-                    ) {
-                      Icon(
-                        imageVector = Icons.Rounded.FormatSize,
-                        contentDescription = null,
-                        tint =
-                          if (autoFitFontEnabled) MaterialTheme.colorScheme.onPrimary
-                          else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(15.dp),
-                      )
-                      Spacer(Modifier.width(3.dp))
-                      Text(
-                        text = if (autoFitFontEnabled) "آٽو" else "$fontSizeSp",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        color =
-                          if (autoFitFontEnabled) MaterialTheme.colorScheme.onPrimary
-                          else MaterialTheme.colorScheme.onSurface,
-                      )
-                    }
-                  }
-
-                  FilledTonalIconButton(
-                    onClick = {
-                      onSetAutoFitFontEnabled(false)
-                      onIncreaseFont()
-                    },
-                    enabled = fontSizeSp < 48,
-                    modifier = Modifier.size(48.dp).testTag("font_increase_button"),
-                  ) {
-                    Icon(
-                      imageVector = Icons.Rounded.Add,
-                      contentDescription = "اکر وڏا ڪريو",
-                    )
-                  }
-                }
-
-                // Arabic/translation screens and all other settings
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                  Surface(
-                    onClick = { onSetAutoPhaseFullScreen(!autoPhaseFullScreenEnabled) },
-                    shape = RoundedCornerShape(12.dp),
-                    color =
-                      if (autoPhaseFullScreenEnabled) MaterialTheme.colorScheme.primary
-                      else MaterialTheme.colorScheme.surfaceVariant,
-                    contentColor =
-                      if (autoPhaseFullScreenEnabled) MaterialTheme.colorScheme.onPrimary
-                      else MaterialTheme.colorScheme.onSurfaceVariant,
-                    border = BorderStroke(1.dp, LightGoldenBorder),
-                    modifier =
-                      Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
-                        .testTag("auto_phase_fullscreen_toggle"),
-                  ) {
-                    Row(
-                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                      Icon(
-                        imageVector = Icons.Rounded.SwapHoriz,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                      )
-                      Text(
-                        text =
-                          when (selectedLanguage) {
-                            TranslationLanguage.ENGLISH -> "Separate"
-                            TranslationLanguage.URDU -> "عربی ⇄ ترجمہ"
-                            TranslationLanguage.SINDHI,
-                            TranslationLanguage.NONE -> "عربي ⇄ ترجمو"
-                          },
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                      )
-                    }
-                  }
-
-                  Surface(
-                    onClick = onOpenOptions,
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier =
-                      Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
-                        .testTag("reader_top_options_button"),
-                  ) {
-                    Row(
-                      modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.Center,
-                    ) {
-                      Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
-                      Spacer(Modifier.width(4.dp))
-                      Text(
-                        text = "آپشن",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                      )
-                    }
-                  }
-                }
+            // The menu's media button asks for media mode through the scaffold.
+            LaunchedEffect(mediaRequested, ayahsList) {
+              if (mediaRequested && ayahsList.isNotEmpty()) {
+                mediaStartAyah = currentVisibleAyah()?.numberInSurah ?: 1
+                onMediaHandled()
               }
             }
+
 
             val otherPlayingSurah = playback.surah
             if (
@@ -1428,21 +1158,34 @@ fun FullScreenSurahReaderScreen(
 
 
 
-    if (selectedLanguage == TranslationLanguage.SINDHI && ayahsList.isNotEmpty()) {
+    // Pronunciation button: faint in the bottom right corner, hidden during recitation.
+    val isReciting = playback.isVisible && (playback.isPlaying || playback.isBuffering)
+    if (selectedLanguage == TranslationLanguage.SINDHI && ayahsList.isNotEmpty() && !isReciting) {
+      var revealed by remember { mutableStateOf(false) }
+      LaunchedEffect(revealed) {
+        if (revealed) {
+          kotlinx.coroutines.delay(3000)
+          revealed = false
+        }
+      }
       androidx.compose.material3.FilledTonalIconButton(
         onClick = {
-          val target =
-            activeAyahNum
-              ?: ayahsList.getOrNull(pagerState.currentPage)?.numberInSurah
-              ?: 1
-          if (isThisSurahPlaying) onPausePlayback()
-          onFixPronunciation(target)
+          if (!revealed) {
+            // The first tap only shows the button; the second one opens the correction.
+            revealed = true
+          } else {
+            revealed = false
+            onFixPronunciation(
+              activeAyahNum ?: ayahsList.getOrNull(pagerState.currentPage)?.numberInSurah ?: 1
+            )
+          }
         },
         modifier =
-          Modifier.align(Alignment.CenterEnd)
+          Modifier.align(androidx.compose.ui.AbsoluteAlignment.BottomRight)
             .navigationBarsPadding()
-            .padding(end = 6.dp)
+            .absolutePadding(right = 14.dp, bottom = if (isImmersiveFullScreen) 16.dp else 88.dp)
             .size(44.dp)
+            .alpha(if (revealed) 1f else 0.3f)
             .testTag("fix_pronunciation_button"),
       ) {
         Icon(

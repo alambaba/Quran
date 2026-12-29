@@ -1200,7 +1200,6 @@ class QuranRepository(
             arabicAyahs.map { ayah ->
               val sindhi =
                 sindhiMap[ayah.numberInSurah]
-                  ?.let { SindhiDiacriticHelper.enrichSindhiWithDiacritics(it, forSpeech = false) }
               val urdu = urduTextMap[ayah.numberInSurah]
               val english = englishTextMap[ayah.numberInSurah]
               val remoteUrWords = wbwUrMap[ayah.numberInSurah].orEmpty()
@@ -1320,10 +1319,7 @@ class QuranRepository(
         val arabicDto = resp.data.getOrNull(0)
         val sindhiFromApi = resp.data.getOrNull(1)?.text?.takeIf { it.isNotBlank() }
         val sindhiText =
-          (sindhiFromApi
-            ?: runCatching { fetchSindhiVerses(surahNumber)[ayahNumber]?.takeIf { it.isNotBlank() } }
-              .getOrNull())
-            ?.let { SindhiDiacriticHelper.enrichSindhiWithDiacritics(it, forSpeech = false) }
+          SindhiTranslation.verse(context, surahNumber, ayahNumber) ?: sindhiFromApi
         val urduText = resp.data.getOrNull(2)?.text?.takeIf { it.isNotBlank() }
         val englishText = resp.data.getOrNull(3)?.text?.takeIf { it.isNotBlank() }
         val globalNum =
@@ -2217,8 +2213,9 @@ class QuranRepository(
   private fun CachedAyahEntity.toModel(): AyahItem {
     QuranWbwLexicon.init(context.applicationContext)
     SindhiQuranLexicon.init(context.applicationContext)
+    // Older installs cached an altered copy, so the bundled text always wins.
     val enrichedSindhi =
-      sindhiText?.let { SindhiDiacriticHelper.enrichSindhiWithDiacritics(it, forSpeech = false) }
+      SindhiTranslation.verse(context, surahNumber, numberInSurah) ?: sindhiText
     val decodedWords: List<AyahWordItem> =
       WordAlignmentHelper.decodeWordsJson(wordsJson, sindhiTextFallback = enrichedSindhi).ifEmpty {
         WordAlignmentHelper.buildAyahWords(
@@ -2319,6 +2316,9 @@ class QuranRepository(
   }
 
   private suspend fun fetchSindhiVerses(surahNumber: Int): Map<Int, String> {
+    val bundled = SindhiTranslation.surah(context, surahNumber)
+    if (bundled.isNotEmpty()) return bundled
+
     try {
       val primary = QuranNetworkClients.alQuranCloudApi.getSindhiSurah(surahNumber)
       val ayahs = primary.data?.ayahs.orEmpty()

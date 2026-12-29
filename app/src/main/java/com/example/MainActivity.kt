@@ -19,6 +19,8 @@ import com.example.viewmodel.QuranViewModel
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    com.example.ui.theme.ReaderFontPrefs.loadCustom(applicationContext)
+    com.example.ui.MediaQuiet.stop(applicationContext)
     configureAppCheck(this, intent)
     enableEdgeToEdge()
     setContent {
