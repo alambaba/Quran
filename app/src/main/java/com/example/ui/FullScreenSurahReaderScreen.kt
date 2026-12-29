@@ -268,17 +268,29 @@ fun FullScreenSurahReaderScreen(
   val ayahsList = if (isSurahDataMatching) rawAyahsList else emptyList()
 
   // Media mode: the ayah in a social media frame, ready for screen recording.
-  var mediaStartAyah by remember(surah.number) { mutableStateOf<Int?>(null) }
+  // Kept across surah changes, so media mode stays open when the surah is switched.
+  var mediaStartAyah by remember { mutableStateOf<Int?>(null) }
+  // The last loaded surah stays in the frame while the next one is loading.
+  var mediaShown by remember { mutableStateOf<Pair<SurahInfo, List<AyahItem>>?>(null) }
+  if (ayahsList.isNotEmpty() && mediaShown?.second !== ayahsList) mediaShown = surah to ayahsList
   val mediaAyah = mediaStartAyah
-  if (mediaAyah != null && ayahsList.isNotEmpty()) {
+  val shown = mediaShown
+  if (mediaAyah != null && shown != null) {
     MediaStudioScreen(
-      surah = surah,
-      ayahs = ayahsList,
+      surah = shown.first,
+      ayahs = shown.second,
       startAyah = mediaAyah,
       selectedLanguage = selectedLanguage,
       playback = playback,
       onPlayFromAyah = onPlayFromAyah,
       onTogglePlayPause = onTogglePlayPause,
+      onSelectSurah = { next ->
+        mediaStartAyah = 1
+        onSelectSurah(next)
+      },
+      isLoading = shown.first.number != surah.number,
+      loadFailed = ayahsState is UiState.Error,
+      onRetryLoad = onRetryLoad,
       onClose = { mediaStartAyah = null },
     )
     return

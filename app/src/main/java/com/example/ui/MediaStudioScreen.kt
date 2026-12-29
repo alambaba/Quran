@@ -1,5 +1,16 @@
 package com.example.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.window.Dialog
+import com.example.data.SurahCatalog
+import kotlinx.coroutines.launch
 import android.media.AudioManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -128,6 +139,10 @@ fun MediaStudioScreen(
   playback: PlaybackUiState,
   onPlayFromAyah: (Int) -> Unit,
   onTogglePlayPause: () -> Unit,
+  onSelectSurah: (SurahInfo) -> Unit,
+  isLoading: Boolean,
+  loadFailed: Boolean,
+  onRetryLoad: () -> Unit,
   onClose: () -> Unit,
 ) {
   val context = LocalContext.current
@@ -142,7 +157,10 @@ fun MediaStudioScreen(
   var fontKey by remember { mutableStateOf(prefs.getString("font", null)) }
   var action by remember { mutableStateOf<MediaAction?>(null) }
   var controlsVisible by remember { mutableStateOf(true) }
-  var ayahNumber by remember { mutableStateOf(startAyah) }
+  var ayahNumber by remember(surah.number) { mutableStateOf(startAyah) }
+  var wheelOpen by remember { mutableStateOf(false) }
+  val previousSurah = SurahCatalog.allSurahs.firstOrNull { it.number == surah.number - 1 }
+  val nextSurah = SurahCatalog.allSurahs.firstOrNull { it.number == surah.number + 1 }
   var manualArabic by remember { mutableStateOf(false) }
   var manualPart by remember { mutableStateOf(0) }
 
@@ -177,7 +195,7 @@ fun MediaStudioScreen(
       }
     }
   val parts = remember(text) { splitForMedia(text, if (arabic) 14 else 18) }
-  LaunchedEffect(ayah.numberInSurah, arabic) { manualPart = 0 }
+  LaunchedEffect(surah.number, ayah.numberInSurah, arabic) { manualPart = 0 }
   val partIndex =
     if (following && playback.durationMs > 0L) {
       mediaPartAt(parts, playback.positionMs.toFloat() / playback.durationMs)
@@ -375,10 +393,23 @@ fun MediaStudioScreen(
           MediaQuiet.openAccessSettings(context)
         }
       }
+      // Surah navigation.
+      ChipRow {
+        if (isLoading && !loadFailed) {
+          Text("سورة لوڊ ٿي رهي آهي…", color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(vertical = 14.dp))
+        } else {
+          if (loadFailed) MediaButton("ٻيهر ڪوشش") { onRetryLoad() }
+          previousSurah?.let { MediaButton("پوئين سورة") { onSelectSurah(it) } }
+          MediaButton("سورتون ☸") { wheelOpen = true }
+          nextSurah?.let { MediaButton("اڳين سورة") { onSelectSurah(it) } }
+        }
+      }
       ChipRow {
         MediaButton("بند") { onClose() }
         MediaButton("پوئين") {
+          if (isLoading) return@MediaButton
           if (partIndex > 0 && !following) manualPart = partIndex - 1
+          else if (ayah.numberInSurah == 1) previousSurah?.let(onSelectSurah)
           else {
             val previous = (ayah.numberInSurah - 1).coerceAtLeast(1)
             ayahNumber = previous
@@ -386,10 +417,13 @@ fun MediaStudioScreen(
           }
         }
         MediaButton(if (isThisSurah && playback.isPlaying) "روڪيو" else "هلايو") {
+          if (isLoading) return@MediaButton
           if (following) onTogglePlayPause() else onPlayFromAyah(ayah.numberInSurah)
         }
         MediaButton("اڳيون") {
+          if (isLoading) return@MediaButton
           if (partIndex < parts.lastIndex && !following) manualPart = partIndex + 1
+          else if (ayah.numberInSurah >= ayahs.size) nextSurah?.let(onSelectSurah)
           else {
             val next = (ayah.numberInSurah + 1).coerceAtMost(ayahs.size)
             ayahNumber = next
@@ -397,6 +431,71 @@ fun MediaStudioScreen(
           }
         }
         if (!following) MediaButton(if (manualArabic) "ترجمو" else "عربي") { manualArabic = !manualArabic }
+      }
+    }
+  }
+
+  if (wheelOpen) {
+    SurahWheelDialog(
+      current = surah.number,
+      onPick = {
+        wheelOpen = false
+        if (it.number != surah.number) onSelectSurah(it)
+      },
+      onDismiss = { wheelOpen = false },
+    )
+  }
+}
+
+private val WHEEL_ROW = 52.dp
+
+/** A scroll wheel of all surahs; the one in the middle band is selected. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SurahWheelDialog(current: Int, onPick: (SurahInfo) -> Unit, onDismiss: () -> Unit) {
+  val surahs = SurahCatalog.allSurahs
+  val state = rememberLazyListState(initialFirstVisibleItemIndex = (current - 1).coerceIn(0, surahs.lastIndex))
+  val scope = rememberCoroutineScope()
+  val rowPx = with(LocalDensity.current) { WHEEL_ROW.toPx() }
+  val centered by remember {
+    derivedStateOf {
+      (state.firstVisibleItemIndex + if (state.firstVisibleItemScrollOffset > rowPx / 2) 1 else 0)
+        .coerceIn(0, surahs.lastIndex)
+    }
+  }
+  Dialog(onDismissRequest = onDismiss) {
+    Column(
+      modifier = Modifier.background(Color(0xFF0B3D30), RoundedCornerShape(18.dp)).padding(12.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      // Three rows high: fits a sideways phone too.
+      LazyColumn(
+        state = state,
+        flingBehavior = rememberSnapFlingBehavior(lazyListState = state),
+        contentPadding = PaddingValues(vertical = WHEEL_ROW),
+        modifier = Modifier.fillMaxWidth().height(WHEEL_ROW * 3),
+      ) {
+        items(surahs.size) { index ->
+          val selected = index == centered
+          Box(
+            modifier =
+              Modifier.fillMaxWidth()
+                .height(WHEEL_ROW)
+                .clickable { scope.launch { state.animateScrollToItem(index) } },
+            contentAlignment = Alignment.Center,
+          ) {
+            Text(
+              "${surahs[index].number}. ${surahs[index].nameArabic}",
+              color = if (selected) Color(0xFFE3CB8F) else Color.White.copy(alpha = 0.45f),
+              fontFamily = ReaderFontPrefs.arabic.family(),
+              fontSize = if (selected) 22.sp else 16.sp,
+            )
+          }
+        }
+      }
+      ChipRow {
+        MediaButton("بند") { onDismiss() }
+        MediaButton("کوليو") { onPick(surahs[centered]) }
       }
     }
   }
