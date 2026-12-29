@@ -1,0 +1,9 @@
+Quran Vision lets you read and listen to the Quran.
+
+* Arabic text with Sindhi, Urdu and English translation
+* Word-by-word meanings
+* Recitation by a choice of Qaris
+* Bookmarks and favorites stored on your device
+* Record your own recitation
+
+Audio and some text are downloaded from third-party online services.

@@ -1,10 +1,6 @@
 package com.example.model
 
 import androidx.annotation.Keep
-import com.google.firebase.Timestamp
-import com.google.firebase.firestore.DocumentId
-import com.google.firebase.firestore.IgnoreExtraProperties
-import com.google.firebase.firestore.ServerTimestamp
 enum class TranslationLanguage(val sindhiLabel: String, val code: String) {
     NONE("بنا ترجمي (صرف تلاوت)", "NONE"),
     SINDHI("سنڌي ترجمو", "SINDHI"),
@@ -413,9 +409,8 @@ data class AyahItem(
 )
 
 @Keep
-@IgnoreExtraProperties
 data class FavoriteRecitation(
-  @DocumentId val id: String = "",
+  val id: String = "",
   val userId: String = "",
   val reciterId: String = "",
   val reciterName: String = "",
@@ -423,13 +418,12 @@ data class FavoriteRecitation(
   val surahName: String = "",
   val translationLanguage: String = TranslationLanguage.SINDHI.code,
   val audioUrl: String = "",
-  @ServerTimestamp val createdAt: Timestamp? = null,
+  val createdAt: Timestamp? = null,
 )
 
 @Keep
-@IgnoreExtraProperties
 data class RecitationBookmark(
-  @DocumentId val id: String = "",
+  val id: String = "",
   val userId: String = "",
   val surahNumber: Long = 1L,
   val surahName: String = "",
@@ -440,8 +434,8 @@ data class RecitationBookmark(
   val translationLanguage: String = TranslationLanguage.SINDHI.code,
   val bookmarkType: String = TYPE_SAVED,
   val note: String? = null,
-  @ServerTimestamp val createdAt: Timestamp? = null,
-  @ServerTimestamp val updatedAt: Timestamp? = null,
+  val createdAt: Timestamp? = null,
+  val updatedAt: Timestamp? = null,
 ) {
   companion object {
     const val TYPE_SAVED = "SAVED"
@@ -451,16 +445,17 @@ data class RecitationBookmark(
 }
 
 @Keep
-@IgnoreExtraProperties
 data class UserPreferences(
   val userId: String = "",
   val readerFontSizeSp: Long = 30L,
   val preferredLanguage: String = TranslationLanguage.SINDHI.code,
   val lastReciterId: String? = null,
   val lastSurahNumber: Long? = null,
-  @ServerTimestamp val createdAt: Timestamp? = null,
-  @ServerTimestamp val updatedAt: Timestamp? = null,
+  val createdAt: Timestamp? = null,
+  val updatedAt: Timestamp? = null,
 )
+
+data class Timestamp(val seconds: Long, val nanoseconds: Int = 0)
 
 sealed interface UiState<out T> {
   data object Loading : UiState<Nothing>

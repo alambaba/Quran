@@ -1,5 +1,6 @@
 package com.example.ui
 
+import com.example.BuildConfig
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -517,12 +518,14 @@ fun SimpleOptionsSheet(
           onClick = { onSetHarakatEnabled(false) },
         )
       }
-      androidx.compose.material3.Button(
-        onClick = onGenerateHarakat,
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp).testTag("generate_harakat"),
-      ) {
-        Text("هن سورة ۾ اعراب لڳايو (Gemini)", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+      if (BuildConfig.AI_ENABLED) {
+        androidx.compose.material3.Button(
+          onClick = onGenerateHarakat,
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp).testTag("generate_harakat"),
+        ) {
+          Text("هن سورة ۾ اعراب لڳايو (Gemini)", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        }
       }
       if (harakatProgress != null) {
         Text(harakatProgress, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
@@ -667,26 +670,28 @@ fun SimpleOptionsSheet(
           onClick = { onSetAutoPhaseFullScreen(!autoPhaseFullScreenEnabled) },
         )
 
-        FilledTonalButton(
-          onClick = {
-            onDismiss()
-            onOpenGeminiAssistant()
-          },
-          shape = RoundedCornerShape(14.dp),
-          modifier =
-            Modifier.weight(1f)
-              .defaultMinSize(minWidth = 48.dp, minHeight = 52.dp)
-              .testTag("option_gemini_button"),
-        ) {
-          Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-          Spacer(Modifier.width(6.dp))
-          Text(
-            text = "Gemini AI تفسير",
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
+        if (BuildConfig.AI_ENABLED) {
+          FilledTonalButton(
+            onClick = {
+              onDismiss()
+              onOpenGeminiAssistant()
+            },
+            shape = RoundedCornerShape(14.dp),
+            modifier =
+              Modifier.weight(1f)
+                .defaultMinSize(minWidth = 48.dp, minHeight = 52.dp)
+                .testTag("option_gemini_button"),
+          ) {
+            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(
+              text = "Gemini AI تفسير",
+              fontSize = 14.sp,
+              fontWeight = FontWeight.SemiBold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
         }
       }
 

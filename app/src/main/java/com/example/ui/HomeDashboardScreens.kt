@@ -1,5 +1,6 @@
 package com.example.ui
 
+import com.example.BuildConfig
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -565,21 +566,23 @@ fun DiscoverTabContent(
             )
           }
 
-          FilledTonalButton(
-            onClick = onOpenGeminiAssistant,
-            shape = RoundedCornerShape(14.dp),
-            modifier =
-              Modifier.fillMaxWidth()
-                .defaultMinSize(minWidth = 48.dp, minHeight = 52.dp)
-                .testTag("dashboard_open_gemini_button"),
-          ) {
-            Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text(
-              text = "Gemini AI قرآن تفسير ۽ سوال جواب",
-              fontSize = 15.sp,
-              fontWeight = FontWeight.Bold,
-            )
+          if (BuildConfig.AI_ENABLED) {
+            FilledTonalButton(
+              onClick = onOpenGeminiAssistant,
+              shape = RoundedCornerShape(14.dp),
+              modifier =
+                Modifier.fillMaxWidth()
+                  .defaultMinSize(minWidth = 48.dp, minHeight = 52.dp)
+                  .testTag("dashboard_open_gemini_button"),
+            ) {
+              Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
+              Spacer(Modifier.width(8.dp))
+              Text(
+                text = "Gemini AI قرآن تفسير ۽ سوال جواب",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+              )
+            }
           }
         }
       }

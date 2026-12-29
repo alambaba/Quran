@@ -28,24 +28,6 @@ private const val TOTAL_BUDGET_MS = 80_000L
 
 private val NON_TRANSIENT_AUTH_REGEX = Regex("\\b(?:401|403)\\b")
 
-data class GeminiChatMessage(
-  val id: String,
-  val isUser: Boolean,
-  val text: String,
-)
-
-sealed interface GeminiUiState {
-  data object Idle : GeminiUiState
-
-  data object Loading : GeminiUiState
-
-  data class Streaming(val text: String) : GeminiUiState
-
-  data class Success(val text: String) : GeminiUiState
-
-  data class Error(val message: String) : GeminiUiState
-}
-
 class QuranAiAssistant(context: Context) {
 
   private val appContext: Context = context.applicationContext

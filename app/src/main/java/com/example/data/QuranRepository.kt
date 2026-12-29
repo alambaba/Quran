@@ -33,7 +33,7 @@ import com.example.model.Reciter
 import com.example.model.ReciterAudioSegment
 import com.example.model.SurahInfo
 import com.example.model.TranslationLanguage
-import com.google.firebase.Timestamp
+import com.example.model.Timestamp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

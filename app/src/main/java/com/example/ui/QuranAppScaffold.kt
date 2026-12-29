@@ -69,7 +69,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -99,7 +98,6 @@ fun QuranAppNavigation(
   val view = LocalView.current
   val activity = remember(context) { context.unwrapActivity() }
   val scope = rememberCoroutineScope()
-  val credentialManager = remember(context) { CredentialManager.create(context) }
 
   val reciters by viewModel.reciters.collectAsStateWithLifecycle()
   val selectedReciter by viewModel.selectedReciter.collectAsStateWithLifecycle()
@@ -833,11 +831,7 @@ fun QuranAppNavigation(
       },
       onSignOut = {
         viewModel.closePlayer()
-        signOutUser(
-          credentialManager = credentialManager,
-          scope = scope,
-          onSignOutComplete = onSignedOut,
-        )
+        onSignedOut()
       },
       onDismiss = { isMoreOptionsSheetOpen = false },
     )

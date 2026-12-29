@@ -1,5 +1,6 @@
 package com.example.ui
 
+import com.example.BuildConfig
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -1284,17 +1285,19 @@ fun MoreOptionsAndElevenLabsSheet(
           Spacer(Modifier.width(6.dp))
           Text("سڀ عربي قاري", maxLines = 1)
         }
-        FilledTonalButton(
-          onClick = {
-            onDismiss()
-            onOpenGeminiAssistant()
-          },
-          shape = RoundedCornerShape(14.dp),
-          modifier = Modifier.weight(1f).defaultMinSize(minHeight = 50.dp),
-        ) {
-          Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-          Spacer(Modifier.width(6.dp))
-          Text("AI تفسير", maxLines = 1)
+        if (BuildConfig.AI_ENABLED) {
+          FilledTonalButton(
+            onClick = {
+              onDismiss()
+              onOpenGeminiAssistant()
+            },
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 50.dp),
+          ) {
+            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("AI تفسير", maxLines = 1)
+          }
         }
       }
 

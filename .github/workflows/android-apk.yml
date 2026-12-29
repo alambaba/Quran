@@ -112,26 +112,26 @@ jobs:
         env:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew --no-daemon assembleRelease
+        run: ./gradlew --no-daemon assembleFullRelease
 
       - name: Upload Release APK
         if: env.BUILD_RELEASE == 'true'
         uses: actions/upload-artifact@v6
         with:
           name: Quran-Vision-Release-APK
-          path: app/build/outputs/apk/release/*.apk
+          path: app/build/outputs/apk/full/release/*.apk
           if-no-files-found: error
 
       - name: Build Debug APK
         if: env.BUILD_RELEASE != 'true'
-        run: ./gradlew --no-daemon assembleDebug
+        run: ./gradlew --no-daemon assembleFullDebug
 
       - name: Upload Debug APK
         if: env.BUILD_RELEASE != 'true'
         uses: actions/upload-artifact@v6
         with:
           name: Quran-Vision-Debug-APK
-          path: app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/full/debug/*.apk
           if-no-files-found: error
 
       - name: Publish Release for in-app update
@@ -142,5 +142,5 @@ jobs:
           code=$((11 + GITHUB_RUN_NUMBER))
           tag="build-$code"
           gh release view "$tag" >/dev/null 2>&1 || \
-            gh release create "$tag" app/build/outputs/apk/release/*.apk \
+            gh release create "$tag" app/build/outputs/apk/full/release/*.apk \
               --target "$GITHUB_SHA" --title "Quran app build $code" --notes "App update" --latest
