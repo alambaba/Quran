@@ -285,6 +285,7 @@ fun FullScreenSurahReaderScreen(
       onPlayFromAyah = onPlayFromAyah,
       onTogglePlayPause = onTogglePlayPause,
       onPause = onPausePlayback,
+      onResume = onResumePlayback,
       onSelectSurah = { next ->
         mediaStartAyah = 1
         onSelectSurah(next)

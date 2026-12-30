@@ -1,5 +1,23 @@
 package com.example.ui
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionConfig
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
@@ -157,6 +175,7 @@ fun MediaStudioScreen(
   onPlayFromAyah: (Int) -> Unit,
   onTogglePlayPause: () -> Unit,
   onPause: () -> Unit,
+  onResume: () -> Unit,
   onSelectSurah: (SurahInfo) -> Unit,
   isLoading: Boolean,
   loadFailed: Boolean,
@@ -233,9 +252,26 @@ fun MediaStudioScreen(
 
   val isSounding = isThisSurah && (playback.isPlaying || playback.isBuffering)
   var startPending by remember { mutableStateOf(false) }
+  var pendingCapture by remember { mutableStateOf<Pair<Int, Intent>?>(null) }
+  var loopAyah by remember(surah.number) { mutableStateOf<Int?>(null) }
+  var loopSurah by remember { mutableStateOf(false) }
+  // Ayah loop: go back when recitation moves on, or ends. Surah loop: start again at the end.
+  LaunchedEffect(loopAyah, loopSurah, isSounding, playback.currentAyahNumber, controlsVisible, startPending) {
+    if (controlsVisible || startPending || isLoading || !isThisSurah) return@LaunchedEffect
+    val again = loopAyah
+    if (again != null && isSounding && playback.currentAyahNumber != again) {
+      onPlayFromAyah(again)
+    } else if (!isSounding) {
+      val target = again ?: if (loopSurah && playback.currentAyahNumber == ayahs.size) 1 else null
+      if (target != null) {
+        delay(900L) // Short gaps between clips are not the end.
+        onPlayFromAyah(target)
+      }
+    }
+  }
   val startNow by rememberUpdatedState {
     if (!following) onPlayFromAyah(ayah.numberInSurah)
-    else if (!playback.isPlaying && !playback.isBuffering) onTogglePlayPause()
+    else if (!playback.isPlaying && !playback.isBuffering) onResume()
   }
   LaunchedEffect(startPending) {
     if (startPending) {
@@ -246,6 +282,8 @@ fun MediaStudioScreen(
   }
   fun showControls() {
     startPending = false
+    pendingCapture = null
+    if (MediaRecordService.isRecording) MediaRecordService.stop(context)
     if (isThisSurah) onPause()
     controlsVisible = true
   }
@@ -255,6 +293,55 @@ fun MediaStudioScreen(
       controlsVisible = false
       startPending = !isLoading
     }
+  }
+
+  val frameBounds = remember { android.graphics.Rect() }
+  val hostView = LocalView.current
+  val captureLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+      val data = result.data
+      if (result.resultCode == Activity.RESULT_OK && data != null) {
+        if (isThisSurah) onPause()
+        pendingCapture = result.resultCode to data
+        controlsVisible = false
+      }
+    }
+  fun askForCapture() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+    val manager = context.getSystemService(MediaProjectionManager::class.java)
+    captureLauncher.launch(
+      if (Build.VERSION.SDK_INT >= 34) {
+        manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+      } else {
+        manager.createScreenCaptureIntent()
+      }
+    )
+  }
+  // Android asks for this permission before any app may capture sound, even without the mic.
+  val permissionLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+      if (granted) askForCapture()
+      else Toast.makeText(context, "رڪارڊنگ لاءِ اجازت گهرجي", Toast.LENGTH_LONG).show()
+    }
+  fun onRecordClick() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+      Toast.makeText(context, "رڪارڊنگ لاءِ Android 10 يا نئون گهرجي", Toast.LENGTH_LONG).show()
+    } else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+      askForCapture()
+    } else {
+      permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+  }
+  // Recording begins once the buttons are gone and the frame has settled, then the audio starts.
+  LaunchedEffect(pendingCapture) {
+    val (code, data) = pendingCapture ?: return@LaunchedEffect
+    delay(1_200L)
+    val size = android.graphics.Point()
+    @Suppress("DEPRECATION")
+    hostView.display.getRealSize(size)
+    MediaRecordService.start(context, code, data, android.graphics.Rect(frameBounds), size.x, size.y)
+    pendingCapture = null
+    startPending = true
   }
 
   // Block notification pop-ups while media mode is on screen.
@@ -267,11 +354,13 @@ fun MediaStudioScreen(
         MediaQuiet.start(context)
       } else if (event == Lifecycle.Event.ON_STOP) {
         MediaQuiet.stop(context)
+        MediaRecordService.stop(context)
       }
     }
     lifecycle?.addObserver(observer)
     onDispose {
       lifecycle?.removeObserver(observer)
+      MediaRecordService.stop(context)
       MediaQuiet.stop(context)
     }
   }
@@ -310,6 +399,9 @@ fun MediaStudioScreen(
       Modifier.fillMaxSize()
         .background(Color.Black)
         .then(if (controlsVisible) Modifier.safeDrawingPadding() else Modifier)
+        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+          onFrameTap()
+        }
         .testTag("media_studio"),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
@@ -341,7 +433,17 @@ fun MediaStudioScreen(
       contentAlignment = Alignment.Center,
     ) {
       BoxWithConstraints(
-        modifier = Modifier.aspectRatio(ratio.ratio).background(frame.page),
+        modifier =
+          Modifier.aspectRatio(ratio.ratio)
+            .onGloballyPositioned { coordinates ->
+              val origin = IntArray(2)
+              hostView.getLocationOnScreen(origin)
+              val at = coordinates.positionInRoot()
+              val left = origin[0] + at.x.toInt()
+              val top = origin[1] + at.y.toInt()
+              frameBounds.set(left, top, left + coordinates.size.width, top + coordinates.size.height)
+            }
+            .background(frame.page),
       ) {
         val width = maxWidth
         val height = maxHeight
@@ -381,6 +483,12 @@ fun MediaStudioScreen(
     }
 
     if (controlsVisible) {
+      Column(
+        modifier =
+          Modifier.heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.55f).dp)
+            .verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally,
+      ) {
       ChipRow {
         when (action) {
           MediaAction.FRAME ->
@@ -445,38 +553,53 @@ fun MediaStudioScreen(
       NavPill(
         label = surah.nameArabic,
         double = true,
+        looping = loopSurah,
+        onLoop = {
+          loopSurah = !loopSurah
+          loopAyah = null
+        },
         onLabel = { wheelOpen = true },
         onNext = nextSurah?.let { next -> { onSelectSurah(next) } },
         onPrevious = previousSurah?.let { previous -> { onSelectSurah(previous) } },
       )
+      fun goToAyah(number: Int) {
+        ayahNumber = number
+        if (loopAyah != null) loopAyah = number
+        if (isSounding) onPlayFromAyah(number)
+      }
       NavPill(
         label = "آيت ${ayah.numberInSurah}",
         double = false,
+        looping = loopAyah != null,
+        onLoop = {
+          loopAyah = if (loopAyah == null) ayah.numberInSurah else null
+          loopSurah = false
+        },
         onLabel = null,
         onNext = {
           if (!isLoading) {
-            if (partIndex < parts.lastIndex && !following) manualPart = partIndex + 1
-            else if (ayah.numberInSurah >= ayahs.size) nextSurah?.let(onSelectSurah)
-            else {
-              ayahNumber = ayah.numberInSurah + 1
-              if (isSounding) onPlayFromAyah(ayahNumber)
-            }
+            if (ayah.numberInSurah >= ayahs.size) nextSurah?.let(onSelectSurah)
+            else goToAyah(ayah.numberInSurah + 1)
           }
         },
         onPrevious = {
           if (!isLoading) {
-            if (partIndex > 0 && !following) manualPart = partIndex - 1
-            else if (ayah.numberInSurah == 1) previousSurah?.let(onSelectSurah)
-            else {
-              ayahNumber = ayah.numberInSurah - 1
-              if (isSounding) onPlayFromAyah(ayahNumber)
-            }
+            if (ayah.numberInSurah == 1) previousSurah?.let(onSelectSurah)
+            else goToAyah(ayah.numberInSurah - 1)
           }
         },
       )
+      Button(
+        onClick = { onRecordClick() },
+        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFC62828), contentColor = Color.White),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).widthIn(max = 420.dp).fillMaxWidth().height(60.dp),
+      ) {
+        Text("● رڪارڊ ڪريو", fontSize = 17.sp)
+      }
       ChipRow {
         MediaButton("✕ بند") { onClose() }
         if (!following) MediaButton(if (manualArabic) "ترجمو" else "عربي") { manualArabic = !manualArabic }
+      }
       }
     }
   }
@@ -596,46 +719,62 @@ private fun FittedText(
 private fun NavPill(
   label: String,
   double: Boolean,
+  looping: Boolean,
+  onLoop: () -> Unit,
   onLabel: (() -> Unit)?,
   onNext: (() -> Unit)?,
   onPrevious: (() -> Unit)?,
 ) {
   val gold = Color(0xFFE3CB8F)
   CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Text(
+      label,
+      color = Color(0xFFC9A24D),
+      fontSize = 16.sp,
+      modifier =
+        Modifier.then(if (onLabel != null) Modifier.clickable(onClick = onLabel) else Modifier)
+          .padding(horizontal = 24.dp, vertical = 4.dp),
+    )
     Row(
       modifier =
-        Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+        Modifier.padding(horizontal = 16.dp)
           .widthIn(max = 420.dp)
           .fillMaxWidth()
           .background(Color(0xFF1C1C1C), RoundedCornerShape(30.dp)),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      IconButton(onClick = { onNext?.invoke() }, enabled = onNext != null) {
+      IconButton(onClick = { onNext?.invoke() }, enabled = onNext != null, modifier = Modifier.weight(1f).height(64.dp)) {
         Icon(
           if (double) Icons.Rounded.KeyboardDoubleArrowLeft else Icons.Rounded.ChevronLeft,
           contentDescription = "اڳيون",
           tint = if (onNext != null) gold else Color.DarkGray,
-          modifier = Modifier.size(28.dp),
+          modifier = Modifier.size(40.dp),
         )
       }
-      Text(
-        label,
-        color = Color.White,
-        fontSize = 16.sp,
-        textAlign = TextAlign.Center,
+      IconButton(
+        onClick = onLoop,
         modifier =
           Modifier.weight(1f)
-            .then(if (onLabel != null) Modifier.clickable(onClick = onLabel) else Modifier)
-            .padding(vertical = 10.dp),
-      )
-      IconButton(onClick = { onPrevious?.invoke() }, enabled = onPrevious != null) {
+            .height(64.dp)
+            .background(if (looping) Color(0xFFC9A24D) else Color.Transparent, RoundedCornerShape(24.dp)),
+      ) {
+        Icon(
+          Icons.Rounded.Repeat,
+          contentDescription = if (looping) "لوپ آن" else "لوپ",
+          tint = if (looping) Color.Black else gold,
+          modifier = Modifier.size(34.dp),
+        )
+      }
+      IconButton(onClick = { onPrevious?.invoke() }, enabled = onPrevious != null, modifier = Modifier.weight(1f).height(64.dp)) {
         Icon(
           if (double) Icons.Rounded.KeyboardDoubleArrowRight else Icons.Rounded.ChevronRight,
           contentDescription = "پوئين",
           tint = if (onPrevious != null) gold else Color.DarkGray,
-          modifier = Modifier.size(28.dp),
+          modifier = Modifier.size(40.dp),
         )
       }
+    }
     }
   }
 }
