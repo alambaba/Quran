@@ -1,5 +1,9 @@
 package com.example.ui
 
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.rounded.RadioButtonChecked
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Videocam
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -344,6 +348,41 @@ fun MediaStudioScreen(
     startPending = true
   }
 
+  // Back camera for the car dashboard. It is separate from the ayah recording above.
+  val carCamera =
+    remember {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) CarCameraRecorder(context.applicationContext) else null
+    }
+  val cameraOn = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && carCamera?.isRecording == true
+  fun startCarCamera() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      @Suppress("DEPRECATION")
+      carCamera?.start(hostView.display.rotation * 90)
+    }
+  }
+  fun stopCarCamera() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) carCamera?.stop()
+  }
+  val cameraPermissions =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+      if (results.values.all { it }) startCarCamera()
+      else Toast.makeText(context, "ڪيمرا ۽ مائيڪ جي اجازت گهرجي", Toast.LENGTH_LONG).show()
+    }
+  fun onCameraClick() {
+    val needed = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
+    when {
+      cameraOn -> stopCarCamera()
+      Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ->
+        Toast.makeText(context, "رڪارڊنگ لاءِ Android 10 يا نئون گهرجي", Toast.LENGTH_LONG).show()
+      needed.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED } -> startCarCamera()
+      else -> cameraPermissions.launch(needed)
+    }
+  }
+  DisposableEffect(cameraOn) {
+    if (cameraOn) hostView.keepScreenOn = true
+    onDispose {}
+  }
+
   // Block notification pop-ups while media mode is on screen.
   var quietAllowed by remember { mutableStateOf(MediaQuiet.hasAccess(context)) }
   DisposableEffect(Unit) {
@@ -355,12 +394,15 @@ fun MediaStudioScreen(
       } else if (event == Lifecycle.Event.ON_STOP) {
         MediaQuiet.stop(context)
         MediaRecordService.stop(context)
+        // Android does not let an app use the camera in the background.
+        stopCarCamera()
       }
     }
     lifecycle?.addObserver(observer)
     onDispose {
       lifecycle?.removeObserver(observer)
       MediaRecordService.stop(context)
+      stopCarCamera()
       MediaQuiet.stop(context)
     }
   }
@@ -379,7 +421,7 @@ fun MediaStudioScreen(
     }
     onDispose {
       controller?.show(WindowInsetsCompat.Type.systemBars())
-      view.keepScreenOn = false
+      view.keepScreenOn = cameraOn
     }
   }
 
@@ -589,17 +631,47 @@ fun MediaStudioScreen(
           }
         },
       )
-      Button(
-        onClick = { onRecordClick() },
-        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFC62828), contentColor = Color.White),
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).widthIn(max = 420.dp).fillMaxWidth().height(60.dp),
-      ) {
-        Text("● رڪارڊ ڪريو", fontSize = 17.sp)
-      }
       ChipRow {
         MediaButton("✕ بند") { onClose() }
         if (!following) MediaButton(if (manualArabic) "ترجمو" else "عربي") { manualArabic = !manualArabic }
       }
+      }
+    }
+
+    // Always the same height, so the frame does not move. It is outside the frame, so never recorded.
+    val ayahRecording = MediaRecordService.isRecording || pendingCapture != null
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+      Box(modifier = Modifier.fillMaxWidth().height(72.dp).padding(horizontal = 12.dp)) {
+        if (!ayahRecording && (!controlsVisible || cameraOn)) {
+          IconButton(
+            onClick = { onCameraClick() },
+            modifier =
+              Modifier.align(Alignment.Center)
+                .size(64.dp)
+                .background(if (cameraOn) Color(0xFFC62828) else Color.Transparent, CircleShape)
+                .border(BorderStroke(3.dp, Color.White), CircleShape),
+          ) {
+            Icon(
+              if (cameraOn) Icons.Rounded.Stop else Icons.Rounded.Videocam,
+              contentDescription = if (cameraOn) "ڪيمرا رڪارڊنگ بند ڪريو" else "ڪيمرا رڪارڊ ڪريو",
+              tint = Color.White,
+              modifier = Modifier.size(30.dp),
+            )
+          }
+        }
+        if (controlsVisible) {
+          IconButton(
+            onClick = { onRecordClick() },
+            modifier = Modifier.align(Alignment.CenterEnd).size(48.dp),
+          ) {
+            Icon(
+              Icons.Rounded.RadioButtonChecked,
+              contentDescription = "آيت رڪارڊ ڪريو",
+              tint = Color(0xFFE8A0A0),
+              modifier = Modifier.size(24.dp),
+            )
+          }
+        }
       }
     }
   }
