@@ -1,5 +1,6 @@
 package com.example.ui
 
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.foundation.Image
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -403,17 +404,29 @@ fun MediaStudioScreen(
   val scope = rememberCoroutineScope()
   // Saved, because the picture app may cause this screen to be rebuilt.
   var pickingShape by rememberSaveable { mutableStateOf("") }
+  // True from opening the gallery until we are back; leaving for it must not end the recording.
+  var pickingPicture by remember { mutableStateOf(false) }
   val picturePicker =
     rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-      if (uri != null && pickingShape.isNotEmpty()) {
-        val shape = pickingShape
-        scope.launch {
+      pickingPicture = false
+      val shape = pickingShape
+      scope.launch {
+        if (uri != null && shape.isNotEmpty()) {
           val saved = withContext(Dispatchers.IO) { saveMediaBackground(context, uri, shape) }
           if (saved) pictureVersion++
           else Toast.makeText(context, "هي تصوير کلي نه سگهي", Toast.LENGTH_LONG).show()
         }
+        // Give the gallery time to close and the new picture time to appear.
+        delay(1_000L)
+        MediaRecordService.holdPicture = false
       }
     }
+  fun choosePicture() {
+    pickingShape = ratio.name
+    pickingPicture = true
+    MediaRecordService.holdPicture = true
+    picturePicker.launch("image/*")
+  }
   val pictureInk = picture?.let { chosen -> ink.color ?: remember(chosen) { mediaAutoInk(chosen) } }
   val textColor = pictureInk ?: frame.ink
   val accentColor = pictureInk ?: frame.accent
@@ -429,7 +442,7 @@ fun MediaStudioScreen(
         MediaQuiet.start(context)
       } else if (event == Lifecycle.Event.ON_STOP) {
         MediaQuiet.stop(context)
-        MediaRecordService.stop(context)
+        if (!pickingPicture) MediaRecordService.stop(context)
         // Android does not let an app use the camera in the background.
         stopCarCamera()
       }
@@ -584,10 +597,7 @@ fun MediaStudioScreen(
       ChipRow {
         when (action) {
           MediaAction.FRAME -> {
-            MediaChip("+ پنهنجي تصوير", picture != null) {
-              pickingShape = ratio.name
-              picturePicker.launch("image/*")
-            }
+            MediaChip("+ پنهنجي تصوير", picture != null) { choosePicture() }
             if (picture != null) {
               MediaChip("تصوير هٽايو", false) {
                 mediaBackgroundFile(context, ratio.name).delete()
@@ -724,6 +734,20 @@ fun MediaStudioScreen(
               contentDescription = if (cameraOn) "ڪيمرا رڪارڊنگ بند ڪريو" else "ڪيمرا رڪارڊ ڪريو",
               tint = Color.White,
               modifier = Modifier.size(30.dp),
+            )
+          }
+        }
+        // Change the picture while the recitation and the recording carry on.
+        if (!controlsVisible) {
+          IconButton(
+            onClick = { choosePicture() },
+            modifier = Modifier.align(Alignment.CenterStart).size(48.dp),
+          ) {
+            Icon(
+              Icons.Rounded.Image,
+              contentDescription = "تصوير بدلايو",
+              tint = Color(0xFFE3CB8F),
+              modifier = Modifier.size(26.dp),
             )
           }
         }

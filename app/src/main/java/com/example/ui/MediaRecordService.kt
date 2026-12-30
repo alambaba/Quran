@@ -131,6 +131,9 @@ class MediaRecordService : Service() {
   }
 
   companion object {
+    /** While true the video keeps showing its last picture. The sound is still recorded. */
+    @Volatile var holdPicture = false
+
     var isRecording by mutableStateOf(false)
       private set
 
@@ -146,6 +149,7 @@ class MediaRecordService : Service() {
     }
 
     fun stop(context: Context) {
+      holdPicture = false
       context.stopService(Intent(context, MediaRecordService::class.java))
     }
   }
@@ -305,7 +309,8 @@ private class FrameRecorder(
       override fun run() {
         if (!running) return
         val surfaceTexture = texture ?: return
-        while (newFrames > 0) {
+        // Held while the gallery is open, so it never appears in the video.
+        while (!MediaRecordService.holdPicture && newFrames > 0) {
           surfaceTexture.updateTexImage()
           surfaceTexture.getTransformMatrix(matrix)
           synchronized(this@FrameRecorder) { newFrames-- }
