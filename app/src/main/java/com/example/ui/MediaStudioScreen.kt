@@ -1,5 +1,14 @@
 package com.example.ui
 
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.rounded.RadioButtonChecked
 import androidx.compose.material.icons.rounded.Stop
@@ -383,6 +392,33 @@ fun MediaStudioScreen(
     onDispose {}
   }
 
+  // The user's own picture as the frame, one for each social media shape.
+  var pictureVersion by remember { mutableStateOf(0) }
+  var ink by remember { mutableStateOf(MediaInk.entries.getOrElse(prefs.getInt("ink", 0)) { MediaInk.AUTO }) }
+  val picture by
+    produceState<android.graphics.Bitmap?>(null, ratio, pictureVersion) {
+      value = null
+      value = withContext(Dispatchers.IO) { loadMediaBackground(mediaBackgroundFile(context, ratio.name)) }
+    }
+  val scope = rememberCoroutineScope()
+  // Saved, because the picture app may cause this screen to be rebuilt.
+  var pickingShape by rememberSaveable { mutableStateOf("") }
+  val picturePicker =
+    rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+      if (uri != null && pickingShape.isNotEmpty()) {
+        val shape = pickingShape
+        scope.launch {
+          val saved = withContext(Dispatchers.IO) { saveMediaBackground(context, uri, shape) }
+          if (saved) pictureVersion++
+          else Toast.makeText(context, "هي تصوير کلي نه سگهي", Toast.LENGTH_LONG).show()
+        }
+      }
+    }
+  val pictureInk = picture?.let { chosen -> ink.color ?: remember(chosen) { mediaAutoInk(chosen) } }
+  val textColor = pictureInk ?: frame.ink
+  val accentColor = pictureInk ?: frame.accent
+  val outline = pictureInk?.let { Shadow(color = mediaOutlineFor(it), offset = Offset.Zero, blurRadius = 12f) }
+
   // Block notification pop-ups while media mode is on screen.
   var quietAllowed by remember { mutableStateOf(MediaQuiet.hasAccess(context)) }
   DisposableEffect(Unit) {
@@ -489,6 +525,14 @@ fun MediaStudioScreen(
       ) {
         val width = maxWidth
         val height = maxHeight
+        picture?.let {
+          Image(
+            bitmap = it.asImageBitmap(),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+          )
+        }
         Column(
           modifier =
             Modifier.fillMaxSize()
@@ -498,13 +542,18 @@ fun MediaStudioScreen(
                 end = width * ratio.end,
                 bottom = height * ratio.bottom,
               )
-              .border(BorderStroke(2.dp, frame.accent), RoundedCornerShape(18.dp))
+              // A picture brings its own design, so the gold border is left out.
+              .then(
+                if (picture == null) Modifier.border(BorderStroke(2.dp, frame.accent), RoundedCornerShape(18.dp))
+                else Modifier
+              )
               .padding(10.dp),
           horizontalAlignment = Alignment.CenterHorizontally,
         ) {
           Text(
             text = "${surah.nameArabic} • ${surah.number}:${ayah.numberInSurah}",
-            color = frame.accent,
+            color = accentColor,
+            style = TextStyle(shadow = outline),
             fontFamily = ReaderFontPrefs.arabic.family(),
             fontSize = 14.sp,
             textAlign = TextAlign.Center,
@@ -512,13 +561,14 @@ fun MediaStudioScreen(
           FittedText(
             text = parts[partIndex.coerceIn(0, parts.lastIndex)],
             family = family,
-            color = frame.ink,
+            color = textColor,
+            shadow = outline,
             rtl = arabic || language != TranslationLanguage.ENGLISH,
             scale = textScale,
             modifier = Modifier.weight(1f).fillMaxWidth(),
           )
           if (parts.size > 1) {
-            Text(text = "${partIndex + 1}/${parts.size}", color = frame.accent, fontSize = 11.sp)
+            Text(text = "${partIndex + 1}/${parts.size}", color = accentColor, style = TextStyle(shadow = outline), fontSize = 11.sp)
           }
         }
       }
@@ -533,13 +583,31 @@ fun MediaStudioScreen(
       ) {
       ChipRow {
         when (action) {
-          MediaAction.FRAME ->
-            MediaFrame.entries.forEach { option ->
-              MediaChip(option.label, option == frame) {
-                frame = option
-                prefs.edit().putInt("frame", option.ordinal).apply()
+          MediaAction.FRAME -> {
+            MediaChip("+ پنهنجي تصوير", picture != null) {
+              pickingShape = ratio.name
+              picturePicker.launch("image/*")
+            }
+            if (picture != null) {
+              MediaChip("تصوير هٽايو", false) {
+                mediaBackgroundFile(context, ratio.name).delete()
+                pictureVersion++
+              }
+              MediaInk.entries.forEach { option ->
+                MediaChip(option.label, option == ink) {
+                  ink = option
+                  prefs.edit().putInt("ink", option.ordinal).apply()
+                }
+              }
+            } else {
+              MediaFrame.entries.forEach { option ->
+                MediaChip(option.label, option == frame) {
+                  frame = option
+                  prefs.edit().putInt("frame", option.ordinal).apply()
+                }
               }
             }
+          }
           MediaAction.FONT -> {
             MediaChip("−", false) {
               textScale = (textScale - 0.1f).coerceAtLeast(0.5f)
@@ -748,6 +816,7 @@ private fun FittedText(
   text: String,
   family: FontFamily,
   color: Color,
+  shadow: Shadow?,
   rtl: Boolean,
   scale: Float,
   modifier: Modifier,
@@ -779,7 +848,7 @@ private fun FittedText(
       }
     Text(
       text = text,
-      style = style((fitted * scale).toInt().coerceAtLeast(8)),
+      style = style((fitted * scale).toInt().coerceAtLeast(8)).copy(shadow = shadow),
       color = color,
       modifier = Modifier.fillMaxWidth(),
     )
