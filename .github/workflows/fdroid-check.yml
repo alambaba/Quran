@@ -30,6 +30,11 @@ jobs:
         run: |
           sed -i '/full-only/d' build.gradle.kts app/build.gradle.kts
           bash ./gradlew --no-daemon assembleFdroidDebug
+      - name: Build the release the way F-Droid does (unsigned)
+        run: |
+          sed -i '/signingConfig = signingConfigs/d' app/build.gradle.kts
+          bash ./gradlew --no-daemon assembleFdroidRelease
+          ls -l app/build/outputs/apk/fdroid/release/
       - uses: actions/upload-artifact@v6
         with:
           name: Quran-Vision-FDroid-APK
