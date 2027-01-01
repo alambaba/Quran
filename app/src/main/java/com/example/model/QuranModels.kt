@@ -178,14 +178,11 @@ data class Reciter(
   val countrySindhi: String = "عالم اسلام",
   val isLocalCustom: Boolean = false,
   val moshafId: Int? = null,
-  /** For sources whose files are not named 001.mp3: surah number to encoded file name. */
-  val surahFileNames: Map<Int, String> = emptyMap(),
 ) {
   fun surahAudioUrl(surahNumber: Int): String {
     if (serverUrl.isBlank()) return ""
     val padded = surahNumber.toString().padStart(3, '0')
     val base = if (serverUrl.endsWith("/")) serverUrl else "$serverUrl/"
-    if (surahFileNames.isNotEmpty()) return surahFileNames[surahNumber]?.let { "$base$it" }.orEmpty()
     return "$base$padded.mp3"
   }
 }
