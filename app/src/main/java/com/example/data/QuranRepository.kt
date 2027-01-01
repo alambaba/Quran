@@ -1059,7 +1059,7 @@ class QuranRepository(
       val cacheAgeMs = System.currentTimeMillis() - recitersCacheFile.lastModified()
       val sevenDaysMs = 7L * 24L * 60L * 60L * 1000L
       if (cachedExtra.isNotEmpty() && cacheAgeMs in 0L..sevenDaysMs) {
-        return@withContext localCustom + curated + cachedExtra
+        return@withContext localCustom + curated + SurahCatalog.famousFirst(cachedExtra)
       }
 
       try {
@@ -1110,17 +1110,17 @@ class QuranRepository(
             )
           }
         if (remoteReciters.isEmpty()) {
-          localCustom + curated + cachedExtra
+          localCustom + curated + SurahCatalog.famousFirst(cachedExtra)
         } else {
           val curatedNames = curated.map { it.name.take(12) }.toSet()
           val extra = remoteReciters.filter { it.name.take(12) !in curatedNames }
           saveCachedRemoteReciters(extra)
-          localCustom + curated + extra
+          localCustom + curated + SurahCatalog.famousFirst(extra)
         }
       } catch (e: CancellationException) {
         throw e
       } catch (_: Exception) {
-        localCustom + curated + cachedExtra
+        localCustom + curated + SurahCatalog.famousFirst(cachedExtra)
       }
     }
 
